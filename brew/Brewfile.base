@@ -101,3 +101,4 @@ cask "loop"      # open-source window snapping (halves/thirds via keyboard)
 # Finicky auto-routes URLs by rule (config in stow/finicky). Manual picker
 # (Browserino) is personal-only — see Brewfile.personal.
 cask "finicky"
+brew "llmfit"
