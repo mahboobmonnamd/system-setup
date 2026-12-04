@@ -223,14 +223,26 @@ def require_no_scratch_worktree(root, name, *, any_repository=False):
             raise WorkspaceError(f"A linked worktree is in disposable storage; move or remove it first: {path}")
     if any_repository:
         # Any repository can register a worktree here, and its records live elsewhere.
-        # A linked worktree is marked by a .git file; ordinary clones (tool caches) use a directory.
+        # Ordinary clones in tool caches have a .git directory; a linked worktree has a
+        # .git file naming .../worktrees/NAME. Submodule checkouts name .../modules/NAME.
         for base in scratch:
             if not os.path.lexists(base):  # nothing there yet, so nothing to protect
                 continue
             for current, directories, files in os.walk(base, onerror=walk_failure):
-                if ".git" in files:
+                if ".git" in files and is_linked_worktree(Path(current) / ".git"):
                     raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
                                          f"first: {current}")
+
+
+def is_linked_worktree(dot_git):
+    try:
+        text = dot_git.read_bytes()[:4096].decode(errors="replace")
+    except OSError:
+        return True  # unreadable: assume it matters
+    if not text.startswith("gitdir:"):
+        return True
+    target = Path(text[len("gitdir:"):].strip())
+    return "modules" not in target.parts
 
 
 def run(args, root, task, lock):
@@ -278,7 +290,7 @@ def finish(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
     require_idle(args.task)
-    require_no_scratch_worktree(root, args.task)
+    require_no_scratch_worktree(root, args.task, any_repository=True)
     if not marker("released", task):
         mark("released", task)
     return 0
@@ -300,6 +312,9 @@ def list_tasks(root, root_fd):
             continue
         try:
             with directory(name, root_fd) as task:
+                if not ({"checkout", "lease", "active", "released"} & set(os.listdir(task))):
+                    print(name, "unmanaged", root / name, sep="\t")
+                    continue
                 status = "incomplete"
                 if marker("released", task):
                     status = "released"
@@ -356,7 +371,8 @@ def clean(args, root, root_fd):
         if info is not None and stat.S_ISDIR(info.st_mode):
             try:
                 discard_tree(name, root_fd)
-                discard_temporary(root, leftover.group(1))
+                if entry(leftover.group(1), root_fd) is None:  # a new task may reuse the name
+                    discard_temporary(root, leftover.group(1))
                 print(name)
             except OSError as error:
                 print(f"workspace: {name}: {error}", file=sys.stderr)
@@ -464,6 +480,7 @@ def remove(args, root, root_fd, task):
         reason = unrecoverable(root / args.task / "checkout", args.discard_ignored, args.discard_reflog)
     if reason:
         raise WorkspaceError(f"Kept {args.task}: {reason}")
+    require_no_scratch_worktree(root, args.task, any_repository=True)
     if not shutil.rmtree.avoids_symlink_attacks:
         raise WorkspaceError("Symlink-resistant directory cleanup is unavailable")
     # Rename first so an interrupted deletion can never look like an intact task.

@@ -70,7 +70,7 @@ Because Codex's sandbox does not restrict reads, treat any network approval in C
 
 ## Disk use in native mode
 
-Only the guest has a fixed storage envelope. Native work grows the Mac's own volume, so reclaim it deliberately. Everything in the first table is regenerable: deleting it costs a rebuild or a download, never source.
+Only the guest has a fixed storage envelope. Native work grows the Mac's own volume, so reclaim it deliberately. Everything in the first table is regenerable, costing a rebuild or a download, except data a row names: cluster and machine volumes.
 
 | What grows | Inspect | Reclaim |
 |---|---|---|
@@ -80,7 +80,7 @@ Only the guest has a fixed storage envelope. Native work grows the Mac's own vol
 | Unused runtime versions | `mise ls` | `mise prune` |
 | Python package cache | `uv cache dir` | `uv cache prune` |
 | Container images and build cache | `docker system df` (or `podman system df`) | `docker builder prune`, then `docker image prune`; add `--volumes` only after checking what the volumes hold |
-| Local Kubernetes clusters | `kind get clusters` | `kind delete cluster --name NAME` |
+| Local Kubernetes clusters | `kind get clusters` | `kind delete cluster --name NAME`, which also deletes the cluster's persistent volumes |
 | Simulator runtimes for old iOS versions | `xcrun simctl runtime list` | `xcrun simctl runtime delete ID` |
 | The Podman machine or OrbStack disk | `podman machine inspect`, OrbStack settings | prune inside it first; deleting the machine also deletes its volumes |
 

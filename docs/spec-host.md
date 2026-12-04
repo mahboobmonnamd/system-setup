@@ -38,7 +38,8 @@ cold image backup before any configuration change that grows the disk.
 Existing instances without a profile record are interpreted as `standard`,
 matching the original pinned template. Configuration changes require the VM to
 be stopped, use a validated preset, retain the same trusted network and mount
-settings, and update the managed configuration stamp only after Lima succeeds.
+settings (the one addition is the read-only Rosetta share, which `configure`
+turns on for a guest made from the earlier template), and update the managed configuration stamp only after Lima succeeds.
 An owner-only pending-profile journal is written before the edit. If Lima or the
 host is interrupted, ordinary admission stays blocked and retrying
 `devctl configure PROFILE` resumes the recorded target idempotently before

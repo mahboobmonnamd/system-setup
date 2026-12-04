@@ -500,6 +500,31 @@ class RetirementTests(WorkspaceFixture):
         self.assertTrue((worktree / "tracked").exists())
         self.assertIn(b"worktree", result.stderr)
 
+    def test_remove_keeps_a_worktree_that_another_repository_put_in_the_cache(self):
+        other = self.base / "elsewhere"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
+        worktree = self.checkout.parent / "cache/tmp/foreign"
+        self.git(other, "worktree", "add", "-q", "-b", "foreign", str(worktree))
+        (worktree / "precious").write_text("uncommitted")
+        (self.checkout.parent / "released").touch()
+        self.refused("disposable storage")
+        self.assertTrue((worktree / "precious").exists())
+
+    def test_finish_refuses_a_worktree_that_another_repository_put_in_the_cache(self):
+        other = self.base / "elsewhere"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
+        self.git(other, "worktree", "add", "-q", "-b", "foreign", str(self.checkout.parent / "cache/tmp/foreign"))
+        result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
+        self.assertIn(b"disposable", result.stderr)
+
+    def test_a_submodule_checkout_in_the_cache_does_not_block_cleanup(self):
+        module = self.checkout.parent / "cache/uv/git/dep/sub"
+        module.mkdir(parents=True)
+        (module / ".git").write_text("gitdir: ../.git/modules/sub\n")
+        (self.checkout.parent / "released").touch()
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse(module.exists())
+
     def test_export_refuses_when_git_cannot_read_the_config(self):
         with open(self.checkout / ".git/config", "a") as config:
             config.write("[core\n\tworktree = /elsewhere\n")
@@ -512,6 +537,20 @@ class RetirementTests(WorkspaceFixture):
         listing = self.cli("list")
         self.assertIn(".removing-old-123\tinterrupted-removal", listing)
         self.assertIn("notes.txt\tunmanaged", listing)
+
+    def test_list_does_not_call_a_hand_made_directory_a_reservation(self):
+        (self.root / "hand-made").mkdir()
+        subprocess.run(["git", "init", "-q", str(self.root / "hand-made")], check=True)
+        self.assertRegex(self.cli("list"), r"(?m)^hand-made\tunmanaged\t\S*/managed/hand-made$")
+
+    def test_finishing_an_old_removal_keeps_the_temporary_files_of_a_task_reusing_its_name(self):
+        temporary = Path(self.cli("run", "task", "--", sys.executable, "-c",
+                                  "import tempfile; print(tempfile.gettempdir())"))
+        (temporary / "live").write_text("in use")
+        (self.root / ".removing-task-99" / "checkout").mkdir(parents=True)
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse((self.root / ".removing-task-99").exists())
+        self.assertTrue((temporary / "live").exists())
 
     def test_cleanup_finishes_an_interrupted_removal_and_nothing_else(self):
         leftover = self.root / ".removing-old-123"
