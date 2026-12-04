@@ -36,6 +36,8 @@ propagateProxyEnv: false
 nestedVirtualization: false
 vmOpts:
   vz:
+    # Apple's read-only translator share, for linux/amd64. Provisioning mounts
+    # and registers it; plain mode leaves both to the guest.
     rosetta:
-      enabled: false
+      enabled: true
       binfmt: false

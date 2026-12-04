@@ -83,11 +83,15 @@ systemctl daemon-reload
 systemctl enable --now nftables
 systemctl is-active --quiet systemd-networkd
 
+# The Docker package carries a rootful daemon. Mask it before it can ever start;
+# only its client is used, against the agent's rootless Podman.
+systemctl mask docker.service docker.socket containerd.service
+
 apt-get "${apt_options[@]}" update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
-  apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates crun curl dbus-user-session \
-  fuse-overlayfs git iproute2 jq libcap2-bin openssh-client podman python3 python3-venv ripgrep \
-  slirp4netns socat uidmap
+  apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
+  dbus-user-session docker.io docker-buildx docker-compose-v2 fuse-overlayfs git iproute2 jq libcap2-bin \
+  openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -102,6 +106,39 @@ systemctl mask --now podman.socket podman.service
 if [[ -S /run/podman/podman.sock ]]; then
   rm -f /run/podman/podman.sock
 fi
+
+# linux/amd64 programs run through Apple's translator, shared read-only by the
+# hypervisor. A guest without the share stays arm64-only.
+cat > /usr/local/sbin/devbox-rosetta <<'SH'
+#!/bin/sh
+set -e
+share=/run/devbox-rosetta
+mkdir -p -m 0755 "$share"
+if ! mountpoint -q "$share" && ! mount -t virtiofs -o ro,nosuid,nodev vz-rosetta "$share"; then
+  echo "No Rosetta share; linux/amd64 is unavailable."
+  exit 0
+fi
+[ -e /proc/sys/fs/binfmt_misc/rosetta ] || printf '%s' \
+  ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/devbox-rosetta/rosetta:OCF' \
+  > /proc/sys/fs/binfmt_misc/register
+SH
+chmod 0755 /usr/local/sbin/devbox-rosetta
+cat > /etc/systemd/system/devbox-rosetta.service <<'UNIT'
+[Unit]
+Description=Register Rosetta for linux/amd64 programs
+After=systemd-binfmt.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/devbox-rosetta
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload
+systemctl enable devbox-rosetta.service
+systemctl restart devbox-rosetta.service
 
 # Keep ICMP utilities from giving the agent a raw packet capability.
 if [[ -f /usr/bin/ping ]]; then
@@ -171,6 +208,13 @@ as_agent() {
   runuser -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
+# Docker clients talk to the agent's own rootless Podman through a user socket.
+as_agent systemctl --user enable --now podman.socket
+# shellcheck disable=SC2016
+as_agent bash -ec 'docker context inspect devbox >/dev/null 2>&1 || {
+  docker context create devbox --docker "host=unix://$XDG_RUNTIME_DIR/podman/podman.sock" >/dev/null
+  docker context use devbox >/dev/null
+}' || echo "warning: could not set the agent's Docker context" >&2
 # Seed the multiplexer keys once, writing as the agent inside its own home.
 # shellcheck disable=SC2016
 as_agent bash -ec 'if [[ ! -e $HOME/.config/herdr/config.toml ]]; then

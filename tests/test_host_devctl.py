@@ -122,6 +122,49 @@ class HostPolicyTests(unittest.TestCase):
         self.assertEqual(self.vm.read_resource_profile(), "small")
         self.assertTrue(self.vm.check_config())
 
+    def earlier_instance(self):
+        """A guest created from the template that predates AMD64 translation."""
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"earlier config")
+        config.chmod(0o600)
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text(devctl.EARLIER_TEMPLATES[0] + " " + devctl.digest(config.read_bytes()))
+        stamp.chmod(0o600)
+        return config
+
+    def test_guest_from_an_earlier_template_stays_usable_and_is_not_silently_edited(self):
+        self.earlier_instance()
+        with patch.object(self.vm, "lima") as lima:
+            self.assertTrue(self.vm.check_config())
+        lima.assert_not_called()
+        self.assertTrue(self.vm.template_outdated())
+
+    def test_edited_earlier_guest_is_still_rejected(self):
+        self.earlier_instance().write_bytes(b"tampered")
+        with self.assertRaisesRegex(devctl.HostError, "drifted"):
+            self.vm.check_config()
+
+    def test_configure_upgrades_an_earlier_guest_to_the_reviewed_template(self):
+        config = self.earlier_instance()
+
+        def edit(*args, **kwargs):
+            config.write_bytes(b"upgraded config")
+            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
+
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima", side_effect=edit) as lima:
+            self.vm.configure("standard")
+        self.assertIn(".vmOpts.vz.rosetta.enabled = true", lima.call_args.args)
+        self.assertFalse(self.vm.template_outdated())
+        self.assertTrue(self.vm.check_config())
+
+    def test_template_enables_only_the_translation_share(self):
+        template = (ROOT / "vm/lima.yaml").read_text()
+        self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
+        self.assertIn("mounts: []", template)
+        self.assertNotIn(devctl.digest(template.encode()), devctl.EARLIER_TEMPLATES)
+
     def test_resource_migration_rejects_running_vm_and_disk_shrink(self):
         self.vm.template = self.vm.mount / "template"
         self.vm.template.write_bytes(b"trusted template")

@@ -151,6 +151,57 @@ def rootless_container(driver):
     require(result.stdout == b"rootless-container-ok", "Guest container output is unexpected")
 
 
+# Multi-architecture index digests, so every run pulls the same bytes.
+REGISTRY = "docker.io/library/registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
+BUILDKIT = "docker.io/moby/buildkit@sha256:b2498ea62630c147e98f96145c2988a74720700b250e4cf7a4328e14f5b99fc3"
+
+MULTI_PLATFORM = r"""
+set -euo pipefail
+base=$1 registry_image=$2 buildkit_image=$3
+name=smoke-$$
+registry=127.0.0.1:5055
+cd "$(mktemp -d -p "$XDG_CACHE_HOME")"
+trap 'docker buildx rm "$name" >/dev/null 2>&1; podman rm --force --volumes "$name" >/dev/null 2>&1' EXIT
+printf 'FROM %s\nRUN uname -m > /arch\nCMD ["cat", "/arch"]\n' "$base" > Dockerfile
+podman run --detach --name "$name" --publish "$registry:5000" "$registry_image" >/dev/null
+for _ in $(seq 30); do curl --fail --silent "http://$registry/v2/" >/dev/null && break; sleep 1; done
+
+verify() {  # published reference: both platforms must pull back and execute
+  for pair in amd64:x86_64 arm64:aarch64; do
+    podman pull --quiet --tls-verify=false --platform "linux/${pair%:*}" "$1" >/dev/null
+    [[ $(podman run --rm --pull=never --platform "linux/${pair%:*}" "$1") == "${pair#*:}" ]]
+    podman untag "$1"
+  done
+}
+
+podman build --quiet --platform linux/amd64,linux/arm64 --manifest "$name" . >/dev/null
+podman manifest push --quiet --all --tls-verify=false "$name" "docker://$registry/podman:1"
+verify "$registry/podman:1"
+podman manifest rm "$name" >/dev/null
+echo podman-multi-platform-ok
+
+printf '[registry."%s"]\n  http = true\n' "$registry" > buildkitd.toml
+docker buildx create --name "$name" --driver docker-container --driver-opt network=host \
+  --driver-opt "image=$buildkit_image" --config buildkitd.toml >/dev/null
+docker buildx build --builder "$name" --platform linux/amd64,linux/arm64 \
+  --tag "$registry/buildx:1" --push --quiet . >/dev/null
+verify "$registry/buildx:1"
+echo buildx-multi-platform-ok
+
+printf 'services:\n  check:\n    image: %s\n    platform: linux/amd64\n    command: uname -m\n' "$base" > compose.yaml
+docker compose run --rm --quiet-pull check | tr -d '\r' | grep -x x86_64 >/dev/null
+docker compose down >/dev/null 2>&1
+echo compose-amd64-ok
+"""
+
+
+def multi_platform(driver, task):
+    result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", MULTI_PLATFORM,
+                   "multi", IMAGE, REGISTRY, BUILDKIT, timeout=900)
+    for marker in (b"podman-multi-platform-ok", b"buildx-multi-platform-ok", b"compose-amd64-ok"):
+        require(marker in result.stdout, f"Missing {marker.decode()}: {result.stdout!r}")
+
+
 def resource_limits(driver):
     script = r"""
 set -eu
@@ -351,6 +402,9 @@ def main():
     setup_workspace(driver, task)
     parallel_workspaces(driver)
     print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
+    multi_platform(driver, task)
+    print("PASS AMD64 and ARM64 build, publish and execution from a leased task "
+          "(Podman, Buildx, Compose)", flush=True)
     dev(driver, "stop", timeout=180)
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")

@@ -83,6 +83,26 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn("codex sandbox -- /usr/bin/true", accept)
         self.assertIn("apparmor_restrict_unprivileged_userns) == 1", accept)
 
+    def test_amd64_runs_through_a_read_only_translation_share(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("mount -t virtiofs -o ro,nosuid,nodev vz-rosetta", provision)
+        self.assertIn("/proc/sys/fs/binfmt_misc/register", provision)
+        self.assertNotIn("qemu-user", provision)
+        self.assertIn("--platform linux/amd64", accept)
+        self.assertIn("vz-rosetta", accept)
+
+    def test_docker_clients_use_only_the_agents_rootless_engine(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        mask = provision.index("systemctl mask docker.service docker.socket containerd.service")
+        self.assertLess(mask, provision.index("docker.io docker-buildx docker-compose-v2"))
+        self.assertIn("catatonit", provision)
+        self.assertIn("systemctl --user enable --now podman.socket", provision)
+        for check in ("docker.socket", "containerd.service", "test ! -e /run/docker.sock",
+                      "docker buildx version", "docker compose version"):
+            self.assertIn(check, accept)
+
     def test_scripts_parse(self):
         for name in ("provision.sh", "accept.sh"):
             script = VM / name

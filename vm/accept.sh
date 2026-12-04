@@ -22,11 +22,11 @@ sudo -n systemctl is-active --quiet nftables
 sudo -n systemctl is-active --quiet systemd-networkd
 sudo -n systemctl is-active --quiet "user@$agent_uid.service"
 sudo -n systemctl is-active --quiet devbox-workspace-clean.timer
-for unit in podman.socket podman.service; do
+for unit in podman.socket podman.service docker.service docker.socket containerd.service; do
   enabled=$(sudo -n systemctl is-enabled "$unit") || true
   [[ $enabled == masked ]]
   if sudo -n systemctl is-active --quiet "$unit"; then
-    echo "Unexpected system Podman unit: $unit" >&2
+    echo "Unexpected system container unit: $unit" >&2
     exit 1
   fi
 done
@@ -64,12 +64,16 @@ run_agent bash -ec '
   test ! -r /dev/disk/by-label/cidata
   test ! -w /etc/nftables.conf
   test ! -e /var/run/docker.sock
+  test ! -e /run/docker.sock
   test ! -e /run/podman/podman.sock
   test ! -e /run/host-services/ssh-auth.sock
   test -z "${SSH_AUTH_SOCK-}"
   test ! -e /Users
   test ! -e /Volumes
-  ! findmnt -rn -t virtiofs,9p,fuse.sshfs,nfs,nfs4,cifs
+  ! findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs
+  # The only shared filesystem is the translator, and it is read-only.
+  test "$(findmnt -rn -t virtiofs -o SOURCE,TARGET)" = "vz-rosetta /run/devbox-rosetta"
+  findmnt -rn -o OPTIONS /run/devbox-rosetta | grep -q "^ro,"
 '
 
 run_agent python3 - <<'PYTHON'
@@ -124,4 +128,22 @@ done
 [[ $(run_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
 busybox_image=docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 run_agent podman run --rm --pull=missing "$busybox_image" true
+amd64_image=docker.io/library/busybox@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4
+if ! amd64=$(run_agent podman run --rm --pull=missing --platform linux/amd64 "$amd64_image" uname -m) ||
+  [[ $amd64 != x86_64 ]]; then
+  echo "linux/amd64 containers do not run; see devctl status" >&2
+  exit 1
+fi
+# A translated program inside a container is filtered like any other agent traffic.
+before=$(counter_packets blocked_v4)
+run_agent podman run --rm --platform linux/amd64 "$amd64_image" timeout 3 nc 192.0.2.2 443 </dev/null || true
+if (( $(counter_packets blocked_v4) <= before )); then
+  echo "A linux/amd64 container reached a blocked destination unfiltered" >&2
+  exit 1
+fi
+# Docker clients must reach the agent's rootless engine and nothing else.
+[[ $(run_agent docker context show) == devbox ]]
+run_agent docker run --rm "$busybox_image" true
+run_agent docker buildx version
+run_agent docker compose version
 printf 'Guest acceptance passed\n'

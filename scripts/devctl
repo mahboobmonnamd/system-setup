@@ -32,6 +32,12 @@ RESOURCE_PROFILES = {
     "standard": {"cpus": 4, "memory_gib": 8, "disk_gib": 30},
     "large": {"cpus": 6, "memory_gib": 12, "disk_gib": 40},
 }
+# Reviewed templates an existing guest may still carry. Such a guest stays usable;
+# devctl configure applies the current template's additions to it.
+EARLIER_TEMPLATES = ("23618140b6b8522ad2d6e8b1690ee6c020517948ddc191f575f6d144c544ff35",)
+ROSETTA_SETTING = ".vmOpts.vz.rosetta.enabled = true"
+OUTDATED_NOTE = ("linux/amd64 is not enabled on this guest. Run devctl stop, back up the image, "
+                 "then devctl configure PROFILE.")
 PROVISION_TIMEOUT = 15 * 60
 FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
@@ -330,14 +336,20 @@ class ManagedVM:
             return False
         if not owned_file(stamp, optional=True) or not owned_file(config, optional=True):
             raise HostError("Found an unverified or partially created agent instance.")
-        profile = self.read_resource_profile()
-        actual = digest(self.template.read_bytes()) + " " + digest(config.read_bytes())
+        self.read_resource_profile()
+        sealed = digest(config.read_bytes())
         profile_path = self.mount / "resources.profile"
         if profile_path.exists():
-            actual += " " + digest(profile_path.read_bytes())
-        if stamp.read_text(encoding="ascii").strip() != actual:
+            sealed += " " + digest(profile_path.read_bytes())
+        templates = (digest(self.template.read_bytes()), *EARLIER_TEMPLATES)
+        if stamp.read_text(encoding="ascii").strip() not in {f"{template} {sealed}" for template in templates}:
             raise HostError("Managed Lima configuration has drifted. Keep the image for recovery.")
         return True
+
+    def template_outdated(self):
+        stamp = self.mount / "instance.sha256"
+        return (owned_file(stamp, optional=True)
+                and stamp.read_text(encoding="ascii").split(" ")[0] in EARLIER_TEMPLATES)
 
     def resource_profile(self, name):
         try:
@@ -372,7 +384,8 @@ class ManagedVM:
         target = self.resource_profile(name)
         self.lima(
             "edit", "--tty=false", "--cpus", str(target["cpus"]),
-            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]), INSTANCE,
+            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]),
+            "--set", ROSETTA_SETTING, INSTANCE,
         )
         self.write_resource_profile(name)
         self.record_instance_config()
@@ -549,6 +562,8 @@ class ManagedVM:
             if self.state() != "Running":
                 raise HostError("Lima did not report a running guest after startup.")
         self.provision()
+        if self.template_outdated():
+            print(f"{INSTANCE}: {OUTDATED_NOTE}", file=sys.stderr)
         print(f"{INSTANCE}: running and ready")
 
     def stop(self, force=False):
@@ -791,6 +806,8 @@ print(*map(int, subprocess.check_output(
                 profile = self.resource_profile(profile_name)
                 print(f"Resources: {profile_name} ({profile['cpus']} CPU, {profile['memory_gib']} GiB RAM, "
                       f"{profile['disk_gib']} GiB disk)")
+                if self.template_outdated():
+                    print(OUTDATED_NOTE)
             if self.image.is_file():
                 print(f"Image allocated: {self.image.stat().st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
             if mounted and state.startswith("Running and ready"):
