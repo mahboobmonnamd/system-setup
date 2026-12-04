@@ -31,3 +31,15 @@ The historical personal OrbStack policy in the original repository applies to pl
 ## Production references
 
 The host contract, guest contract and workspace contract are maintained beside their implementation. The reset runbook covers actual-machine recovery. Upgrading a VM template, image, agent package or installer requires rerunning qualification with synthetic data before authorizing credentials.
+
+## Daily workflow reassessment at d01b095
+
+The base concern about terminal access was justified. The minimal manifest now installs cmux and Herdr, and a Herdr pane can run `devctl shell`. This validates the transport path and keeps the terminal on the host. It does not install or activate the repository's Herdr configuration, restore semantics or notification plugins. Those integrations need separate acceptance before describing them as configured.
+
+Claude Code is not provisioned in the guest. The legacy personal profile still offers Claude Code as a host application, which can access the signed-in host user's files and credentials. Keep it out of the default managed workflow. A guest Claude Code package and provider login need a pinned installer, a supported update method, and the same actual sandbox and credential tests as Codex. This remains an optional-tooling gap.
+
+The 30 GiB root disk is a hard cap inside the 48 GiB host image and was tested under allocation pressure. That bound protects host capacity, but does not provide task-level or user-selectable sizing. The VM resources are fixed at four CPUs, 8 GiB RAM and 30 GiB disk. Users cannot select a different safe profile or migrate existing guest data through a supported command. This is an accepted limitation only for a fixed-profile pilot. Before using larger SDKs, databases or parallel builds routinely, add validated resource profiles and a cold-backup migration command.
+
+Checkout retirement deliberately remains explicit. Each task retains ignored, untracked, stashed and unpublished material. The operator can archive the entire checkout and verify it before removing it, but the manager has no safe archive-and-retire operation. A retained checkout can continue consuming the guest cap. The seven-day cleanup removes only caches after release because age and Git merge state cannot establish that all local data is recoverable.
+
+Application manifests were reviewed independently. The new default host manifest contains only Lima, cmux and Herdr. The old broad Brewfiles remain reachable solely through explicitly named `legacy-*` targets. Their presence remains an install risk when a user invokes that opt-in path. Review those lists before using a legacy target, and migrate only the individual packages still needed into an explicit profile.

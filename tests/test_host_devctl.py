@@ -69,6 +69,18 @@ class HostPolicyTests(unittest.TestCase):
         for key in hostile.keys() - {"LIMA_HOME", "TMPDIR", "XDG_CACHE_HOME", "SSH"}:
             self.assertNotIn(key, env)
 
+    def test_storage_status_parses_bytes_and_never_prints_guest_text(self):
+        completed = subprocess.CompletedProcess(
+            ["limactl"], 0, b"10737418240 2147483648 8589934592\n1073741824\n536870912\n", b"",
+        )
+        output = io.StringIO()
+        with patch.object(self.vm, "lima", return_value=completed), contextlib.redirect_stdout(output):
+            self.vm.storage_status("1001")
+        self.assertIn("Guest filesystem: 2.0 GiB used, 8.0 GiB available of 10.0 GiB", output.getvalue())
+        self.assertIn("Workspace checkouts: 1.0 GiB", output.getvalue())
+        self.assertIn("Disposable task caches: 0.5 GiB", output.getvalue())
+        self.assertNotIn("workspace", self.vm.agent_args(["/bin/sh", "-c", "true"], "1001")[-1])
+
     def test_foreign_instance_is_rejected(self):
         (self.vm.lima_home / "foreign").mkdir(mode=0o700)
         with self.assertRaisesRegex(devctl.HostError, "foreign"):

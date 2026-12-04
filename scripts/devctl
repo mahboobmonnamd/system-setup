@@ -433,17 +433,21 @@ class ManagedVM:
 
     def storage_status(self, uid):
         command = (
-            "set -eu; df -B1 --output=size,used,avail / | tail -n 1; "
-            "du -s -x /home/agent/.local/share/agent-workspace/* 2>/dev/null "
-            "| awk '{total += $1} END {print total+0}'"
+            "set -euo pipefail; df -B1 --output=size,used,avail / | tail -n 1; "
+            "for kind in checkout cache; do "
+            "find /home/agent/.local/share/agent-workspace -mindepth 2 -maxdepth 2 "
+            "-type d -name \"$kind\" -print0 | "
+            "xargs -0 -r du -sx -B1 -x | "
+            "awk '{total += $1} END {print total+0}'; done"
         )
-        result = self.lima(*self.agent_args(["/bin/sh", "-c", command], uid), capture=True)
+        result = self.lima(*self.agent_args(["/bin/bash", "-c", command], uid), capture=True)
         values = result.stdout.split()
-        if len(values) != 4 or any(not value.isdigit() for value in values):
+        if len(values) != 5 or any(not value.isdigit() for value in values):
             raise HostError("Guest storage report was malformed.")
-        size, used, available, checkouts = map(int, values)
+        size, used, available, checkouts, caches = map(int, values)
         print(f"Guest filesystem: {used / GIB:.1f} GiB used, {available / GIB:.1f} GiB available of {size / GIB:.1f} GiB")
         print(f"Workspace checkouts: {checkouts / GIB:.1f} GiB")
+        print(f"Disposable task caches: {caches / GIB:.1f} GiB")
 
     def qualify(self):
         script = (REPO / "vm/accept.sh").read_bytes()
