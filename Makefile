@@ -7,7 +7,7 @@ PROFILE ?= personal
 
 # Which stow packages to link. Grows as we add phases (zsh, git, tmux, ...).
 # Override for a subset: make stow PACKAGES="zsh"
-PACKAGES ?= $(notdir $(wildcard stow/*))
+PACKAGES ?= zsh starship git lazygit cmux herdr nvim atuin ssh ghostty finicky
 
 # Where `make add` records a package. Override: make add NAME=foo TO=personal
 TO ?= base
@@ -38,7 +38,7 @@ brew:
 	brew bundle --file=brew/Brewfile.base
 	brew bundle --file=brew/Brewfile.$(PROFILE)
 	@# Brewfile.local: optional, gitignored, machine-specific (e.g. mas apps)
-	@[ -f brew/Brewfile.local ] && brew bundle --file=brew/Brewfile.local || true
+	@[ -f brew/Brewfile.local ] && brew bundle --file=brew/Brewfile.local || test ! -f brew/Brewfile.local
 
 # --restow = re-link (safe to run repeatedly; picks up new files)
 # --target  = where the symlinks land; --dir = where the packages live
