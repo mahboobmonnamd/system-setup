@@ -3,6 +3,8 @@
 base:
 - template://ubuntu
 plain: true
+networkOpts:
+  hostLoopback: false
 mounts: []
 ssh:
   forwardAgent: false
@@ -23,7 +25,7 @@ provision:
     #!/bin/bash
     set -eux
     apt-get update
-    apt-get install -y git curl ca-certificates build-essential pkg-config zsh tmux neovim ripgrep fd-find jq python3 uidmap slirp4netns fuse-overlayfs
+    apt-get install -y git curl ca-certificates build-essential pkg-config zsh neovim ripgrep fd-find jq python3 python3-venv nodejs npm golang-go rustc cargo uidmap slirp4netns fuse-overlayfs
     install -d -m 0755 /workspace
     # Separate non-sudo execution account; do not add to docker group.
     id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent
