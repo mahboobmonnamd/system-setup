@@ -149,6 +149,16 @@ class AddTests(BrewFixture):
 
 
 class ProfileInstallTests(BrewFixture):
+    def test_iac_tools_are_profile_specific(self):
+        for profile, expected, excluded in (("personal", "opentofu", "terraform"),
+                                            ("work", "hashicorp/tap/terraform", "opentofu")):
+            active = [line.strip() for line in (self.repo / f"brew/Brewfile.{profile}").read_text().splitlines()
+                      if line.strip().startswith("brew ")]
+            self.assertTrue(any(line.startswith(f'brew "{expected}"') for line in active))
+            self.assertFalse(any(line.split('"')[1].split('/')[-1] == excluded for line in active))
+        common = (self.repo / "brew/Brewfile.dev").read_text()
+        self.assertNotRegex(common, r'(?m)^brew "(?:opentofu|(?:hashicorp/tap/)?terraform)"')
+
     def test_each_profile_installs_only_its_own_manifest(self):
         for profile in ("work", "personal"):
             self.log.unlink(missing_ok=True)
