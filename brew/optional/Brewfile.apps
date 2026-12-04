@@ -8,3 +8,7 @@ cask "raspberry-pi-imager"
 cask "utm"
 cask "ollama-app"
 brew "cocoapods"
+
+# Classic shell fallback, not the agent workflow.
+brew "tmux"
+brew "sesh"
