@@ -431,6 +431,20 @@ class ManagedVM:
                 return 141
             return child.wait()
 
+    def storage_status(self, uid):
+        command = (
+            "set -eu; df -B1 --output=size,used,avail / | tail -n 1; "
+            "du -s -x /home/agent/.local/share/agent-workspace/* 2>/dev/null "
+            "| awk '{total += $1} END {print total+0}'"
+        )
+        result = self.lima(*self.agent_args(["/bin/sh", "-c", command], uid), capture=True)
+        values = result.stdout.split()
+        if len(values) != 4 or any(not value.isdigit() for value in values):
+            raise HostError("Guest storage report was malformed.")
+        size, used, available, checkouts = map(int, values)
+        print(f"Guest filesystem: {used / GIB:.1f} GiB used, {available / GIB:.1f} GiB available of {size / GIB:.1f} GiB")
+        print(f"Workspace checkouts: {checkouts / GIB:.1f} GiB")
+
     def qualify(self):
         script = (REPO / "vm/accept.sh").read_bytes()
         # Pipe stdout through the subprocess so Lima cannot create an SSH PTY
@@ -457,10 +471,6 @@ class ManagedVM:
         if action == "status":
             if not mounted:
                 state = "stopped (storage detached)" if self.image.is_file() else "not created"
-                if self.image.is_file():
-                    info = self.image.stat()
-                    print(f"Image allocated: {info.st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
-                print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
             else:
                 self.prepare_layout()
                 state = self.state()
@@ -475,7 +485,7 @@ class ManagedVM:
             if self.image.is_file():
                 print(f"Image allocated: {self.image.stat().st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
             if mounted and state.startswith("Running and ready"):
-                self.run_agent(["/bin/bash", "-lc", "df -h /; du -sh /home/agent/.local/share/agent-workspace/* 2>/dev/null || true"], self.require_ready())
+                self.storage_status(self.require_ready())
             return 0
         if not mounted:
             raise HostError("Managed storage is detached. Run devctl up.")

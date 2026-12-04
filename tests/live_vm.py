@@ -210,21 +210,24 @@ C
 
 
 def parallel_workspaces(driver):
-    source = "/home/agent/.parallel-source"
+    source = f"/home/agent/.parallel-source-{uuid.uuid4().hex[:10]}"
+    task_a = f"parallel-a-{uuid.uuid4().hex[:8]}"
+    task_b = f"parallel-b-{uuid.uuid4().hex[:8]}"
     setup = r"""
 set -eu
 repo=$1
+mkdir -p "$repo"
 git -C "$repo" init --quiet
 git -C "$repo" config user.email parallel@example.invalid
 git -C "$repo" config user.name Parallel
 printf 'base\n' > "$repo/shared.txt"
 git -C "$repo" add shared.txt
 git -C "$repo" commit --quiet -m base
-guest-workspace start "$repo" parallel-a
-guest-workspace start "$repo" parallel-b
+guest-workspace start "$repo" "$2"
+guest-workspace start "$repo" "$3"
 """
-    guest(driver, "bash", "-c", setup, "parallel", source)
-    command = '''printf '%s\\n' "$1" >> shared.txt; sleep 3; git diff --check; test "$(tail -n 1 shared.txt)" = "$1"'''
+    guest(driver, "bash", "-c", setup, "parallel", source, task_a, task_b)
+    command = '''printf '%s\n' "$1" >> shared.txt; sleep 3; git diff --check; test "$(tail -n 1 shared.txt)" = "$1"'''
     started = time.monotonic()
     workers = [
         subprocess.Popen(
@@ -232,18 +235,17 @@ guest-workspace start "$repo" parallel-b
              "bash", "-c", command, "parallel", task],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
-        for task in ("parallel-a", "parallel-b")
+        for task in (task_a, task_b)
     ]
     results = [worker.communicate(timeout=90) + (worker.returncode,) for worker in workers]
     elapsed = time.monotonic() - started
     require(all(code == 0 for _, _, code in results), f"Parallel task failed: {results!r}")
     require(elapsed < 5.5, f"Independent tasks serialized unexpectedly ({elapsed:.1f}s)")
-    guest(driver, "bash", "-c",
-          'test "$(cat "$1/checkout/shared.txt")" = base',
-          "parallel", "/home/agent/.local/share/agent-workspace/parallel-a")
-    guest(driver, "bash", "-c",
-          'test "$(cat "$1/checkout/shared.txt")" = base',
-          "parallel", "/home/agent/.local/share/agent-workspace/parallel-b")
+    for task in (task_a, task_b):
+        task_path = f"/home/agent/.local/share/agent-workspace/{task}/checkout"
+        guest(driver, "bash", "-c",
+              'test "$(sed -n 1p "$1/shared.txt")" = base; test "$(sed -n 2p "$1/shared.txt")" = "$2"',
+              "parallel", task_path, task)
 
 
 def check_restart(driver, task):
