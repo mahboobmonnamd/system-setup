@@ -37,6 +37,11 @@ Existing instances without a profile record are interpreted as `standard`,
 matching the original pinned template. Configuration changes require the VM to
 be stopped, use a validated preset, retain the same trusted network and mount
 settings, and update the managed configuration stamp only after Lima succeeds.
+An owner-only pending-profile journal is written before the edit. If Lima or the
+host is interrupted, ordinary admission stays blocked and retrying
+`devctl configure PROFILE` resumes the recorded target idempotently before
+sealing the new configuration. A conflicting requested profile is rejected
+until the pending migration completes.
 The effective resource values are shown by `devctl status` when storage is
 attached.
 

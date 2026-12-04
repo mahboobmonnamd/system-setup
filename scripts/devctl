@@ -281,8 +281,21 @@ class ManagedVM:
         if not match or int(match[1]) != 2 or int(match[2]) < 3:
             raise HostError("Managed networking requires a stable Lima 2.x release, version 2.3 or later.")
 
-    def check_config(self):
+    def pending_resource_profile(self):
+        path = self.mount / "resources.pending"
+        if not owned_file(path, optional=True, private=True):
+            return None
+        value = path.read_text(encoding="ascii").strip()
+        self.resource_profile(value)
+        if path.read_bytes() != f"{value}\n".encode("ascii"):
+            raise HostError("Pending resource migration record is malformed.")
+        return value
+
+    def check_config(self, allow_pending=False):
         self.check_layout()
+        pending = self.pending_resource_profile()
+        if pending and not allow_pending:
+            raise HostError(f"Resource migration to {pending} is incomplete; resume with devctl configure {pending}.")
         config = self.instance_dir / "lima.yaml"
         stamp = self.mount / "instance.sha256"
         if not self.instance_dir.exists():
@@ -329,8 +342,40 @@ class ManagedVM:
             content += " " + digest(profile.read_bytes())
         record(stamp, content)
 
+    def apply_resource_profile(self, name):
+        target = self.resource_profile(name)
+        self.lima(
+            "edit", "--tty=false", "--cpus", str(target["cpus"]),
+            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]), INSTANCE,
+        )
+        self.write_resource_profile(name)
+        self.record_instance_config()
+        if not self.check_config(allow_pending=True):
+            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
+        pending = self.mount / "resources.pending"
+        if owned_file(pending, optional=True, private=True):
+            pending.unlink()
+        if not self.check_config():
+            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
+        print(f"Resources set to {name} ({target['cpus']} CPU, {target['memory_gib']} GiB RAM, "
+              f"{target['disk_gib']} GiB disk).")
+
     def configure(self, name):
         target = self.resource_profile(name)
+        pending = self.pending_resource_profile()
+        if pending:
+            if name != pending:
+                raise HostError(f"Finish the pending {pending} migration before selecting another profile.")
+            self.check_layout()
+            config = self.instance_dir / "lima.yaml"
+            stamp = self.mount / "instance.sha256"
+            if not self.instance_dir.exists() or not owned_file(config, optional=True) or not owned_file(stamp, optional=True):
+                raise HostError("Pending resource migration has incomplete instance state. Keep the image for recovery.")
+            if self.state(skip_config_check=True) != "Stopped":
+                raise HostError("Stop the managed guest before resuming its resource migration.")
+            self.apply_resource_profile(name)
+            return
+
         if not self.check_config():
             self.write_resource_profile(name)
             print(f"Resources set to {name}; they will apply when the guest is created.")
@@ -345,16 +390,8 @@ class ManagedVM:
             raise HostError("Lima cannot safely shrink the primary disk; configuration was not changed.")
         if target["disk_gib"] > current["disk_gib"]:
             self.require_headroom()
-        self.lima(
-            "edit", "--tty=false", "--cpus", str(target["cpus"]),
-            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]), INSTANCE,
-        )
-        self.write_resource_profile(name)
-        self.record_instance_config()
-        if not self.check_config():
-            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
-        print(f"Resources set to {name} ({target['cpus']} CPU, {target['memory_gib']} GiB RAM, "
-              f"{target['disk_gib']} GiB disk).")
+        record(self.mount / "resources.pending", name)
+        self.apply_resource_profile(name)
 
     def create(self):
         template = self.template.read_bytes()
@@ -371,8 +408,12 @@ class ManagedVM:
         self.record_instance_config()
         self.check_config()
 
-    def state(self):
-        if not self.check_config():
+    def state(self, skip_config_check=False):
+        if skip_config_check:
+            self.check_layout()
+            if not self.instance_dir.exists():
+                raise HostError("Pending resource migration is missing its instance. Keep the image for recovery.")
+        elif not self.check_config():
             return "Not created"
         result = self.lima("list", "--json", INSTANCE, capture=True)
         entries = [json.loads(line) for line in result.stdout.splitlines()]
@@ -388,7 +429,7 @@ class ManagedVM:
         try:
             result = self.lima(*self.admin_args(
                 "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
-            ), capture=True)
+            ), capture=True, capture_stderr=True)
         except subprocess.CalledProcessError as exc:
             raise HostError("The guest firewall or account admission check failed. Run devctl up.") from exc
         uid = result.stdout.strip()
@@ -470,10 +511,11 @@ class ManagedVM:
     def stop(self):
         if os.path.lexists(self.lima_home):
             self.prepare_layout()
-            state = self.state()
+            # An interrupted migration must still allow detaching for a cold backup.
+            state = self.state(skip_config_check=self.pending_resource_profile() is not None)
             if state not in {"Stopped", "Not created"}:
                 self.lima("stop", INSTANCE)
-                if self.state() != "Stopped":
+                if self.state(skip_config_check=self.pending_resource_profile() is not None) != "Stopped":
                     raise HostError("Lima did not report a stopped guest. Storage remains attached.")
         self.disk_image("detach", str(self.mount))
         print(f"{INSTANCE}: stopped")
@@ -580,8 +622,12 @@ print(*map(int, subprocess.check_output(
                 state = "stopped (storage detached)" if self.image.is_file() else "not created"
             else:
                 self.prepare_layout()
-                state = self.state()
-                if state == "Running":
+                pending = self.pending_resource_profile()
+                state = self.state(skip_config_check=pending is not None)
+                if pending:
+                    state += (f" (resource migration to {pending} is incomplete; "
+                              f"run devctl configure {pending})")
+                elif state == "Running":
                     try:
                         self.require_ready()
                         state += " and ready"

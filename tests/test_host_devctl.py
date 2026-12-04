@@ -144,6 +144,60 @@ class HostPolicyTests(unittest.TestCase):
                 self.vm.configure("standard")
         lima.assert_not_called()
 
+    def test_interrupted_resource_migration_can_resume_without_opening_admission(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"standard config")
+        config.chmod(0o600)
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
+                         devctl.digest(config.read_bytes()))
+        stamp.chmod(0o600)
+
+        def interrupted_edit(*args, **kwargs):
+            config.write_bytes(b"partially edited config")
+            raise subprocess.CalledProcessError(1, ["limactl", "edit"])
+
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima", side_effect=interrupted_edit):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.vm.configure("small")
+        self.assertEqual((self.vm.mount / "resources.pending").read_text(), "small\n")
+        with self.assertRaisesRegex(devctl.HostError, "resume"):
+            self.vm.check_config()
+
+        def retry_edit(*args, **kwargs):
+            config.write_bytes(b"small config")
+            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
+
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima", side_effect=retry_edit):
+            self.vm.configure("small")
+        self.assertFalse((self.vm.mount / "resources.pending").exists())
+        self.assertTrue(self.vm.check_config())
+
+    def test_pending_migration_still_allows_status_and_detach_for_cold_backup(self):
+        self.vm.root.mkdir(mode=0o700)
+        self.vm.instance_dir.mkdir(mode=0o700)
+        pending = self.vm.mount / "resources.pending"
+        pending.write_text("small\n")
+        pending.chmod(0o600)
+        stopped = subprocess.CompletedProcess(["limactl"], 0, b'{"name":"agent","status":"Stopped"}\n', b"")
+        output = io.StringIO()
+        with patch.object(self.vm, "mounted", return_value=True), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "lima", return_value=stopped), \
+                patch.object(self.vm, "disk_image") as disk_image, \
+                contextlib.redirect_stdout(output):
+            self.vm.dispatch("status", [])
+            self.vm.lima_home.mkdir(mode=0o700, exist_ok=True)
+            self.vm.dispatch("stop", [])
+        self.assertIn("resource migration to small is incomplete", output.getvalue())
+        disk_image.assert_called_once_with("detach", str(self.vm.mount))
+        self.assertTrue(pending.exists())
+
     def test_lima_receives_an_allowlisted_environment(self):
         hostile = {
             "LIMA_HOME": "/outside", "LIMA_INSTANCE": "different",
@@ -257,6 +311,7 @@ class HostPolicyTests(unittest.TestCase):
         with patch.object(self.vm, "lima", side_effect=failure) as lima:
             with self.assertRaisesRegex(devctl.HostError, "firewall"):
                 self.vm.ready_in_guest()
+        self.assertTrue(lima.call_args.kwargs["capture_stderr"])
         self.assertEqual(lima.call_args.args[-3], devctl.ADMISSION_CHECK)
         self.assertEqual(lima.call_args.args[-1], devctl.digest(devctl.ASSETS["nftables.conf"].read_bytes()))
 

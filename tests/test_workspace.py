@@ -157,6 +157,25 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(result.returncode, 19)
 
     def test_independent_tasks_run_concurrently_with_isolated_source(self):
+        (self.repo / "src").mkdir()
+        (self.repo / "tests").mkdir()
+        (self.repo / "src/message.py").write_text(
+            'def message():\n    return "baseline"\n'
+        )
+        (self.repo / "tests/test_message.py").write_text(
+            "import unittest\n\nfrom src.message import message\n\n\n"
+            "class MessageTests(unittest.TestCase):\n"
+            "    def test_message(self):\n"
+            "        self.assertEqual(message(), \"baseline\")\n"
+        )
+        (self.repo / "Makefile").write_text(
+            ".PHONY: test\n"
+            "test:\n"
+            '\t@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m compileall -q src tests\n'
+            '\t@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m unittest discover -s tests -v\n'
+        )
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-m", "Add tiny project test")
         checkout_a = self.start("parallel-a")
         checkout_b = Path(self.cli("start", self.repo, "parallel-b"))
         gate = self.base / "gate"
@@ -164,22 +183,36 @@ class WorkspaceTests(unittest.TestCase):
         workers = []
         for task, checkout in (("parallel-a", checkout_a), ("parallel-b", checkout_b)):
             ready = gate / task
-            script = (
-                "import pathlib, sys, time; ready=pathlib.Path(sys.argv[1]); "
-                "ready.touch(); deadline=time.monotonic()+8; "
-                "peers=list(ready.parent.glob('parallel-*')); "
-                "exec('while len(list(ready.parent.glob(\\\"parallel-*\\\"))) < 2 and time.monotonic() < deadline: time.sleep(.02)'); "
-                "assert len(list(ready.parent.glob('parallel-*'))) == 2; "
-                "pathlib.Path('tracked').write_text(sys.argv[2])"
-            )
+            script = """
+import pathlib, subprocess, sys, time
+ready = pathlib.Path(sys.argv[1])
+task = sys.argv[2]
+ready.touch()
+deadline = time.monotonic() + 8
+while len(list(ready.parent.glob("parallel-*"))) < 2 and time.monotonic() < deadline:
+    time.sleep(.02)
+assert len(list(ready.parent.glob("parallel-*"))) == 2
+subprocess.run(["git", "switch", "-c", task], check=True)
+pathlib.Path("src/message.py").write_text('def message():\\n    return "' + task + '"\\n')
+pathlib.Path("tests/test_message.py").write_text(
+    'import unittest\\n\\nfrom src.message import message\\n\\n\\n'
+    'class MessageTests(unittest.TestCase):\\n    def test_message(self):\\n'
+    '        self.assertEqual(message(), "' + task + '")\\n'
+)
+subprocess.run(["make", "test"], check=True)
+subprocess.run(["git", "diff", "--check"], check=True)
+"""
             workers.append(subprocess.Popen(self.command(
                 "run", task, "--", sys.executable, "-c", script, ready, task,
             ), stdout=subprocess.PIPE, stderr=subprocess.PIPE))
         results = [worker.communicate(timeout=12) + (worker.returncode,) for worker in workers]
         self.assertTrue(all(result[2] == 0 for result in results), results)
-        self.assertEqual((checkout_a / "tracked").read_text(), "parallel-a")
-        self.assertEqual((checkout_b / "tracked").read_text(), "parallel-b")
+        self.assertEqual(self.git(checkout_a, "branch", "--show-current"), "parallel-a")
+        self.assertEqual(self.git(checkout_b, "branch", "--show-current"), "parallel-b")
+        self.assertIn('return "parallel-a"', (checkout_a / "src/message.py").read_text())
+        self.assertIn('return "parallel-b"', (checkout_b / "src/message.py").read_text())
         self.assertEqual((self.repo / "tracked").read_text(), "baseline")
+        self.assertIn('return "baseline"', (self.repo / "src/message.py").read_text())
 
 
 if __name__ == "__main__":

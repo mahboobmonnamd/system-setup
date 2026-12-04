@@ -228,23 +228,54 @@ mkdir -p "$repo"
 git -C "$repo" init --quiet
 git -C "$repo" config user.email parallel@example.invalid
 git -C "$repo" config user.name Parallel
-printf 'base\n' > "$repo/shared.txt"
-git -C "$repo" add shared.txt
+mkdir -p "$repo/src" "$repo/tests"
+cat > "$repo/Makefile" <<'MAKE'
+.PHONY: test
+test:
+	@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m compileall -q src tests
+	@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m unittest discover -s tests -v
+MAKE
+cat > "$repo/src/message.py" <<'PY'
+def message():
+    return "baseline"
+PY
+cat > "$repo/tests/test_message.py" <<'PY'
+import unittest
+
+from src.message import message
+
+
+class MessageTests(unittest.TestCase):
+    def test_message(self):
+        self.assertEqual(message(), "baseline")
+PY
+git -C "$repo" add .
 git -C "$repo" commit --quiet -m base
 guest-workspace start "$repo" "$2"
 guest-workspace start "$repo" "$3"
 """
     guest(driver, "bash", "-c", setup, "parallel", source, task_a, task_b)
     guest(driver, "mkdir", "-m", "700", gate)
-    command = '''set -eu
+    command = r'''set -eu
 task=$1
 gate=$2
 peer=$3
 printf ready > "$gate/$task"
 until test -f "$gate/$peer"; do sleep 0.05; done
-printf '%s\n' "$task" >> shared.txt
+git switch -c "$task"
+python3 - "$task" <<'PY'
+from pathlib import Path
+import sys
+task = sys.argv[1]
+Path("src/message.py").write_text('def message():\n    return "' + task + '"\n')
+Path("tests/test_message.py").write_text(
+    'import unittest\n\nfrom src.message import message\n\n\n'
+    'class MessageTests(unittest.TestCase):\n    def test_message(self):\n'
+    '        self.assertEqual(message(), "' + task + '")\n'
+)
+PY
+make test
 git diff --check
-test "$(tail -n 1 shared.txt)" = "$task"
 '''
     workers = [
         subprocess.Popen(
@@ -259,14 +290,20 @@ test "$(tail -n 1 shared.txt)" = "$task"
     require(all(code == 0 for _, _, code in results), f"Parallel task failed: {results!r}")
     for task in (task_a, task_b):
         task_path = f"/home/agent/.local/share/agent-workspace/{task}/checkout"
-        guest(driver, "bash", "-ec",
-              'test "$(sed -n 1p "$1/shared.txt")" = base; test "$(sed -n 2p "$1/shared.txt")" = "$2"',
+        guest(driver, "bash", "-xec",
+              'test "$(git -C "$1" branch --show-current)" = "$2"; '
+              'grep -Fq "$2" "$1/src/message.py"; '
+              'grep -Fq "$2" "$1/tests/test_message.py"',
               "parallel", task_path, task)
+    guest(driver, "bash", "-xec",
+          'test "$(git -C "$1" log -1 --format=%s)" = base; '
+          'grep -Fq baseline "$1/src/message.py"',
+          "parallel", source)
     for task in (task_a, task_b):
         guest(driver, "guest-workspace", "finish", task)
     guest(driver, "guest-workspace", "clean", "--min-age-days", "0")
     guest(driver, "rm", "-rf", "--", source, gate)
-    print("PASS two concurrent, isolated Git task checkouts", flush=True)
+    print("PASS two concurrent, isolated project build/test tasks", flush=True)
 
 
 def check_restart(driver, task):
