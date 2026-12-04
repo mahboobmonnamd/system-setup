@@ -62,3 +62,38 @@ jobs:
           status=$(scripts/devctl status)
           printf '%s\n' "$status"
           test "$status" = 'agent: not created'
+
+  fresh-install:
+    # The documented install order for a personal Mac, then a work laptop, on a hosted runner.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Install every profile
+        run: |
+          make bootstrap
+          make shell-tools
+          make dev
+          make vm
+          make personal
+          make work
+      - name: Link settings and dotfiles into an empty home, twice
+        run: |
+          home="$RUNNER_TEMP/home"
+          mkdir -p "$home"
+          for pass in 1 2; do
+            HOME="$home" make host-config stow
+          done
+          test -f "$home/.claude/rules/system-setup.md"
+          test -f "$home/.codex/agents/architect.toml"
+          HOME="$home" zsh -ic 'echo shell-ok'
+      - name: Check the installed tools
+        run: |
+          export PATH="/opt/homebrew/bin:$PATH"
+          for tool in herdr limactl mise uv shellcheck lazydocker kubectl helm k9s kind tofu terraform stow nvim; do
+            command -v "$tool"
+          done
+          test -d /Applications/OrbStack.app
+          test -d /Applications/cmux.app
+

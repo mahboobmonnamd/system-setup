@@ -40,8 +40,10 @@ Answer in order and stop at the first that settles it.
 | Xcode, signing, macOS UI tests | Yes | No | Builds possibly, if Xcode's caches are made writable. Never signing | macOS runners |
 | VPN, internal DNS, private registries | Yes | No: blocked by design | Each new host is a prompt; TLS-intercepting proxies can break sandboxed tools | Depends on the environment |
 | Containers | One Docker engine: OrbStack (personal) or Colima (work, once approved), with the Docker CLI, Compose and Buildx | Rootless Podman inside the guest, with the `docker` CLI and Compose | Not inside the sandbox. Run them yourself | Usually |
-| linux/amd64 images | `docker buildx build --platform linux/amd64,linux/arm64` through Rosetta: on Colima (`--vz-rosetta`) the default builder works; on OrbStack run `docker buildx create --use` once | `podman build --platform ... --manifest` through Rosetta | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
+| linux/amd64 images | `docker buildx build --platform linux/amd64,linux/arm64` through Rosetta, on the default builder of OrbStack or of Colima started with `--vz-rosetta` | `podman build --platform ... --manifest` through Rosetta | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
 | Kubernetes, Terraform, cloud CLIs | Yes, with your credentials | None enrolled | Credential paths are denied | Per company policy |
+
+OrbStack and Colima set their own memory limit, and the guest takes 8 GiB more. On a 24 GiB Mac, keep the container engine's limit low enough, for example 8 GiB, that both can run.
 
 ## Sandboxed host agents
 
