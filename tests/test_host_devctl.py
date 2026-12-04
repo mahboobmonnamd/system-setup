@@ -260,7 +260,10 @@ class HostPolicyTests(unittest.TestCase):
         payload = gzip.compress(b"synthetic checkout")
 
         def stream(data, status):
-            def run(args, uid, output):
+            def run(args, uid, output, input_bytes):
+                # The reviewed host exporter runs even if the installed guest copy is older.
+                self.assertEqual(args[:4], ["/usr/bin/python3", "-I", "-", "export"])
+                self.assertEqual(input_bytes, devctl.ASSETS["workspace.py"].read_bytes())
                 output.write(data)
                 return status
             return run
@@ -320,6 +323,28 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn("4", lima.call_args.args)
         self.assertFalse(pending.exists())
         self.assertTrue(self.vm.check_config())
+
+    def test_failed_rollback_keeps_the_original_migration_resumable(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"grown config")
+        config.chmod(0o600)
+        self.vm.record_instance_config()
+        pending = self.vm.mount / "resources.pending"
+        pending.write_text("large\n")
+        pending.chmod(0o600)
+        refusal = subprocess.CalledProcessError(1, ["limactl", "edit"])
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima", side_effect=refusal):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.vm.configure("standard")
+        self.assertEqual(pending.read_text(), "large\n")
+        with patch.object(self.vm, "state", return_value="Stopped"), patch.object(self.vm, "lima"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.vm.configure("large")
+        self.assertFalse(pending.exists())
 
     def test_interrupted_first_creation_is_discarded_only_before_first_boot(self):
         self.vm.instance_dir.mkdir(mode=0o700)

@@ -303,6 +303,11 @@ class ProcessControlTests(WorkspaceFixture):
         self.assertIn("--user --scope", launch)
         self.assertRegex(launch, r"--unit=agent-task:task:\d+\.scope")
 
+    def test_scope_launch_receives_a_runtime_directory_even_when_the_caller_has_none(self):
+        self.start()
+        source = SCRIPT.read_text()
+        self.assertLess(source.index("scoped = user_manager()"), source.index("env = os.environ.copy()\n    with directory"))
+
     def test_leftover_processes_block_finish_until_the_task_is_stopped(self):
         self.start()
         (self.units / "agent-task:task:41.scope").touch()
@@ -442,6 +447,24 @@ class RetirementTests(WorkspaceFixture):
         result = subprocess.run(self.command("export", "task"), capture_output=True, env=self.env)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"linked worktree", result.stderr)
+
+    def test_a_worktree_inside_disposable_storage_blocks_finish_export_and_cleanup(self):
+        self.g("worktree", "add", "-q", "-b", "side", str(self.checkout.parent / "cache/tmp/experiment"))
+        for command in (["export", "task"], ["finish", "task"]):
+            result = subprocess.run(self.command(*command), capture_output=True, env=self.env)
+            self.assertNotEqual(result.returncode, 0, command)
+            self.assertIn(b"disposable", result.stderr)
+        (self.checkout.parent / "released").touch()
+        subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((self.checkout.parent / "cache/tmp/experiment/tracked").exists())
+
+    def test_export_refuses_a_repository_that_borrows_objects_from_outside(self):
+        alternates = self.checkout / ".git/objects/info/alternates"
+        alternates.parent.mkdir(parents=True, exist_ok=True)
+        alternates.write_text(str(self.base / "repository/.git/objects") + "\n")
+        result = subprocess.run(self.command("export", "task"), capture_output=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"outside the task", result.stderr)
 
     def test_export_streams_the_whole_checkout_including_local_only_files(self):
         (self.checkout / "keep.private").write_text("ignored")

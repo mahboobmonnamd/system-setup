@@ -72,8 +72,9 @@ state without attaching storage or starting the VM. `stop` stops and detaches ma
 copy back. Interrupted first creation is discarded on the next `up`, because
 that instance never booted. A pending resource migration can be resumed or
 returned to the previous profile. No session starts while a lifecycle change
-holds its lock. `archive` needs only a running, verified instance, so work can
-be recovered when provisioning is stale or failing.
+holds its lock. `archive` needs only a running, verified instance and sends the checkout's
+own exporter with the request, so work can be recovered when provisioning is
+stale or failing.
 
 `run TASK -- COMMAND [ARG ...]` attaches the terminal to one leased task
 command. `archive TASK FILE` streams a closed checkout into a new host file.

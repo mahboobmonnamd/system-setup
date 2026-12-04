@@ -12,6 +12,7 @@ Keep personal applications, credentials and signing on macOS. Run coding agents,
 
 ```sh
 make bootstrap
+make host-config
 ./scripts/devctl configure standard
 ./scripts/devctl up
 ./scripts/devctl qualify
@@ -101,7 +102,7 @@ Use one guest for repositories allowed to share data and credentials. Review cha
 
 `remove` fetches `origin` and refuses when it finds local-only work: uncommitted, untracked or ignored files, files beside the checkout, nested repositories, stashes, unpushed commits, tags or other refs, reflog-only commits, an unfinished rebase or merge, hidden index flags, a redirected working tree, submodules, LFS objects or linked worktrees. The message names the first reason. Loose objects that no ref or reflog names are not preserved. `--discard-ignored` and `--discard-reflog` each waive one check after you have looked. See [retiring a checkout](docs/spec-workspace.md#retiring-a-checkout).
 
-Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers (`Ctrl-a q`) work only in host Herdr. The terminal settings deny guest reads of the Mac clipboard and ask before writes.
+Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers (`Ctrl-a q`) work only in host Herdr. Once `make host-config` links them, the terminal settings deny guest reads of the Mac clipboard and ask before writes; run it before opening agent sessions.
 
 Rootless containers run outside the task scope: stop them with `podman stop`. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 

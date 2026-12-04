@@ -195,6 +195,22 @@ def start(args, root, root_fd):
     return 0
 
 
+def registered_worktrees(checkout):
+    """Existing linked worktrees of a checkout; empty when Git cannot read it."""
+    listing = subprocess.run(["git", "-C", str(checkout), "worktree", "list", "--porcelain"],
+                             capture_output=True, text=True, errors="surrogateescape")
+    paths = [Path(line[len("worktree "):]).resolve()
+             for line in listing.stdout.splitlines() if line.startswith("worktree ")]
+    return [path for path in paths if path.exists() and path != checkout.resolve()]
+
+
+def require_no_scratch_worktree(root, name):
+    scratch = ((root / name / "cache").resolve(), short_temporary(root, name).resolve())
+    for path in registered_worktrees(root / name / "checkout"):
+        if any(path.is_relative_to(base) for base in scratch):
+            raise WorkspaceError(f"A linked worktree is in disposable storage; move or remove it first: {path}")
+
+
 def run(args, root, task, lock):
     command = args.command
     if command and command[0] == "--":
@@ -207,6 +223,7 @@ def run(args, root, task, lock):
         raise WorkspaceError(f"Task {args.task} is incomplete")
     checkout = root / args.task / "checkout"
     cache = checkout.parent / "cache"
+    scoped = user_manager()  # sets XDG_RUNTIME_DIR before the environment is copied
     env = os.environ.copy()
     with directory("checkout", task):
         mkdir("cache", task)
@@ -216,7 +233,7 @@ def run(args, root, task, lock):
                 with directory(child, cache_fd):
                     env[variable] = str(cache / child)
             env["TMPDIR"] = str(temporary_directory(root, args.task, cache))
-            if user_manager():
+            if scoped:
                 # A scope tracks every descendant, including daemons that drop the lease.
                 command = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
                            "--property=TimeoutStopSec=10",
@@ -235,10 +252,11 @@ def run(args, root, task, lock):
     return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 
-def finish(args, task):
+def finish(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
     require_idle(args.task)
+    require_no_scratch_worktree(root, args.task)
     if not marker("released", task):
         mark("released", task)
     return 0
@@ -291,6 +309,7 @@ def clean_task(name, root, root_fd, retention):
         if cache is None or not stat.S_ISDIR(cache.st_mode):
             return
         if time.time() - released.st_mtime >= retention:
+            require_no_scratch_worktree(root, name)
             try:
                 shutil.rmtree("cache", dir_fd=task)
             except PermissionError:
@@ -432,18 +451,25 @@ def export(args, root, task):
     if sys.stdout.isatty():
         raise WorkspaceError("Redirect the archive to a file")
     base = root / args.task
+    checkout = base / "checkout"
     with directory("checkout", task):
         # A damaged repository must still be exportable, so only positive findings refuse.
-        listing = subprocess.run(["git", "-C", str(base / "checkout"), "worktree", "list", "--porcelain"],
-                                 capture_output=True, text=True, errors="surrogateescape")
-        for line in listing.stdout.splitlines():
-            if line.startswith("worktree "):
-                path = Path(line[len("worktree "):])
-                if path.exists() and not path.resolve().is_relative_to(base.resolve()):
-                    raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
-        if subprocess.run(["git", "-C", str(base / "checkout"), "config", "--local", "core.worktree"],
+        if os.path.lexists(checkout / ".git") and ((checkout / ".git").is_symlink() or not (checkout / ".git").is_dir()):
+            raise WorkspaceError("The Git directory is stored elsewhere; back up the whole guest instead")
+        require_no_scratch_worktree(root, args.task)
+        for path in registered_worktrees(checkout):
+            if not path.is_relative_to(base.resolve()):
+                raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
+        if subprocess.run(["git", "-C", str(checkout), "config", "--get", "core.worktree"],
                           capture_output=True).returncode == 0:
             raise WorkspaceError("core.worktree points the repository elsewhere; archive that tree first")
+        try:
+            borrowed = (checkout / ".git/objects/info/alternates").read_text(errors="surrogateescape")
+        except FileNotFoundError:
+            borrowed = ""
+        for line in borrowed.splitlines():
+            if line and not (checkout / ".git/objects" / line).resolve().is_relative_to(base.resolve()):
+                raise WorkspaceError(f"Git objects are borrowed from outside the task: {line}")
     entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
     return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
 
@@ -496,7 +522,7 @@ def main():
                     return remove(args, root, root_fd, task)
                 if args.action == "export":
                     return export(args, root, task)
-                return finish(args, task)
+                return finish(args, root, task)
     except (OSError, WorkspaceError) as error:
         print(f"workspace: {error}", file=sys.stderr)
         return 1

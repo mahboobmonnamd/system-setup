@@ -401,7 +401,7 @@ class ManagedVM:
                 raise HostError("Pending resource migration has incomplete instance state. Keep the image for recovery.")
             if self.state(skip_config_check=True) != "Stopped":
                 raise HostError("Stop the managed guest before resuming its resource migration.")
-            record(self.mount / "resources.pending", name)
+            # The journal changes only on success, so a refused rollback stays resumable.
             self.apply_resource_profile(name)
             return
 
@@ -584,11 +584,11 @@ class ManagedVM:
                     raise
                 time.sleep(0.5)
 
-    def stream_agent(self, args, uid, output):
+    def stream_agent(self, args, uid, output, input_bytes):
         """Run a guest command with its binary stdout written to a host file."""
         return subprocess.run(
             [LIMACTL, *self.agent_args(args, uid)], cwd=self.mount, env=self.lima_environment(),
-            stdin=subprocess.DEVNULL, stdout=output,
+            input=input_bytes, stdout=output,
         ).returncode
 
     @contextlib.contextmanager
@@ -624,7 +624,8 @@ class ManagedVM:
     def archive(self, task, destination, uid):
         """Copy one closed task to a new private host file without unpacking it."""
         with self.new_private_file(destination) as output:
-            status = self.stream_agent(["/usr/local/bin/guest-workspace", "export", task], uid, output)
+            status = self.stream_agent(["/usr/bin/python3", "-I", "-", "export", task], uid, output,
+                                       ASSETS["workspace.py"].read_bytes())
             if status:
                 raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
             checksum = self.file_checksum(output)

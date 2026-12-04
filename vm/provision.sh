@@ -186,7 +186,9 @@ probe_home=$(as_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 as_agent CODEX_HOME="$probe_home" /usr/local/bin/codex sandbox -- /usr/bin/true
 as_agent rm -rf -- "$probe_home"
 as_agent /usr/local/bin/guest-workspace list >/dev/null
-[[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
+# Agent-edited container settings must not lock the operator out; qualify checks this strictly.
+[[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
+  echo "warning: rootless Podman check failed" >&2
 
 cat > /etc/systemd/system/devbox-workspace-clean.service <<'UNIT'
 [Unit]
