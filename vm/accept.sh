@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+agent_uid=$(id -u agent)
+run_agent() {
+  sudo -n -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
+    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
+}
+
+getent -s files hosts "$(hostname)" >/dev/null
+sudo -n sshd -T -C user=agent,host=localhost,addr=127.0.0.1 | awk '
+  $1 == "denyusers" { for (i = 2; i <= NF; i++) if ($i == "agent") denied = 1 }
+  END { exit !denied }
+'
+[[ $agent_uid != 0 && $(run_agent id -Gn) == agent ]]
+[[ $(stat -c '%u:%a' /var/lib/devbox/{ready,firewall.nft} /etc/nftables.conf | sort -u) == 0:644 ]]
+sudo -n bash -ec 'cmp -s /var/lib/devbox/firewall.nft <(nft -s list table inet devbox)'
+sudo -n systemctl is-enabled --quiet nftables
+sudo -n systemctl is-active --quiet nftables
+sudo -n systemctl is-active --quiet systemd-networkd
+sudo -n systemctl is-active --quiet "user@$agent_uid.service"
+sudo -n systemctl is-active --quiet devbox-workspace-clean.timer
+[[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
+run_agent guest-workspace --help >/dev/null
+run_agent git --version
+run_agent cc --version
+# sudo -l may exit zero even when the user has no policy entries.
+sudo_listing=$(sudo -n env LC_ALL=C /usr/bin/sudo -n -l -U agent 2>&1) || true
+if [[ $sudo_listing != "User agent is not allowed to run sudo on $(/bin/hostname)." ]] ||
+  run_agent /usr/bin/sudo -n -- /usr/bin/true >/dev/null 2>&1; then
+  echo "Agent sudo isolation check failed" >&2
+  exit 1
+fi
+# The variables in this script belong to the clean agent environment.
+# shellcheck disable=SC2016
+run_agent bash -ec '
+  test ! -x /home/devadmin
+  test ! -r /home/devadmin/.ssh/authorized_keys
+  test ! -x /mnt/lima-cidata
+  test ! -r /dev/disk/by-label/cidata
+  test ! -w /etc/nftables.conf
+  test ! -e /var/run/docker.sock
+  test ! -e /run/podman/podman.sock
+  test ! -e /run/host-services/ssh-auth.sock
+  test -z "${SSH_AUTH_SOCK-}"
+  test ! -e /Users
+  test ! -e /Volumes
+  ! findmnt -rn -t virtiofs,9p,fuse.sshfs,nfs,nfs4,cifs
+'
+
+run_agent python3 - <<'PYTHON'
+import socket
+
+for family, protocol in ((socket.AF_PACKET, 3), (socket.AF_INET, socket.IPPROTO_ICMP)):
+    try:
+        with socket.socket(family, socket.SOCK_RAW, protocol):
+            raise SystemExit(f"unexpected raw socket permission for family {family}")
+    except PermissionError:
+        pass
+PYTHON
+
+run_agent dig +time=4 +tries=2 +short @1.1.1.1 github.com A | grep -Eq '^[0-9.]+$'
+run_agent curl -4 --fail --silent --show-error --connect-timeout 10 \
+  --max-time 30 --output /dev/null https://api.github.com/
+
+counter_packets() {
+  sudo -n nft -j list counter inet devbox "$1" |
+    jq -er '.nftables[] | .counter? | select(. != null) | .packets'
+}
+
+# Use temporary dummy routes to exercise both filter families even on an IPv4-only
+# host. These synthetic addresses have no external listener or LAN dependency.
+probe_dev=dbxprobe$$
+sudo -n ip link add "$probe_dev" type dummy
+trap 'sudo -n ip link delete "$probe_dev"' EXIT
+sudo -n ip link set "$probe_dev" up
+sudo -n ip addr add 192.0.2.1/24 dev "$probe_dev"
+sudo -n ip -6 addr add fd00:db0::1/64 dev "$probe_dev" nodad
+
+for probe in 'blocked_v4 192.0.2.2' 'blocked_v6 fd00:db0::2'; do
+  read -r counter target <<< "$probe"
+  before=$(counter_packets "$counter")
+  run_agent python3 - "$target" <<'PY'
+import socket
+import sys
+
+try:
+    with socket.create_connection((sys.argv[1], 443), timeout=2):
+        raise SystemExit(f"unexpected connection to {sys.argv[1]}")
+except OSError:
+    pass
+PY
+  after=$(counter_packets "$counter")
+  if (( after <= before )); then
+    echo "Expected $counter to reject $target" >&2
+    exit 1
+  fi
+done
+
+[[ $(run_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
+run_agent podman run --rm --pull=missing docker.io/library/busybox:1.37.0 true
+printf 'Guest acceptance passed\n'

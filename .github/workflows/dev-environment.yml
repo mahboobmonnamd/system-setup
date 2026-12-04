@@ -1,0 +1,59 @@
+name: Development environment checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixtures:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Check prerequisites
+        run: |
+          python3 --version
+          git --version
+          if ! command -v shellcheck; then
+            case "$RUNNER_OS" in
+              Linux) sudo apt-get update && sudo apt-get install -y shellcheck ;;
+              macOS) brew install shellcheck ;;
+            esac
+          fi
+      - name: Run development environment fixtures
+        run: python3 -B -m unittest discover -s tests -p 'test_*.py'
+      - name: Check shell syntax and analysis
+        run: |
+          scripts=(scripts/bootstrap.sh vm/accept.sh vm/provision.sh tests/recovery-macos.sh)
+          for script in "${scripts[@]}"; do bash -n "$script"; done
+          shellcheck "${scripts[@]}"
+          python3 -c 'import ast; from pathlib import Path; ast.parse(Path("tests/live_vm.py").read_text())'
+      - name: Rehearse encrypted offline recovery
+        if: runner.os == 'macOS'
+        run: bash tests/recovery-macos.sh
+      - name: Bootstrap the native macOS host twice
+        if: runner.os == 'macOS'
+        run: |
+          test "$(uname -m)" = arm64
+          test -x /opt/homebrew/bin/brew
+          /usr/sbin/pkgutil --pkg-info com.apple.pkg.CLTools_Executables
+          /usr/bin/xcode-select -p
+          make bootstrap
+          make bootstrap
+          /opt/homebrew/bin/limactl --version
+          status=$(scripts/devctl status)
+          printf '%s\n' "$status"
+          test "$status" = 'agent: not created'

@@ -1,8 +1,7 @@
-# system-setup — entry points. Run `make help` to see what's available.
-#
+# Managed guest and opt-in legacy host entry points.
 # PROFILE picks which extra Brewfile to install on top of the base one:
-#   make brew                  -> base + personal (default)
-#   make brew PROFILE=work     -> base + work
+#   make legacy-brew                  -> base + personal (default)
+#   make legacy-brew PROFILE=work     -> base + work
 PROFILE ?= personal
 
 # Which stow packages to link. Grows as we add phases (zsh, git, tmux, ...).
@@ -12,17 +11,25 @@ PACKAGES ?= $(notdir $(wildcard stow/*))
 # Where `make add` records a package. Override: make add NAME=foo TO=personal
 TO ?= base
 
-.PHONY: help brew stow unstow sync macos touchid bootstrap guide add check \
+.PHONY: help host brew sync bootstrap legacy-bootstrap legacy-brew legacy-sync \
+	stow unstow macos touchid guide add check \
 	herdr-plugins obsidian-sync obsidian-sync-install obsidian-sync-uninstall
 
 help:
-	@echo "make bootstrap  full fresh-machine setup (scripts/bootstrap.sh)"
-	@echo "make brew       install brew/Brewfile.base + brew/Brewfile.\$$(PROFILE)"
+	@echo "make bootstrap  install the minimal host (CLT, Homebrew, Lima)"
+	@echo "make host       alias for make bootstrap"
+	@echo "make brew       alias for make bootstrap"
+	@echo "make sync       alias for make bootstrap"
+	@echo "Guest VM        scripts/devctl up | status | shell | stop | qualify"
+	@echo ""
+	@echo "Optional legacy host setup"
+	@echo "make legacy-bootstrap PROFILE=personal|work"
+	@echo "make legacy-brew       PROFILE=personal|work"
+	@echo "make legacy-sync       install legacy Brewfiles and stow dotfiles"
 	@echo "make add        install + record in a Brewfile: make add NAME=ripgrep [TO=personal] [CASK=1]"
 	@echo "make check      list installed pkgs NOT tracked in any Brewfile (read-only)"
 	@echo "make stow       symlink stow/* into \$$HOME  (currently: $(PACKAGES))"
 	@echo "make unstow     remove those symlinks"
-	@echo "make sync       brew + stow"
 	@echo "make herdr-plugins  install Herdr plugins (Ctrl-hjkl + Ctrl-a q pane numbers)"
 	@echo "make guide      open the terminal muscle-memory HTML guide"
 	@echo "make macos      apply macOS defaults (keyboard/Finder/Dock) — run yourself"
@@ -34,11 +41,11 @@ help:
 	@echo "Variables: PROFILE=personal|work  (default: $(PROFILE))"
 	@echo "           TO=base|personal|work|local  (for make add; default: $(TO))"
 
-brew:
+legacy-brew:
 	brew bundle --file=brew/Brewfile.base
 	brew bundle --file=brew/Brewfile.$(PROFILE)
 	@# Brewfile.local: optional, gitignored, machine-specific (e.g. mas apps)
-	@[ -f brew/Brewfile.local ] && brew bundle --file=brew/Brewfile.local || true
+	@if [ -f brew/Brewfile.local ]; then brew bundle --file=brew/Brewfile.local; fi
 
 # --restow = re-link (safe to run repeatedly; picks up new files)
 # --target  = where the symlinks land; --dir = where the packages live
@@ -76,7 +83,7 @@ stow:
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)
 
-sync: brew stow
+legacy-sync: legacy-brew stow
 
 herdr-plugins:
 	bash scripts/herdr_plugins.sh
@@ -91,8 +98,13 @@ add:
 	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=base|personal|work|local] [CASK=1]"; exit 1; }
 	@CASK="$(CASK)" bash scripts/brew_add.sh "$(NAME)" "$(TO)"
 
+host brew sync: bootstrap
+
 bootstrap:
-	bash scripts/bootstrap.sh
+	/bin/bash -p scripts/bootstrap.sh
+
+legacy-bootstrap:
+	PROFILE="$(PROFILE)" /bin/bash -p scripts/bootstrap.sh --legacy
 
 macos:
 	bash scripts/macos.sh

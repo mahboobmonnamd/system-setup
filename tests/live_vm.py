@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Exercise a disposable Apple Silicon VM through its trusted devctl entry point."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import subprocess
+import time
+import uuid
+
+
+DEFAULT_DEVCTL = Path(__file__).resolve().parents[1] / "scripts/devctl"
+IMAGE = "docker.io/library/busybox:1.37.0"
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def dev(driver, *args, input_bytes=b"", env=None, check=True, timeout=300):
+    result = subprocess.run(
+        [driver, *args], input=input_bytes, capture_output=True, env=env, timeout=timeout,
+    )
+    if check and result.returncode:
+        raise RuntimeError(
+            f"devctl {args[0]} exited {result.returncode}: "
+            f"{result.stdout.decode(errors='replace')}\n{result.stderr.decode(errors='replace')}"
+        )
+    return result
+
+
+def guest(driver, *args, **kwargs):
+    return dev(driver, "exec", "--", *args, **kwargs)
+
+
+def channels(driver):
+    tokens = ["spaces and tabs\t", "", "'\";$(exit 9)", "two\nlines", "--flags", "λ"]
+    data = b"\x00binary\xff\r\n\x08no-terminator"
+    script = """
+import json
+import os
+import sys
+
+for key in ("SSH_AUTH_SOCK", "OPENAI_API_KEY", "HTTPS_PROXY", "DEVBOX_TEST_SECRET"):
+    if key in os.environ:
+        raise SystemExit(f"Host environment leaked via {key}")
+if os.environ["HOME"] != "/home/agent" or os.getcwd() != "/home/agent" or os.geteuid() == 0:
+    raise SystemExit("Exec started outside the expected unprivileged guest environment")
+sys.stdout.buffer.write(json.dumps(sys.argv[1:]).encode() + b"\\n" + sys.stdin.buffer.read())
+sys.stderr.buffer.write(b"stderr\\x00\\xff")
+raise SystemExit(37)
+"""
+    environment = os.environ | {
+        "SSH_AUTH_SOCK": "/nonexistent/smoke-agent.sock",
+        "OPENAI_API_KEY": "synthetic-smoke-value",
+        "HTTPS_PROXY": "http://127.0.0.1:1",
+        "DEVBOX_TEST_SECRET": "synthetic-smoke-value",
+    }
+    result = guest(
+        driver, "python3", "-c", script, *tokens, input_bytes=data, env=environment, check=False,
+    )
+    argv, separator, echo = result.stdout.partition(b"\n")
+    require(result.returncode == 37, f"Unexpected exit code and stderr: {result.returncode}, {result.stderr!r}")
+    require(separator and json.loads(argv) == tokens, "Argument boundaries or UTF-8 changed")
+    require(echo == data, "Redirected stdin/stdout changed bytes")
+    require(result.stderr == b"stderr\x00\xff", "Stderr changed bytes or stream")
+
+
+def host_loopback(driver):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        port = str(listener.getsockname()[1])
+        script = """
+import json
+import socket
+import subprocess
+import sys
+
+routes = json.loads(subprocess.check_output(["ip", "-j", "-4", "route", "show", "default"]))
+gateways = {route["gateway"] for route in routes if "gateway" in route}
+if not gateways:
+    raise SystemExit("No guest default gateway available to probe")
+for alias in gateways | {"192.168.5.2"}:
+    try:
+        with socket.create_connection((alias, int(sys.argv[1])), timeout=2):
+            raise SystemExit(f"Unexpected guest connection to host test port via {alias}")
+    except OSError:
+        pass
+"""
+        guest(driver, "python3", "-c", script, port, timeout=30)
+        ready, _, _ = select.select([listener], [], [], 0)
+        require(not ready, "Guest connected to the host loopback listener")
+
+
+def no_auto_forward(driver):
+    script = """
+import select
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+    listener.bind(("0.0.0.0", 0))
+    listener.listen()
+    with socket.create_connection(("127.0.0.1", listener.getsockname()[1]), timeout=2):
+        listener.accept()[0].close()
+    print(listener.getsockname()[1], flush=True)
+    ready, _, _ = select.select([listener], [], [], 25)
+    if ready:
+        raise SystemExit("Unexpected TCP connection to guest smoke listener")
+"""
+    with subprocess.Popen(
+        [driver, "exec", "--", "python3", "-c", script],
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as process:
+        try:
+            ready, _, _ = select.select([process.stdout], [], [], 30)
+            require(ready, "Guest listener did not report ready")
+            port_bytes = process.stdout.readline()
+            require(port_bytes.strip().isdigit(), f"Guest listener did not report a port: {port_bytes!r}")
+            port = int(port_bytes)
+            until = time.monotonic() + 20
+            while time.monotonic() < until:
+                for endpoint in ("127.0.0.1", "::1"):
+                    try:
+                        with socket.create_connection((endpoint, port), timeout=0.5):
+                            raise RuntimeError(f"Unexpected host listener or guest auto-forward on {endpoint}:{port}")
+                    except OSError:
+                        pass
+                time.sleep(0.5)
+            _, stderr = process.communicate(timeout=15)
+            require(process.returncode == 0, f"Guest listener failed: {stderr!r}")
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=30)
+
+
+def rootless_container(driver):
+    result = guest(driver, "podman", "info", "--format", "{{.Host.Security.Rootless}}")
+    require(result.stdout.strip() == b"true", "Podman is not rootless")
+    result = guest(
+        driver, "podman", "run", "--rm", "--pull=missing", IMAGE,
+        "sh", "-ec", '[ "$(id -u)" = 0 ]; printf rootless-container-ok',
+        timeout=300,
+    )
+    require(result.stdout == b"rootless-container-ok", "Guest container output is unexpected")
+
+
+def setup_workspace(driver, task):
+    script = r"""
+set -eu
+repo=$(mktemp -d "$HOME/.live-source.XXXXXXXX")
+trap 'rm -rf -- "$repo"' EXIT
+git -C "$repo" init --quiet
+git -C "$repo" config user.email vm-smoke@example.invalid
+git -C "$repo" config user.name Smoke
+printf 'tracked baseline\n' > "$repo/tracked"
+printf '*.private\n' > "$repo/.gitignore"
+git -C "$repo" add .
+git -C "$repo" commit --quiet -m baseline
+guest-workspace start "$repo" "$1"
+guest-workspace run "$1" -- bash -ec '
+  git config user.email vm-smoke@example.invalid
+  git config user.name Smoke
+  printf "unpublished commit\n" > tracked
+  git commit --quiet -am unpublished
+  printf "stashed value\n" > tracked
+  git stash push --quiet
+  printf "in progress\n" > tracked
+  printf "untracked value\n" > untracked
+  printf "ignored value\n" > important.private
+  printf "disposable cache\n" > "$XDG_CACHE_HOME/output"
+'
+"""
+    guest(driver, "bash", "-c", script, "smoke", task)
+
+
+def check_restart(driver, task):
+    path = f"/home/agent/.local/share/agent-workspace/{task}"
+    guest(driver, "systemctl", "is-active", "--quiet", "devbox-workspace-clean.timer")
+    guest(driver, "test", "-f", f"{path}/cache/xdg/output")
+    guest(driver, "guest-workspace", "finish", task)
+    guest(driver, "guest-workspace", "clean", "--min-age-days", "0")
+    script = r"""
+set -eu
+test ! -e "$1/cache"
+cd "$1/checkout"
+test "$(git log -1 --format=%s)" = unpublished
+test "$(git show 'stash@{0}:tracked')" = 'stashed value'
+test "$(cat tracked)" = 'in progress'
+test "$(cat untracked)" = 'untracked value'
+test "$(cat important.private)" = 'ignored value'
+git fsck --full
+"""
+    guest(driver, "bash", "-c", script, "smoke", path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--devctl", type=Path, default=DEFAULT_DEVCTL)
+    parser.add_argument(
+        "--disposable", action="store_true",
+        help="Confirm the selected driver reaches a disposable VM that this test may stop and restart.",
+    )
+    args = parser.parse_args()
+    if not args.disposable:
+        parser.error("--disposable is required because the test restarts the VM")
+    driver = args.devctl.resolve(strict=True)
+    task = f"live-smoke-{uuid.uuid4().hex[:12]}"
+    dev(driver, "up", timeout=1800)
+    channels(driver)
+    print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
+    host_loopback(driver)
+    no_auto_forward(driver)
+    print("PASS host loopback isolation and guest listener exposure probes", flush=True)
+    rootless_container(driver)
+    print("PASS rootless Podman through devctl exec", flush=True)
+    setup_workspace(driver, task)
+    print(f"Prepared synthetic guest task {task}", flush=True)
+    dev(driver, "stop", timeout=180)
+    stopped = dev(driver, "status")
+    require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")
+    require(guest(driver, "true", check=False).returncode != 0, "Stopped guest accepted exec")
+    dev(driver, "up", timeout=1800)
+    check_restart(driver, task)
+    print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
+
+
+if __name__ == "__main__":
+    main()

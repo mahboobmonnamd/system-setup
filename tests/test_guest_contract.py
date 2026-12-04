@@ -1,0 +1,61 @@
+import pathlib
+import subprocess
+import unittest
+
+VM = pathlib.Path(__file__).resolve().parents[1] / "vm"
+
+
+class GuestContractTests(unittest.TestCase):
+    def test_plain_pinned_template(self):
+        template = (VM / "lima.yaml").read_text()
+        for setting in (
+            "vmType: vz", "arch: aarch64", "plain: true", "mounts: []",
+            "minimumLimaVersion: 2.3.0", "hostLoopback: false",
+            "propagateProxyEnv: false", "forwardAgent: false",
+            "loadDotSSHPubKeys: false",
+        ):
+            self.assertIn(setting, template)
+        self.assertRegex(template, r"digest: sha256:[0-9a-f]{64}\b")
+
+    def test_firewall_drops_by_default(self):
+        policy = (VM / "nftables.conf").read_text()
+        for hook in ("input", "output", "forward"):
+            self.assertRegex(policy, rf"hook {hook} [^;]*; policy drop;")
+        self.assertIn("meta nfproto ipv6 counter name blocked_v6 drop", policy)
+        for network in ("10.0.0.0/8", "169.254.0.0/16", "192.168.0.0/16", "100.64.0.0/10"):
+            self.assertIn(network, policy)
+        self.assertLess(policy.index("@blocked_ipv4"), policy.index("tcp dport { 80, 443 }"))
+
+    def test_provision_records_firewall_and_handles_missing_cleanup_directory(self):
+        provision = (VM / "provision.sh").read_text()
+        self.assertIn("nft -s list table inet devbox", provision)
+        self.assertIn("/var/lib/devbox/firewall.nft", provision)
+        self.assertIn(
+            "ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace",
+            provision,
+        )
+        self.assertLess(provision.index("firewall.nft"), provision.index("ready.new"))
+
+    def test_provision_denies_agent_ssh_and_resolves_guest_hostname(self):
+        provision = (VM / "provision.sh").read_text()
+        self.assertIn("DenyUsers agent", provision)
+        self.assertIn("sshd -t", provision)
+        self.assertIn("systemctl reload ssh.service", provision)
+        self.assertIn("manage_etc_hosts: false", provision)
+        self.assertIn("127.0.1.1", provision)
+
+    def test_accept_checks_sudo_listing_text_and_real_rejection(self):
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("LC_ALL=C /usr/bin/sudo -n -l -U agent", accept)
+        self.assertIn("User agent is not allowed to run sudo on", accept)
+        self.assertIn("run_agent /usr/bin/sudo -n -- /usr/bin/true", accept)
+
+    def test_scripts_parse(self):
+        for name in ("provision.sh", "accept.sh"):
+            script = VM / name
+            self.assertTrue(script.is_file(), name)
+            subprocess.run(["bash", "-n", script], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

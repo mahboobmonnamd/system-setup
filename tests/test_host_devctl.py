@@ -1,0 +1,194 @@
+import contextlib
+import importlib.machinery
+import io
+import importlib.util
+import os
+import subprocess
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+loader = importlib.machinery.SourceFileLoader("devctl", str(ROOT / "scripts/devctl"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+devctl = importlib.util.module_from_spec(spec)
+loader.exec_module(devctl)
+
+
+class HostPolicyTests(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.vm = devctl.ManagedVM(Path(home.name))
+        self.vm.mount = Path(home.name) / "mounted"
+        self.vm.mount.mkdir(mode=0o700)
+        self.vm.lima_home.mkdir(mode=0o700)
+
+    def test_backing_disk_reserves_full_growth(self):
+        with patch.object(devctl.shutil, "disk_usage") as disk_usage:
+            disk_usage.return_value.free = 65 * devctl.GIB - 1
+            with self.assertRaisesRegex(devctl.HostError, "65 GiB"):
+                self.vm.require_headroom()
+            disk_usage.return_value.free += 1
+            self.vm.require_headroom()
+
+    def test_lima_receives_an_allowlisted_environment(self):
+        hostile = {
+            "LIMA_HOME": "/outside", "LIMA_INSTANCE": "different",
+            "LIMA_TEMPLATES_PATH": "/outside", "SSH": "/outside/ssh",
+            "SSH_AUTH_SOCK": "/outside/socket", "TMPDIR": "/outside",
+            "https_proxy": "secret", "XDG_CACHE_HOME": "/outside",
+            "GH_TOKEN": "secret", "VZ_USE_TRAVELLING_DISK": "true",
+        }
+        with patch.dict(os.environ, hostile):
+            env = self.vm.lima_environment()
+        self.assertEqual(env["LIMA_HOME"], str(self.vm.lima_home))
+        self.assertEqual(env["XDG_CACHE_HOME"], str(self.vm.mount / "cache"))
+        self.assertEqual(env["TMPDIR"], str(self.vm.mount / "tmp"))
+        self.assertTrue(env["SSH"].startswith("/usr/bin/ssh "))
+        for key in hostile.keys() - {"LIMA_HOME", "TMPDIR", "XDG_CACHE_HOME", "SSH"}:
+            self.assertNotIn(key, env)
+
+    def test_foreign_instance_is_rejected(self):
+        (self.vm.lima_home / "foreign").mkdir()
+        with self.assertRaisesRegex(devctl.HostError, "foreign"):
+            self.vm.check_layout()
+
+    def test_lima_override_is_rejected(self):
+        config = self.vm.lima_home / "_config"
+        config.mkdir()
+        (config / "override.yaml").write_text("mounts: [{location: /}]")
+        with self.assertRaisesRegex(devctl.HostError, "override.yaml"):
+            self.vm.check_layout()
+
+    def test_mount_and_disk_image_identity(self):
+        path = str(self.vm.mount)
+        data = {"images": [{"image-path": str(self.vm.image), "system-entities": [
+            {"mount-point": path, "dev-entry": "/dev/disk99s1"}
+        ]}]}
+        self.assertTrue(self.vm.matches_mount(data))
+        data["images"][0]["image-path"] = str(self.vm.image) + ".other"
+        with self.assertRaisesRegex(devctl.HostError, "mountpoint"):
+            self.vm.matches_mount(data)
+
+    def test_failed_provision_cannot_admit_agent(self):
+        with patch.object(self.vm, "state", return_value="Running"):
+            with self.assertRaisesRegex(devctl.HostError, "provision"):
+                self.vm.require_ready()
+
+    def test_modified_template_and_instance_are_rejected(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir()
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"generated config")
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
+                         devctl.digest(config.read_bytes()))
+        self.assertTrue(self.vm.check_config())
+        config.write_bytes(b"modified config")
+        with self.assertRaisesRegex(devctl.HostError, "drift"):
+            self.vm.check_config()
+
+    def test_provision_does_not_publish_before_guest_health_succeeds(self):
+        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
+        with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "lima"), \
+                patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("late failure")):
+            with self.assertRaisesRegex(devctl.HostError, "late failure"):
+                self.vm.provision()
+        self.assertFalse((self.vm.mount / "provision.sha256").exists())
+
+    def test_admission_compares_shipped_installed_and_effective_firewall(self):
+        self.assertIn('sha256sum /etc/nftables.conf', devctl.ADMISSION_CHECK)
+        self.assertIn('nft -s list table inet devbox', devctl.ADMISSION_CHECK)
+        self.assertIn('cmp -s /var/lib/devbox/firewall.nft', devctl.ADMISSION_CHECK)
+        failure = subprocess.CalledProcessError(1, ["limactl", "shell"])
+        with patch.object(self.vm, "lima", side_effect=failure) as lima:
+            with self.assertRaisesRegex(devctl.HostError, "firewall"):
+                self.vm.ready_in_guest()
+        self.assertEqual(lima.call_args.args[-3], devctl.ADMISSION_CHECK)
+        self.assertEqual(lima.call_args.args[-1], devctl.digest(devctl.ASSETS["nftables.conf"].read_bytes()))
+
+    def test_firewall_and_sudo_policy_control_admission(self):
+        data = self.vm.mount / "guest"
+        data.mkdir()
+        tools = data / "bin"
+        tools.mkdir()
+        installed = data / "nftables.conf"
+        installed.write_text("checked config")
+        (data / "ready").write_text("codex-cli test\n")
+        expected_policy = "table inet devbox { policy drop; }\n"
+        (data / "firewall.nft").write_text(expected_policy)
+        effective = data / "effective"
+        helpers = {
+            "stat": '''case "$2" in "%u:%g") echo 0:0;; "%a") echo 644;; esac''',
+            "sha256sum": 'shasum -a 256 "$@"',
+            "systemctl": "exit 0",
+            "nft": 'cat "$DEVCTL_TEST_EFFECTIVE"',
+            "id": 'case "$1" in -u) echo 1001;; -Gn) echo agent;; esac',
+            "passwd": 'echo "agent L"',
+            "sudo": (
+                'case "$*" in '
+                '"-n -l -U devadmin") exit 0;; '
+                '"-n -l -U agent") echo "$DEVCTL_TEST_SUDO_LIST"; exit 0;; '
+                '"-n -u agent -- /usr/bin/id -u") echo 1001;; '
+                '"-n -u agent -- /usr/bin/sudo -n -- /usr/bin/true") '
+                'test "$DEVCTL_TEST_AGENT_CAN_SUDO" = yes;; '
+                '*) exit 77;; esac'
+            ),
+            "hostname": 'echo lima-agent',
+            "sshd": 'echo "denyusers agent"',
+        }
+        for name, script in helpers.items():
+            helper = tools / name
+            helper.write_text(f"#!/bin/sh\n{script}\n")
+            helper.chmod(0o700)
+        shell_check = (devctl.ADMISSION_CHECK
+                       .replace("/var/lib/devbox", str(data))
+                       .replace("/etc/nftables.conf", str(installed))
+                       .replace("export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C", ""))
+        env = {"DEVCTL_TEST_EFFECTIVE": str(effective), "PATH": f"{tools}:/usr/bin:/bin"}
+        args = ["/bin/bash", "-c", shell_check, "admission", devctl.digest(installed.read_bytes())]
+        denial = "User agent is not allowed to run sudo on lima-agent."
+        cases = [
+            (expected_policy, denial, "no", True),
+            ("", denial, "no", False),
+            ("table inet devbox { policy accept; }\n", denial, "no", False),
+            (expected_policy, "User agent may run the following commands", "no", False),
+            (expected_policy, "sudo: unable to query policy", "no", False),
+            (expected_policy, denial, "yes", False),
+        ]
+        for observed, sudo_list, can_sudo, admitted in cases:
+            with self.subTest(observed=observed, sudo_list=sudo_list, can_sudo=can_sudo):
+                effective.write_text(observed)
+                result = subprocess.run(args, capture_output=True, check=False, env={
+                    **env, "DEVCTL_TEST_SUDO_LIST": sudo_list, "DEVCTL_TEST_AGENT_CAN_SUDO": can_sudo,
+                })
+                if admitted:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout, b"1001\n")
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, b"")
+
+    def test_default_make_entry_points_select_minimal_bootstrap(self):
+        for target in ("bootstrap", "host", "brew", "sync"):
+            with self.subTest(target=target):
+                result = subprocess.run(["make", "-n", target], cwd=ROOT, check=True,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
+        manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
+        self.assertEqual([line for line in manifest if line and not line.startswith("#")],
+                         ['brew "lima"'])
+
+    def test_exec_requires_explicit_option_terminator(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["exec", "true"])
+        self.assertEqual(devctl.parse_args(["exec", "--", "true"]).args, ["true"])
+
+
+if __name__ == "__main__":
+    unittest.main()
