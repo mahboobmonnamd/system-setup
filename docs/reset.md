@@ -8,14 +8,14 @@
 - [ ] In each known repository record `git worktree list --porcelain`. Include worktrees outside the repository directory, their common Git directory, bare mirrors, submodules and LFS objects. Inspect pending changes, ignored and untracked files, stashes, all local refs and reflogs. Fetch and compare to the expected remotes. Make a filesystem copy of unpublished data even if you have pushed the main branch. A bundle of refs misses working files and may miss reflog-only objects.
 - [ ] Record needed SSH identities and signing verification keys, certificate chains, provisioning profiles, VPN and trusted account access. Use a password manager or a separately encrypted medium for recovery codes, keys that must be retained, backup passwords and FileVault recovery. Verify MFA/recovery from a second device. Plan revocation/reissue of broad agent-accessible tokens, keys and OAuth grants with each provider. Check the replacement works before revoking the only recovery credential.
 - [ ] Use a suitably sized external disk and turn on **Encrypt Backups** in System Settings → General → Time Machine. Review exclusions, complete the backup and inspect the latest successful backup time. Keep an additional encrypted copy of irreplaceable material and a separately retrievable password. Do not format or reuse a disk holding the only copy. [Apple backup instructions](https://support.apple.com/en-gb/104984)
-- [ ] If a managed guest already exists, use the cold-image procedure below. A running VM disk copy or Time Machine snapshot alone cannot establish application consistency.
+- [ ] If a managed guest already exists, save its work with the procedure under [Guest work](#guest-work). A copy of the guest's disk files or a Time Machine snapshot is not a tested way to recover it.
 
 ## Prove the backup is usable
 
 - [ ] Eject and reconnect the external backup. Unlock it with the independently stored password. Use Time Machine to restore representative files to a **different** directory or a spare Mac/account. Locate the intended backup date. Open a personal document, vault attachment and project-specific asset. Compare content hashes or use `cmp` against originals. Verify modes, symlinks, xattrs/ACLs where the application depends on them.
 - [ ] Restore at least one whole repository common directory and its linked checkouts. On a separate machine, or with original paths unavailable, run `git worktree repair PATH_TO_RESTORED_LINKED_WORKTREE` from the restored main checkout if paths moved. Run `git fsck --full`, inspect history/stash and compare dirty, untracked and ignored files against the originals. Verify LFS content, submodules and private-repository access separately when used. Avoid running unreviewed repository hooks/build scripts as the host user.
 - [ ] Restore a database dump into an isolated instance and query a known record. Reopen critical work with the intended application. Verify access to Apple Account, password manager, source hosting and signing/release accounts. Record the date, tested items, backup identity, failures and owner privately.
-- [ ] Rehearse the target development workflow with a scratch repository before erasing. Record the [acceptance gates](validation.md), including any project-specific native tests. The synthetic encrypted drill can be repeated with `bash tests/recovery-macos.sh` on a Mac. It uses an ephemeral key and generated data.
+- [ ] Rehearse the target development workflow with a scratch repository before erasing. Include any project-specific native tests. The synthetic encrypted drill can be repeated with `bash tests/recovery-macos.sh` on a Mac. It uses an ephemeral key and generated data.
 - [ ] The owner authorizes erasure only after the real restore and required workflow checks pass. Keep the old backup disconnected during setup. Use the macOS **Erase All Content and Settings** assistant on a supported Mac. [Apple erase instructions](https://support.apple.com/en-us/102664)
 
 ## Reinstall
@@ -25,14 +25,33 @@
 3. Restore source under the guest account; for pushed branches, clone again. For an archive, inspect contents inside the guest, using a new empty guest directory owned by the agent. Rebuild caches. Verify private-repo fetch and branch push using a limited credential. Check the provider's revocation path.
 4. Restore other tools only when a concrete workload requires them. Rehearse affected native Xcode, simulator, signing and device workflows independently. Keep both the backup and recovery record until the new machine has been used successfully and has completed its own backup.
 
-## Cold guest backup and low-space recovery
+## Guest work
 
-1. Exit shells, stop foreground and background jobs, flush databases and stop containers cleanly. Run `./scripts/devctl stop` then `./scripts/devctl status`. Confirm storage is detached in `hdiutil info`. If the VM was never created there is no image to copy.
-2. Run `./scripts/devctl backup /Volumes/ENCRYPTED/NEW-NAME.sparseimage`, choosing an encrypted external APFS destination with room for the full 48 GiB virtual size. It copies the **detached** image, reads the copy back and prints its SHA-256. Unmount and reconnect the backup, then recheck it with `shasum -a 256`. Record the setup commit, template, Lima version and hash privately. The disk includes guest-local credentials and the host-side Lima management identity. Treat every copy as secret.
-3. If free space is below the 65 GiB startup threshold, a stopped guest still permits this cold copy. Retain the original. Restore the verified copy on another supported Mac with sufficient capacity and a new, unused `~/.devbox` owned by its operator (mode 0700). Put the image there as `container.sparseimage` (mode 0600) with the same setup commit and supported Lima release. If Lima paths are tied to the old account or mountpoint, preserve the original and recover using the **same account home path** first. Do not approve a template change or overwrite a working image to force adoption.
-4. Run `up`, `qualify`, then inspect real data before retiring an older image. Optionally export an individual closed checkout with `./scripts/devctl archive TASK NEW-UNUSED-PATH.tar.gz`; record the printed SHA-256. Restore with tar only inside an isolated guest as the unprivileged account. A task archive holds the checkout and files beside it, not caches or other guest state; export databases/volumes separately.
-5. Full guest storage can prevent package operations or logins. When the guest is accessible, inspect `df -h /`, task caches and named container storage. Finish closed tasks and clean released caches. Never infer deletion permission from age, disk pressure or a successful Git push. Cache removal returns space to the guest. APFS, the sparse image and snapshots may keep allocated host blocks; monitor both filesystems. A detached-image backup remains available if interactive recovery fails. Restore the copy before making any manual repairs.
+The guest is rebuildable. Only the work inside it needs saving.
+
+1. Push every branch you can. Export databases and container volumes with their own tools.
+2. Close each task's sessions and copy it out: `./scripts/devctl archive TASK /Volumes/ENCRYPTED/NEW-NAME.tar.gz`. The file is created owner-only, never overwrites, is checked for gzip integrity and is not unpacked. It holds the checkout and files beside it, not caches, credentials or other guest state. Treat it as sensitive and untrusted.
+3. Record the printed SHA-256. Restore with tar inside a guest, as the unprivileged account, and check the work there before relying on the archive.
+4. If the guest's disk is full, finish closed tasks and run `guest-workspace clean --min-age-days 0`. Never infer permission to delete source from age, disk pressure or a successful push.
+
+### A guest made by an earlier revision
+
+Earlier revisions kept the guest inside `~/.devbox/container.sparseimage`. This revision creates its own guest beside it and never opens, changes or deletes that file; `devctl status` reports it. To recover work from it, stop the new guest, then use the last revision that managed it:
+
+```sh
+git worktree add ../system-setup-earlier cca9af8
+```
+
+```sh
+../system-setup-earlier/scripts/devctl up
+```
+
+```sh
+../system-setup-earlier/scripts/devctl exec -- guest-workspace list
+```
+
+Archive each task you need with that checkout's `devctl archive`, stop it with its `devctl stop`, verify the archives, and only then delete the image yourself. Starting the earlier revision needs 65 GiB of free host space.
 
 ## Updates
 
-Before a VM template change or Lima major upgrade, stop and verify a cold backup. Provision a fresh image in a separate validation account or on another Mac, run the live smoke, and restore a sample task. Keep the former commit and image as a matching rollback pair. Ubuntu runs its configured unattended security updates while the guest is online. Schedule a clean stop/start after kernel upgrades. Review upstream security updates for Ubuntu, Lima, Codex, Claude Code and Herdr; change a pinned version and its digest together. Package installation during provisioning tracks Ubuntu repositories; project-level reproducibility needs lockfiles or pinned container digests. A deliberately changed template requires an explicit backed-up migration.
+Before a VM template change or a Lima major upgrade, archive your tasks. Run `tests/live_vm.py --disposable` against a disposable guest first. Ubuntu runs its configured unattended security updates while the guest is online; schedule a stop and start after kernel upgrades. Change a pinned version and its digest together.

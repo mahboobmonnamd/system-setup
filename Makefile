@@ -23,7 +23,7 @@ help:
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
 	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
-	@echo "Guest VM          scripts/devctl configure | up | status | shell | run | exec | archive | backup | stop | qualify"
+	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
 	@echo "make dotfiles     install shell tools and link dotfiles"

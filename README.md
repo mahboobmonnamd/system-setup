@@ -2,9 +2,9 @@
 
 The Mac is a full development machine for the person: native tools, Xcode, VPN, containers and Kubernetes. Autonomous coding agents run in the most contained mode the machine allows. Where local VMs are allowed, that is one bounded Lima VM in which Claude Code, Codex and Herdr run as an unprivileged Linux user. Where they are not, for example on a company laptop that prohibits VMs, agents use their own macOS sandbox with approval prompts, or a company-provided remote environment. [Development modes](docs/development-modes.md) explains the choice and what each mode cannot do.
 
-The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
+The guest uses four CPUs, 8 GiB RAM and a 30 GiB disk. Starting it requires 40 GiB of free host storage.
 
-**Before erasing a Mac**, complete the [backup and recovery checklist](docs/reset.md) and review the [acceptance evidence](docs/validation.md).
+**Before erasing a Mac**, complete the [backup and recovery checklist](docs/reset.md).
 
 ## Install after reset
 
@@ -27,17 +27,16 @@ Then, only where local VMs are allowed, the isolated agent guest:
 ```sh
 softwareupdate --install-rosetta --agree-to-license   # once, as an administrator, if Rosetta is missing
 make vm
-./scripts/devctl configure standard
 ./scripts/devctl up
 ./scripts/devctl qualify
 ./scripts/devctl shell
 ```
 
-Without the guest, merge [`agents/claude-settings.json`](agents/claude-settings.json) or [`agents/codex-config.toml`](agents/codex-config.toml) into the agent's user settings before its first host session; see [sandboxed host agents](docs/development-modes.md#sandboxed-host-agents). That mode is weaker than the guest: the agent runs as you and can read most of your home directory. Use it only with nothing more sensitive than the repository on the Mac, and run `python3 -I tests/host_agent_probe.py` first.
+Without the guest, merge [`agents/claude-settings.json`](agents/claude-settings.json) or [`agents/codex-config.toml`](agents/codex-config.toml) into the agent's user settings before its first host session; see [sandboxed host agents](docs/development-modes.md#sandboxed-host-agents). That mode is weaker than the guest: the agent runs as you and can read most of your home directory. Use it only with nothing more sensitive than the repository on the Mac.
 
 `make bootstrap` can be rerun. The Ubuntu image and the Claude Code, Codex and Herdr binaries are pinned by digest; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
 
-Choose `small`, `standard` or `large` with `./scripts/devctl configure PROFILE`. Run it before first boot to set the initial resources, or stop the guest first to migrate its CPU and memory settings. Disk growth is capped at 40 GiB inside the fixed 48 GiB image; Lima does not safely shrink a primary disk. Back up the stopped image before selecting a preset that grows it. The 65 GiB host free-space check remains the same for each profile.
+The guest's size is set in [`vm/lima.yaml`](vm/lima.yaml). A changed template applies to a newly created guest only; archive your tasks before replacing one.
 
 `make host-config` is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. Without it Ghostty's defaults let terminal output, including a guest's, write to the Mac clipboard without asking. It fails and names the file if another Ghostty config would re-allow clipboard access. Other terminals need equivalent settings.
 
@@ -113,16 +112,14 @@ Use one guest for repositories allowed to share data and credentials. Review cha
 | Need | Command |
 |---|---|
 | What exists and what is running | `guest-workspace list` (guest) |
-| Disk use, resources, state | `./scripts/devctl status` |
+| Disk use and state | `./scripts/devctl status` |
 | Kill every process of one task | `guest-workspace stop TASK` |
 | Kill everything, including open sessions | `./scripts/devctl stop --force` |
 | Release a finished task | `guest-workspace finish TASK` |
 | Reclaim released build caches now | `guest-workspace clean --min-age-days 0` (otherwise daily, after seven days) |
-| Delete a released checkout that is fully on `origin` | `guest-workspace remove TASK` |
 | Copy a closed task to the Mac | `./scripts/devctl archive TASK NEW-FILE.tar.gz` |
-| Copy the whole stopped guest | `./scripts/devctl backup /Volumes/ENCRYPTED/NEW-FILE.sparseimage` |
 
-`remove` fetches `origin` and refuses when it finds local-only work: uncommitted, untracked or ignored files, files beside the checkout, nested repositories, stashes, unpushed commits, tags or other refs, reflog-only commits, an unfinished rebase or merge, hidden index flags, a redirected working tree, submodules, LFS objects or linked worktrees. The message names the first reason. Loose objects that no ref or reflog names, hooks and local Git config are not preserved. `--discard-ignored` and `--discard-reflog` each waive one check after you have looked. See [retiring a checkout](docs/spec-workspace.md#retiring-a-checkout).
+Nothing deletes a checkout for you. `finish` releases a task and `clean` removes only its build cache; the source stays. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell, using the path `guest-workspace list` prints. `finish` and `clean` refuse while the cache holds a directory with a `.git` file, such as a linked worktree, because it may hold work.
 
 Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers (`Ctrl-a q`) work only in host Herdr. Once `make host-config` links them, the terminal settings deny guest reads of the Mac clipboard and ask before writes; run it before opening agent sessions.
 
@@ -130,13 +127,11 @@ Rootless containers, and anything an agent starts with `systemd-run --user`, run
 
 The VM has Git, C build tools, Python, rootless Podman as its only container engine, and the `docker` CLI and Compose pointed at that Podman. linux/arm64 runs natively and linux/amd64 through Rosetta; build both with `podman build --platform linux/amd64,linux/arm64 --manifest NAME .` (the guest has no Buildx). `docker compose build` also works for both: Compose starts one BuildKit container, `buildx_buildkit_devbox`, pulled unpinned from Docker Hub (about 250 MB). It keeps running outside any task; remove it with `podman rm -f buildx_buildkit_devbox`. Do not set `DOCKER_BUILDKIT=0`: that builder ignores `platform`. Rosetta lacks some x86 instructions (AVX-512 among them), so a program built for them fails there: use a remote amd64 runner. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. The guest cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively. Keep signing in a human-approved release workflow.
 
-`./scripts/devctl stop` shuts down and detaches the disk, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
+`./scripts/devctl stop` shuts the guest down, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. The guest is rebuildable: keep source on its remote or in task archives. The [reset runbook](docs/reset.md) covers recovery.
 
 ## Design and operating records
 
-- [Existing setup and PR #12 audit](docs/setup-audit.md)
 - [Development modes: native, isolated, sandboxed host and remote](docs/development-modes.md)
-- [Architecture decision and alternative designs](docs/isolated-development.md)
-- [Host resource and admission contract](docs/spec-host.md), [guest security contract](vm/SPEC.md), and [workspace lifecycle](docs/spec-workspace.md)
-- [Validation results and outstanding gates](docs/validation.md)
+- [Why the isolated guest is built this way](docs/isolated-development.md) and the [guest security contract](vm/SPEC.md)
+- [Reset and recovery runbook](docs/reset.md)
 - [Application decisions](docs/applications.md) and [host dotfiles](DOTFILES.md)

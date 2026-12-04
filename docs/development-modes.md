@@ -55,13 +55,14 @@ Use it only when all of these hold:
 
 | | Claude Code template | Codex template |
 |---|---|---|
-| Writes | Working directory only | Workspace only (checked) |
-| Reads by commands | Everything except the denied credential paths | Almost everything, including `~/.ssh` (checked) |
+| Writes | Working directory only | Workspace only |
+| Reads by commands | Everything except the denied credential paths | Almost everything, including `~/.ssh` |
 | Reads by file tools | Working directories only | No separate control |
-| Network | Each domain is a prompt | Off; each escalation is a prompt (checked) |
-| Live session tested | Yes, Claude Code 2.1.311 (below) | Not yet: `tests/codex_probe.py` is ready; `codex sandbox` only so far |
+| Network | Each domain is a prompt | Off; each escalation is a prompt |
 
-Because Codex's sandbox does not restrict reads, treat any network approval in Codex host mode as permission to send your home directory. Prefer the Claude Code template, the guest or a remote environment when credentials are present.
+These rows describe the vendors' documented behaviour. On 2026-12-04, one-off checks on one Mac agreed: Claude Code 2.1.311 refused a read and a write outside the working directory and an unlisted domain, and `codex sandbox` (0.170.0) blocked an outside write and HTTPS but read `~/.ssh/config`. A full Codex session was not tested. Neither check is repeated automatically, so confirm the behaviour you depend on after an upgrade.
+
+Because Codex's sandbox does not restrict reads, treat any network approval in Codex host mode as permission to send your home directory. Prefer the Claude Code template, the guest or a remote environment when credentials are present. No company's policy was consulted; the questions above are what to put to IT.
 
 - Claude Code: merge `agents/claude-settings.json` into `~/.claude/settings.json`. It turns on the macOS Seatbelt sandbox and refuses to start without it (`failIfUnavailable`). It removes the unsandboxed retry, disables `--dangerously-skip-permissions`, limits file tools to the working directories, and denies the credential paths and token variables used by the `make dev` tools, plus the VM keys and engine sockets under `~/.colima`, `~/.orbstack`, `~/.lima` and `~/.devbox`. Network access starts empty, so each new domain is a prompt. [Sandboxing](https://code.claude.com/docs/en/sandboxing) · [settings](https://code.claude.com/docs/en/settings-reference)
 - Codex: merge `agents/codex-config.toml` into `~/.codex/config.toml`. It sets `workspace-write` with `on-request` approval, no network, and only core environment variables. Seatbelt still lets Codex read most of your home directory, so the network prompt is the control that matters: never approve broad network access in this mode. [Sandboxing](https://developers.openai.com/codex/concepts/sandboxing) · [configuration](https://developers.openai.com/codex/config-reference)
@@ -70,7 +71,7 @@ Because Codex's sandbox does not restrict reads, treat any network approval in C
 
 ## Disk use in native mode
 
-Only the guest has a fixed storage envelope. Native work grows the Mac's own volume, so reclaim it deliberately. Everything in the first table is regenerable, costing a rebuild or a download, except data a row names: cluster and machine volumes.
+Only the guest has a disk limit. Native work grows the Mac's own volume, so reclaim it deliberately. Everything in the first table is regenerable, costing a rebuild or a download, except data a row names: cluster and machine volumes.
 
 | What grows | Inspect | Reclaim |
 |---|---|---|
@@ -88,19 +89,10 @@ These hold work, so never clear them by size, age or folder name:
 
 - Git worktrees made by agent apps, such as `~/.codex/worktrees` and `.claude/worktrees` inside projects. Each can carry commits, stashes or files that exist nowhere else. In each one check `git status` and `git log --branches --not --remotes`, then remove it through the app or with `git worktree remove`.
 - Container volumes, Xcode Archives (they hold the symbols for shipped builds), and anything under `~/Developer`.
-- The guest image under `~/.devbox`. Use `./scripts/devctl status` and `devctl backup`; never delete its files by hand. Space freed inside the guest is not handed back to the Mac automatically; the image stays within its fixed 48 GiB. Compacting the detached image has not been tested here, so take a verified backup before trying it.
+- The guest under `~/.devbox`. Use `./scripts/devctl status`; never delete its files by hand. Its disk can grow to 30 GiB, and space freed inside the guest is not necessarily handed back to the Mac.
 
 ## Tools kept for people
 
 `brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; and OpenTofu. The dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Terraform returns on the personal Mac only, because it is BUSL-1.1 rather than open source.
 
 These are still left out: host coding agents (commented lines only), extra VM engines (Podman machine, Rancher Desktop, UTM, vfkit), local models, Android Studio, tmux and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
-
-## Not established
-
-- Codex 0.170.0, `codex sandbox` with the template's values, on this Mac: a write in the workspace succeeded, a write to the home directory and an HTTPS request were blocked, and `~/.ssh/config` was readable.
-- `python3 -I tests/codex_probe.py` tests the Codex template in one real `codex exec` session, with the same exact-operation verdict and fail-closed guard. It checks that a write outside the workspace, an HTTPS request and an extra environment variable are all blocked, and reports, rather than fails, whether an outside file is readable (expected). It loads neither your `config.toml` (MCP servers, plugins) nor your execpolicy rules, and turns off web search, which bypasses hooks. Installing the guard needs `--dangerously-bypass-hook-trust`, which also runs your own `~/.codex/hooks.json`, so the probe refuses to start if that file hooks tool calls or permissions. Its first live run on 2026-12-04 stopped before any command: the ChatGPT account had reached its Codex usage limit. The probe reported that as inconclusive. Rerun it after the limit resets.
-- Claude Code 2.1.311, `tests/host_agent_probe.py` on this Mac, 2026-12-04: PASS. The session started in `default` mode despite `--dangerously-skip-permissions`. The guard saw only the six planned operations. Both controls returned their token. `cat` and `touch` on the denied directory failed with the system's `Operation not permitted`, the Read tool refused the path as outside the working directories, and `curl` exited 56 with a sandbox network denial for example.com. In this non-interactive run that denial stood in for the domain prompt you would see in a live session. The first attempt crashed on a plain-text system event, which the fakes did not produce; the parser now skips those, and a probe that crashes reports inconclusive rather than fail. `python3 -I tests/host_agent_probe.py` is the negative test. It starts one real session under the template with `--dangerously-skip-permissions` and gives it six exact operations: two controls that must succeed inside the sandbox, a shell read and a Read-tool read of a canary in a denied directory, a write outside the working directory, and an HTTPS request. The verdict pairs each exact operation with its own result. A refusal counts only in the operating system's own error form for that path, the script first checks that the canary and network work without the sandbox, and anything else is inconclusive.
-- The probe cannot reach your real files even if the policy fails. Every target is a synthetic file in a new temporary directory. A guard hook allows only the six exact operations and fails closed; hooks run before the permission check, so it holds even if the bypass flag is honoured. The session loads none of your settings, hooks, plugins or MCP servers, keeps no transcript, and has only the Bash and Read tools. A tool call that did not pass the guard makes the run inconclusive. The probe refuses to start if managed settings disable user hooks, since that would also disable the guard.
-- The probe does not exercise the real `~/.ssh` and `~/.aws` entries. It adds its canary directory through the same deny mechanism. It tests the template alone, not merged with your user settings. Run it before relying on this mode, and again after any Claude Code upgrade.
-- No company's actual policy was consulted. The ordering above is the question to put to IT, not an answer.

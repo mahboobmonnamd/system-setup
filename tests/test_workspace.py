@@ -345,103 +345,6 @@ class RetirementTests(WorkspaceFixture):
         return subprocess.check_output(["git", "-C", self.checkout, *args], text=True,
                                        env=self.env, stderr=subprocess.PIPE).strip()
 
-    def refused(self, reason, *flags):
-        result = subprocess.run(self.command("remove", "task", *flags), capture_output=True,
-                                text=True, env=self.env)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(reason, result.stderr)
-        self.assertTrue(self.checkout.exists())
-
-    def test_only_a_released_fully_published_checkout_is_removed(self):
-        self.refused("finish")
-        self.cli("finish", "task")
-        self.cli("remove", "task")
-        self.assertFalse(self.checkout.parent.exists())
-
-    def test_every_kind_of_local_only_work_blocks_removal(self):
-        self.cli("finish", "task")
-        (self.checkout / "new").write_text("untracked")
-        self.refused("uncommitted or untracked")
-        (self.checkout / "new").unlink()
-        (self.checkout / "secret.private").write_text("ignored")
-        self.refused("ignored files")
-        (self.checkout / "secret.private").unlink()
-        (self.checkout / "tracked").write_text("stash me")
-        self.g("stash")
-        self.refused("stash")
-        self.g("stash", "drop")
-        self.g("switch", "-qc", "local-only")
-        self.g("commit", "-qm", "local", "--allow-empty")
-        self.g("switch", "-q", "main")
-        self.refused("not on origin")
-        self.g("push", "-q", "origin", "local-only")
-        self.g("tag", "keep-me")
-        self.refused("tag")
-        self.g("tag", "-d", "keep-me")
-        self.g("update-index", "--assume-unchanged", "tracked")
-        (self.checkout / "tracked").write_text("hidden edit")
-        self.refused("hidden from status")
-
-    def test_deleted_remote_branch_and_reflog_only_commits_are_detected(self):
-        self.g("switch", "-qc", "topic")
-        self.g("commit", "-qm", "topic", "--allow-empty")
-        self.g("push", "-q", "origin", "topic")
-        self.cli("finish", "task")
-        subprocess.run(["git", "-C", self.remote, "branch", "-qD", "topic"], check=True)
-        self.refused("not on origin")
-        self.g("switch", "-q", "main")
-        self.g("branch", "-qD", "topic")
-        self.refused("reflog")
-        self.cli("remove", "task", "--discard-reflog")
-        self.assertFalse(self.checkout.exists())
-
-    def test_ignored_files_need_an_explicit_flag(self):
-        (self.checkout / "build.private").write_text("ignored")
-        self.cli("finish", "task")
-        self.cli("remove", "task", "--discard-ignored")
-        self.assertFalse(self.checkout.exists())
-
-    def test_local_path_origins_and_unreachable_origins_are_refused(self):
-        self.cli("finish", "task")
-        self.g("remote", "set-url", "origin", str(self.remote))
-        self.refused("HTTPS")
-        self.g("remote", "set-url", "origin", "https://127.0.0.1:1/gone.git")
-        self.refused("fetch")
-
-    def test_nested_repositories_and_files_beside_the_checkout_block_removal(self):
-        nested = self.checkout / "vendor"
-        subprocess.run(["git", "init", "-q", nested], check=True, env=self.env)
-        subprocess.run(["git", "-C", nested, "commit", "-qm", "only here", "--allow-empty"],
-                       check=True, env=self.env)
-        self.g("add", "vendor")
-        self.g("commit", "-qm", "gitlink")
-        self.g("push", "-q", "origin", "main")
-        self.cli("finish", "task")
-        self.refused("nested repository", "--discard-ignored", "--discard-reflog")
-        shutil.rmtree(nested)
-        self.g("rm", "-q", "--cached", "vendor")
-        self.g("commit", "-qm", "drop gitlink")
-        self.g("push", "-q", "origin", "main")
-        notes = self.checkout.parent / "notes.md"
-        notes.write_text("only copy")
-        self.refused("beside the checkout", "--discard-reflog")
-        notes.unlink()
-        self.cli("remove", "task", "--discard-reflog")
-
-    def test_redirected_worktree_hidden_refs_and_interrupted_operations_block_removal(self):
-        self.cli("finish", "task")
-        elsewhere = self.base / "elsewhere"
-        shutil.copytree(self.checkout, elsewhere, ignore=shutil.ignore_patterns(".git"))
-        self.g("config", "core.worktree", str(elsewhere))
-        self.refused("core.worktree")
-        self.g("config", "--unset", "core.worktree")
-        blob = self.g("hash-object", "-w", str(self.base / "repository/tracked"))
-        self.g("update-ref", "refs/wip/snapshot", blob)
-        self.refused("refs/wip/snapshot")
-        self.g("update-ref", "-d", "refs/wip/snapshot")
-        (self.checkout / ".git/rebase-merge").mkdir()
-        self.refused("in progress")
-
     def test_export_includes_files_beside_the_checkout_but_not_caches(self):
         (self.checkout.parent / "notes.md").write_text("beside")
         self.cli("run", "task", "--", "sh", "-c", 'echo junk > "$XDG_CACHE_HOME/junk"')
@@ -500,16 +403,6 @@ class RetirementTests(WorkspaceFixture):
         self.assertTrue((worktree / "tracked").exists())
         self.assertIn(b"worktree", result.stderr)
 
-    def test_remove_keeps_a_worktree_that_another_repository_put_in_the_cache(self):
-        other = self.base / "elsewhere"
-        subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
-        worktree = self.checkout.parent / "cache/tmp/foreign"
-        self.git(other, "worktree", "add", "-q", "-b", "foreign", str(worktree))
-        (worktree / "precious").write_text("uncommitted")
-        (self.checkout.parent / "released").touch()
-        self.refused("disposable storage")
-        self.assertTrue((worktree / "precious").exists())
-
     def test_finish_refuses_a_worktree_that_another_repository_put_in_the_cache(self):
         other = self.base / "elsewhere"
         subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
@@ -522,13 +415,6 @@ class RetirementTests(WorkspaceFixture):
             config.write("[core\n\tworktree = /elsewhere\n")
         result = subprocess.run(self.command("export", "task"), capture_output=True, env=self.env)
         self.assertNotEqual(result.returncode, 0)
-
-    def test_list_shows_interrupted_removals_and_unmanaged_entries(self):
-        (self.root / ".removing-old-123").mkdir()
-        (self.root / "notes.txt").write_text("mine")
-        listing = self.cli("list")
-        self.assertIn(".removing-old-123\tinterrupted-removal", listing)
-        self.assertIn("notes.txt\tunmanaged", listing)
 
     def test_a_worktree_of_a_repository_under_a_modules_folder_still_blocks_cleanup(self):
         other = self.base / "modules" / "app"
@@ -578,25 +464,6 @@ class RetirementTests(WorkspaceFixture):
         (self.root / "hand-made").mkdir()
         subprocess.run(["git", "init", "-q", str(self.root / "hand-made")], check=True)
         self.assertRegex(self.cli("list"), r"(?m)^hand-made\tunmanaged\t\S*/managed/hand-made$")
-
-    def test_finishing_an_old_removal_keeps_the_temporary_files_of_a_task_reusing_its_name(self):
-        temporary = Path(self.cli("run", "task", "--", sys.executable, "-c",
-                                  "import tempfile; print(tempfile.gettempdir())"))
-        (temporary / "live").write_text("in use")
-        (self.root / ".removing-task-99" / "checkout").mkdir(parents=True)
-        self.cli("clean", "--min-age-days", "0")
-        self.assertFalse((self.root / ".removing-task-99").exists())
-        self.assertTrue((temporary / "live").exists())
-
-    def test_cleanup_finishes_an_interrupted_removal_and_nothing_else(self):
-        leftover = self.root / ".removing-old-123"
-        (leftover / "checkout").mkdir(parents=True)
-        (leftover / "checkout/file").write_text("already verified on origin")
-        (self.root / "notes.txt").write_text("mine")
-        self.cli("clean", "--min-age-days", "0")
-        self.assertFalse(leftover.exists())
-        self.assertTrue((self.root / "notes.txt").exists())
-        self.assertTrue((self.checkout / "tracked").exists())
 
     def test_export_refuses_a_repository_that_borrows_objects_from_outside(self):
         alternates = self.checkout / ".git/objects/info/alternates"

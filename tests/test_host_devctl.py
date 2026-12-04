@@ -25,113 +25,9 @@ class HostPolicyTests(unittest.TestCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.vm = devctl.ManagedVM(Path(home.name))
-        self.vm.mount = Path(home.name) / "mounted"
-        self.vm.mount.mkdir(mode=0o700)
-        self.vm.lima_home.mkdir(mode=0o700)
-
-    def test_host_state_and_sparse_image_require_private_permissions(self):
-        self.vm.root.mkdir(mode=0o700)
-        for mode in (0o750, 0o705):
-            with self.subTest(directory_mode=mode):
-                self.vm.root.chmod(mode)
-                with self.assertRaisesRegex(devctl.HostError, "permissions"):
-                    with self.vm.lock("status"):
-                        pass
-        self.vm.root.chmod(0o700)
-        self.vm.image.write_bytes(b"synthetic image")
-        for mode in (0o640, 0o604):
-            with self.subTest(image_mode=mode):
-                self.vm.image.chmod(mode)
-                with patch.object(self.vm, "disk_image") as disk_image:
-                    with self.assertRaisesRegex(devctl.HostError, "permissions"):
-                        self.vm.mounted()
-                disk_image.assert_not_called()
-
-    def test_backing_disk_reserves_full_growth(self):
-        with patch.object(devctl.shutil, "disk_usage") as disk_usage:
-            disk_usage.return_value.free = 65 * devctl.GIB - 1
-            with self.assertRaisesRegex(devctl.HostError, "65 GiB"):
-                self.vm.require_headroom()
-            disk_usage.return_value.free += 1
-            self.vm.require_headroom()
-
-    def test_resource_presets_are_bounded_and_reject_unknown_profiles(self):
-        self.assertEqual(self.vm.resource_profile("small"), {"cpus": 2, "memory_gib": 6, "disk_gib": 30})
-        self.assertEqual(self.vm.resource_profile("standard"), {"cpus": 4, "memory_gib": 8, "disk_gib": 30})
-        self.assertEqual(self.vm.resource_profile("large"), {"cpus": 6, "memory_gib": 12, "disk_gib": 40})
-        with self.assertRaisesRegex(devctl.HostError, "Unsupported resource profile"):
-            self.vm.resource_profile("unbounded")
-        self.assertEqual(devctl.parse_args(["configure", "small"]).profile, "small")
-        with self.assertRaises(SystemExit):
-            devctl.parse_args(["configure", "unbounded"])
-
-    def test_configure_before_creation_persists_only_an_allowlisted_profile(self):
-        self.vm.configure("large")
-        self.assertEqual(self.vm.read_resource_profile(), "large")
-        self.assertEqual((self.vm.mount / "resources.profile").stat().st_mode & 0o777, 0o600)
-
-    def test_new_instance_uses_the_selected_bounded_profile(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        self.vm.write_resource_profile("large")
-
-        def create(*args, **kwargs):
-            config = self.vm.instance_dir / "lima.yaml"
-            config.write_bytes(b"large config")
-            config.chmod(0o600)
-            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
-
-        with patch.object(self.vm, "lima", side_effect=create) as lima:
-            self.vm.create()
-        command = lima.call_args.args
-        self.assertEqual(command[0:4], ("create", "--tty=false", "--name", "agent"))
-        self.assertIn("--cpus", command)
-        self.assertIn("6", command)
-        self.assertIn("--memory", command)
-        self.assertIn("12", command)
-        self.assertIn("--disk", command)
-        self.assertIn("40", command)
-        self.assertTrue(self.vm.check_config())
-
-    def test_existing_instance_configuration_migrates_only_while_stopped(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"standard config")
-        config.chmod(0o600)
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
-                         devctl.digest(config.read_bytes()))
-        stamp.chmod(0o600)
-
-        def edit(*args, **kwargs):
-            config.write_bytes(b"small config")
-            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
-
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima", side_effect=edit) as lima:
-            self.vm.configure("small")
-        command = lima.call_args.args
-        self.assertEqual(command[:2], ("edit", "--tty=false"))
-        self.assertIn("--cpus", command)
-        self.assertIn("2", command)
-        self.assertIn("--memory", command)
-        self.assertIn("--disk", command)
-        self.assertEqual(self.vm.read_resource_profile(), "small")
-        self.assertTrue(self.vm.check_config())
-
-    def earlier_instance(self):
-        """A guest created from the template that predates AMD64 translation."""
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"earlier config")
-        config.chmod(0o600)
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text(devctl.EARLIER_TEMPLATES[0] + " " + devctl.digest(config.read_bytes()))
-        stamp.chmod(0o600)
-        return config
+        self.scratch = Path(home.name)
+        for path in (self.vm.root, self.vm.lima_home, self.vm.root / "home"):
+            path.mkdir(mode=0o700)
 
     def test_missing_rosetta_is_reported_before_lima_tries_to_install_it(self):
         version = subprocess.CompletedProcess(["limactl"], 0, b"limactl version 2.3.0\n", b"")
@@ -142,119 +38,12 @@ class HostPolicyTests(unittest.TestCase):
             with patch.object(devctl, "ROSETTA_RUNTIME", Path(__file__)):
                 self.vm.require_lima_version()
 
-    def test_guest_from_an_earlier_template_stays_usable_and_is_not_silently_edited(self):
-        self.earlier_instance()
-        with patch.object(self.vm, "lima") as lima:
-            self.assertTrue(self.vm.check_config())
-        lima.assert_not_called()
-        self.assertTrue(self.vm.template_outdated())
-
-    def test_edited_earlier_guest_is_still_rejected(self):
-        self.earlier_instance().write_bytes(b"tampered")
-        with self.assertRaisesRegex(devctl.HostError, "drifted"):
-            self.vm.check_config()
-
-    def test_configure_upgrades_an_earlier_guest_to_the_reviewed_template(self):
-        config = self.earlier_instance()
-
-        def edit(*args, **kwargs):
-            config.write_bytes(b"upgraded config")
-            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
-
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima", side_effect=edit) as lima:
-            self.vm.configure("standard")
-        self.assertIn(".vmOpts.vz.rosetta.enabled = true", lima.call_args.args)
-        self.assertFalse(self.vm.template_outdated())
-        self.assertTrue(self.vm.check_config())
-
     def test_template_enables_only_the_translation_share(self):
         template = (ROOT / "vm/lima.yaml").read_text()
         self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
         self.assertIn("mounts: []", template)
-        self.assertNotIn(devctl.digest(template.encode()), devctl.EARLIER_TEMPLATES)
-
-    def test_resource_migration_rejects_running_vm_and_disk_shrink(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"standard config")
-        config.chmod(0o600)
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
-                         devctl.digest(config.read_bytes()))
-        stamp.chmod(0o600)
-        with patch.object(self.vm, "state", return_value="Running"), \
-                patch.object(self.vm, "lima") as lima:
-            with self.assertRaisesRegex(devctl.HostError, "Stop"):
-                self.vm.configure("small")
-        lima.assert_not_called()
-
-        self.vm.write_resource_profile("large")
-        self.vm.record_instance_config()
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima") as lima:
-            with self.assertRaisesRegex(devctl.HostError, "shrink"):
-                self.vm.configure("standard")
-        lima.assert_not_called()
-
-    def test_interrupted_resource_migration_can_resume_without_opening_admission(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"standard config")
-        config.chmod(0o600)
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
-                         devctl.digest(config.read_bytes()))
-        stamp.chmod(0o600)
-
-        def interrupted_edit(*args, **kwargs):
-            config.write_bytes(b"partially edited config")
-            raise subprocess.CalledProcessError(1, ["limactl", "edit"])
-
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima", side_effect=interrupted_edit):
-            with self.assertRaises(subprocess.CalledProcessError):
-                self.vm.configure("small")
-        self.assertEqual((self.vm.mount / "resources.pending").read_text(), "small\n")
-        with self.assertRaisesRegex(devctl.HostError, "resume"):
-            self.vm.check_config()
-
-        def retry_edit(*args, **kwargs):
-            config.write_bytes(b"small config")
-            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
-
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima", side_effect=retry_edit):
-            self.vm.configure("small")
-        self.assertFalse((self.vm.mount / "resources.pending").exists())
-        self.assertTrue(self.vm.check_config())
-
-    def test_pending_migration_still_allows_status_and_detach_for_cold_backup(self):
-        self.vm.root.mkdir(mode=0o700)
-        self.vm.instance_dir.mkdir(mode=0o700)
-        pending = self.vm.mount / "resources.pending"
-        pending.write_text("small\n")
-        pending.chmod(0o600)
-        stopped = subprocess.CompletedProcess(["limactl"], 0, b'{"name":"agent","status":"Stopped"}\n', b"")
-        output = io.StringIO()
-        with patch.object(self.vm, "mounted", return_value=True), \
-                patch.object(self.vm, "prepare_layout"), \
-                patch.object(self.vm, "lima", return_value=stopped), \
-                patch.object(self.vm, "disk_image") as disk_image, \
-                contextlib.redirect_stdout(output):
-            self.vm.dispatch("status", [])
-            self.vm.lima_home.mkdir(mode=0o700, exist_ok=True)
-            self.vm.dispatch("stop", [])
-        self.assertIn("resource migration to small is incomplete", output.getvalue())
-        disk_image.assert_called_once_with("detach", str(self.vm.mount))
-        self.assertTrue(pending.exists())
 
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
-        self.vm.root.mkdir(mode=0o700)
         with self.vm.lock("shell"):
             with self.assertRaisesRegex(devctl.HostError, "stop --force"):
                 with self.vm.lock("stop"):
@@ -270,10 +59,9 @@ class HostPolicyTests(unittest.TestCase):
         self.assertTrue(devctl.parse_args(["stop", "--force"]).force)
         self.assertFalse(devctl.parse_args(["stop"]).force)
 
-    def test_force_stop_kills_an_unresponsive_guest_even_with_drifted_config(self):
-        self.vm.root.mkdir(mode=0o700)
+    def test_force_stop_kills_an_unresponsive_guest(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        states = iter(["Running", "Stopped"])
+        states = iter(["Stopped"])
         calls = []
 
         def lima(*args, **kwargs):
@@ -285,13 +73,11 @@ class HostPolicyTests(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, ["limactl", "stop"])
             return subprocess.CompletedProcess(args, 0, b"", b"")
 
-        with patch.object(self.vm, "prepare_layout"), patch.object(self.vm, "lima", side_effect=lima), \
-                patch.object(self.vm, "disk_image") as disk_image, \
-                contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(self.vm, "lima", side_effect=lima), contextlib.redirect_stdout(io.StringIO()):
             with self.vm.lock("stop", force=True):
                 self.vm.stop(force=True)
         self.assertIn(("stop", "--force", "agent"), calls)
-        disk_image.assert_called_once_with("detach", str(self.vm.mount))
+        self.assertEqual(calls[-1][:1], ("list",))
 
     def test_run_attaches_a_terminal_to_a_leased_task_only(self):
         parsed = devctl.parse_args(["run", "feature", "--", "claude", "--resume"])
@@ -300,7 +86,8 @@ class HostPolicyTests(unittest.TestCase):
             with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()), \
                     self.assertRaises(SystemExit):
                 devctl.parse_args(bad)
-        with patch.object(self.vm, "mounted", return_value=True), patch.object(self.vm, "prepare_layout"), \
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "prepare_layout"), \
                 patch.object(self.vm, "require_ready", return_value="1001"), \
                 patch.object(self.vm, "run_agent", return_value=7) as run_agent:
             self.assertEqual(self.vm.dispatch("run", ["claude"], task="feature"), 7)
@@ -308,7 +95,7 @@ class HostPolicyTests(unittest.TestCase):
             ["/usr/local/bin/guest-workspace", "run", "feature", "--", "claude"], "1001", interactive=True)
 
     def test_archive_writes_a_private_verified_file_and_never_overwrites(self):
-        destination = self.vm.mount / "task.tar.gz"
+        destination = self.scratch / "task.tar.gz"
         payload = gzip.compress(b"synthetic checkout")
 
         def stream(data, status):
@@ -332,11 +119,10 @@ class HostPolicyTests(unittest.TestCase):
         for name, data, status in (("failed", payload, 1), ("truncated", payload[:-6], 0), ("empty", b"", 0)):
             with self.subTest(name=name), patch.object(self.vm, "stream_agent", side_effect=stream(data, status)):
                 with self.assertRaisesRegex(devctl.HostError, "archive"):
-                    self.vm.archive("task", self.vm.mount / name, "1001")
-                self.assertFalse((self.vm.mount / name).exists())
+                    self.vm.archive("task", self.scratch / name, "1001")
+                self.assertFalse((self.scratch / name).exists())
 
     def test_sessions_cannot_start_while_a_forced_stop_runs(self):
-        self.vm.root.mkdir(mode=0o700)
         with self.vm.lock("stop", force=True):
             with self.assertRaisesRegex(devctl.HostError, "active"):
                 with self.vm.lock("run"):
@@ -348,7 +134,8 @@ class HostPolicyTests(unittest.TestCase):
         self.assertNotEqual(self.vm.provision_digest(base), self.vm.provision_digest({**base, "provision.sh": b"b"}))
 
     def test_archive_works_on_a_running_guest_that_needs_reprovisioning(self):
-        with patch.object(self.vm, "mounted", return_value=True), patch.object(self.vm, "prepare_layout"), \
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "prepare_layout"), \
                 patch.object(self.vm, "state", return_value="Running"), \
                 patch.object(self.vm, "require_ready", side_effect=devctl.HostError("provision")), \
                 patch.object(self.vm, "archive") as archive, \
@@ -356,88 +143,67 @@ class HostPolicyTests(unittest.TestCase):
             self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
         archive.assert_called_once_with("task", Path("/x"), "1001")
 
-    def test_pending_migration_can_be_rolled_back_to_the_previous_profile(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
+    def test_interrupted_first_creation_is_discarded_only_while_journalled(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"standard config")
-        config.chmod(0o600)
-        self.vm.record_instance_config()
-        pending = self.vm.mount / "resources.pending"
-        pending.write_text("small\n")
-        pending.chmod(0o600)
-        with patch.object(self.vm, "state", return_value="Stopped"), patch.object(self.vm, "lima") as lima, \
-                contextlib.redirect_stdout(io.StringIO()):
-            with self.assertRaisesRegex(devctl.HostError, "standard"):
-                self.vm.configure("large")
-            self.vm.configure("standard")
-        self.assertIn("4", lima.call_args.args)
-        self.assertFalse(pending.exists())
-        self.assertTrue(self.vm.check_config())
-
-    def test_failed_rollback_keeps_the_original_migration_resumable(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"grown config")
-        config.chmod(0o600)
-        self.vm.record_instance_config()
-        pending = self.vm.mount / "resources.pending"
-        pending.write_text("large\n")
-        pending.chmod(0o600)
-        refusal = subprocess.CalledProcessError(1, ["limactl", "edit"])
-        with patch.object(self.vm, "state", return_value="Stopped"), \
-                patch.object(self.vm, "lima", side_effect=refusal):
-            with self.assertRaises(subprocess.CalledProcessError):
-                self.vm.configure("standard")
-        self.assertEqual(pending.read_text(), "large\n")
-        with patch.object(self.vm, "state", return_value="Stopped"), patch.object(self.vm, "lima"), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.vm.configure("large")
-        self.assertFalse(pending.exists())
-
-    def test_interrupted_first_creation_is_discarded_only_before_first_boot(self):
-        self.vm.instance_dir.mkdir(mode=0o700)
-        journal = self.vm.mount / "creating"
+        with patch.object(self.vm, "lima") as lima:
+            self.vm.discard_unfinished_creation()
+        lima.assert_not_called()
+        journal = self.vm.root / "creating"
         journal.write_text("agent\n")
         journal.chmod(0o600)
         with patch.object(self.vm, "lima") as lima, contextlib.redirect_stderr(io.StringIO()):
             self.vm.discard_unfinished_creation()
         lima.assert_called_once_with("delete", "--force", "agent")
         self.assertFalse(journal.exists())
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text("sealed")
-        stamp.chmod(0o600)
-        journal.write_text("agent\n")
-        journal.chmod(0o600)
-        with patch.object(self.vm, "lima") as lima:
-            self.vm.discard_unfinished_creation()
-        lima.assert_not_called()
-        self.assertFalse(journal.exists())
 
-    def test_backup_copies_a_detached_image_privately_and_never_overwrites(self):
-        self.vm.root.mkdir(mode=0o700)
-        self.vm.image.write_bytes(b"synthetic image" * 1000)
-        self.vm.image.chmod(0o600)
-        destination = self.vm.mount / "copy.sparseimage"
-        with patch.object(self.vm, "mounted", return_value=True):
-            with self.assertRaisesRegex(devctl.HostError, "stop"):
-                self.vm.dispatch("backup", [], destination=destination)
-        with patch.object(self.vm, "mounted", return_value=False), \
-                contextlib.redirect_stdout(io.StringIO()) as printed:
-            self.vm.dispatch("backup", [], destination=destination)
-            with self.assertRaises(FileExistsError):
-                self.vm.dispatch("backup", [], destination=destination)
-        self.assertEqual(destination.read_bytes(), self.vm.image.read_bytes())
-        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
-        self.assertIn(devctl.digest(destination.read_bytes()), printed.getvalue())
+    def test_creation_stays_journalled_until_lima_finishes(self):
+        failure = subprocess.CalledProcessError(1, ["limactl", "create"])
+        with patch.object(self.vm, "lima", side_effect=failure), \
+                self.assertRaises(subprocess.CalledProcessError):
+            self.vm.create()
+        self.assertTrue((self.vm.root / "creating").exists())
+        with patch.object(self.vm, "lima") as lima:
+            self.vm.create()
+        self.assertEqual(lima.call_args.args, ("create", "--tty=false", "--name", "agent", "-"))
+        self.assertEqual(lima.call_args.kwargs["input_bytes"], (ROOT / "vm/lima.yaml").read_bytes())
+        self.assertFalse((self.vm.root / "creating").exists())
+
+    def test_host_state_must_be_private(self):
+        for mode in (0o750, 0o705):
+            with self.subTest(mode=mode):
+                self.vm.root.chmod(mode)
+                with self.assertRaisesRegex(devctl.HostError, "permissions"):
+                    with self.vm.lock("status"):
+                        pass
+        self.vm.root.chmod(0o700)
+
+    def test_start_needs_room_for_the_whole_guest(self):
+        with patch.object(devctl.shutil, "disk_usage") as disk_usage:
+            disk_usage.return_value.free = devctl.MINIMUM_FREE_GIB * devctl.GIB - 1
+            with self.assertRaisesRegex(devctl.HostError, "40 GiB"):
+                self.vm.require_headroom()
+            disk_usage.return_value.free += 1
+            self.vm.require_headroom()
+
+    def test_an_earlier_disk_image_is_reported_and_left_alone(self):
+        self.vm.earlier_image.write_bytes(b"earlier guest")
+        with contextlib.redirect_stdout(io.StringIO()) as printed, \
+                patch.object(self.vm, "lima") as lima:
+            self.vm.status()
+        lima.assert_not_called()
+        self.assertIn("agent: not created", printed.getvalue())
+        self.assertIn(str(self.vm.earlier_image), printed.getvalue())
+        self.assertEqual(self.vm.earlier_image.read_bytes(), b"earlier guest")
+
+    def test_commands_need_a_created_guest(self):
+        for action in ("shell", "exec", "qualify", "archive"):
+            with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):
+                self.vm.dispatch(action, [])
 
     def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
         if not shutil.which("stow"):
             self.skipTest("GNU stow is not installed")
-        home = Path(tempfile.mkdtemp(dir=self.vm.mount)).resolve()
+        home = Path(tempfile.mkdtemp(dir=self.scratch)).resolve()
         env = {"HOME": str(home), "PATH": os.environ["PATH"]}
         subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True,
                        env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True)
@@ -460,11 +226,10 @@ class HostPolicyTests(unittest.TestCase):
         with patch.dict(os.environ, hostile):
             env = self.vm.lima_environment()
         self.assertEqual(env["LIMA_HOME"], str(self.vm.lima_home))
-        self.assertEqual(env["XDG_CACHE_HOME"], str(self.vm.mount / "cache"))
-        self.assertEqual(env["TMPDIR"], str(self.vm.mount / "tmp"))
+        self.assertEqual(env["HOME"], str(self.vm.root / "home"))
         self.assertTrue(env["SSH"].startswith("/usr/bin/ssh "))
-        for key in hostile.keys() - {"LIMA_HOME", "TMPDIR", "XDG_CACHE_HOME", "SSH"}:
-            self.assertNotIn(key, env)
+        self.assertEqual(set(env), {"HOME", "LIMA_HOME", "PATH", "SSH", "LC_ALL"})
+        self.assertFalse(set(env.values()) & {"secret", "/outside", "different"})
 
     def test_storage_status_parses_bytes_and_never_prints_guest_text(self):
         completed = subprocess.CompletedProcess(
@@ -486,48 +251,10 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "malformed"):
                 self.vm.storage_status("1001")
 
-    def test_foreign_instance_is_rejected(self):
-        (self.vm.lima_home / "foreign").mkdir(mode=0o700)
-        with self.assertRaisesRegex(devctl.HostError, "foreign"):
-            self.vm.check_layout()
-
-    def test_lima_override_is_rejected(self):
-        config = self.vm.lima_home / "_config"
-        config.mkdir(mode=0o700)
-        (config / "override.yaml").write_text("mounts: [{location: /}]")
-        with self.assertRaisesRegex(devctl.HostError, "override.yaml"):
-            self.vm.check_layout()
-
-    def test_mount_and_disk_image_identity(self):
-        path = str(self.vm.mount)
-        data = {"images": [{"image-path": str(self.vm.image), "system-entities": [
-            {"mount-point": path, "dev-entry": "/dev/disk99s1"}
-        ]}]}
-        self.assertTrue(self.vm.matches_mount(data))
-        data["images"][0]["image-path"] = str(self.vm.image) + ".other"
-        with self.assertRaisesRegex(devctl.HostError, "mountpoint"):
-            self.vm.matches_mount(data)
-
     def test_failed_provision_cannot_admit_agent(self):
         with patch.object(self.vm, "state", return_value="Running"):
             with self.assertRaisesRegex(devctl.HostError, "provision"):
                 self.vm.require_ready()
-
-    def test_modified_template_and_instance_are_rejected(self):
-        self.vm.template = self.vm.mount / "template"
-        self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir(mode=0o700)
-        config = self.vm.instance_dir / "lima.yaml"
-        config.write_bytes(b"generated config")
-        config.chmod(0o600)
-        stamp = self.vm.mount / "instance.sha256"
-        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
-                         devctl.digest(config.read_bytes()))
-        stamp.chmod(0o600)
-        self.assertTrue(self.vm.check_config())
-        config.write_bytes(b"modified config")
-        with self.assertRaisesRegex(devctl.HostError, "drift"):
-            self.vm.check_config()
 
     def test_provision_does_not_publish_before_guest_health_succeeds(self):
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
@@ -536,10 +263,10 @@ class HostPolicyTests(unittest.TestCase):
                 patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("late failure")):
             with self.assertRaisesRegex(devctl.HostError, "late failure"):
                 self.vm.provision()
-        self.assertFalse((self.vm.mount / "provision.sha256").exists())
+        self.assertFalse((self.vm.root / "provision.sha256").exists())
 
     def test_provision_timeout_leaves_no_admission_stamp_and_uses_guest_log(self):
-        stamp = self.vm.mount / "provision.sha256"
+        stamp = self.vm.root / "provision.sha256"
         stamp.write_text("previous provision")
         stamp.chmod(0o600)
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
@@ -567,7 +294,7 @@ class HostPolicyTests(unittest.TestCase):
         self.assertEqual(lima.call_args.args[-1], devctl.digest(devctl.ASSETS["nftables.conf"].read_bytes()))
 
     def test_firewall_and_sudo_policy_control_admission(self):
-        data = self.vm.mount / "guest"
+        data = self.scratch / "guest"
         data.mkdir()
         tools = data / "bin"
         tools.mkdir()
@@ -634,7 +361,7 @@ class HostPolicyTests(unittest.TestCase):
         args = self.vm.agent_args(["/bin/bash", "-c", "umask"], "1001")
         command_index = args.index("-c") + 1
         shell_check = args[command_index].replace("/home/agent", '"$DEVCTL_TEST_HOME"')
-        env = {**os.environ, "DEVCTL_TEST_HOME": str(self.vm.mount)}
+        env = {**os.environ, "DEVCTL_TEST_HOME": str(self.scratch)}
         result = subprocess.run(["/bin/bash", "-c", 'umask 002; exec "$@"', "fixture",
                                  "/bin/bash", "-c", shell_check, *args[command_index + 1:]],
                                 check=True, capture_output=True, text=True, env=env)
@@ -714,7 +441,7 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn("PROFILE=work", result.stderr)
 
     def test_host_config_links_settings_and_keeps_existing_files(self):
-        home = Path(tempfile.mkdtemp(dir=self.vm.mount))
+        home = Path(tempfile.mkdtemp(dir=self.scratch))
         existing = home / ".config/herdr/config.toml"
         existing.parent.mkdir(parents=True)
         existing.write_text("previous")
@@ -730,7 +457,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_host_config_reports_settings_that_would_reopen_the_clipboard(self):
         for relative in (".config/ghostty/config.ghostty",
                          "Library/Application Support/com.mitchellh.ghostty/config"):
-            home = Path(tempfile.mkdtemp(dir=self.vm.mount))
+            home = Path(tempfile.mkdtemp(dir=self.scratch))
             override = home / relative
             override.parent.mkdir(parents=True)
             env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Manage the single bounded Lima instance on Apple Silicon macOS."""
+"""Manage the one Lima guest for coding agents on Apple Silicon macOS."""
 
 import argparse
 import base64
@@ -11,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import platform
-import plistlib
 import pwd
 import re
 import shutil
@@ -25,29 +24,15 @@ import zlib
 REPO = Path(__file__).resolve().parents[1]
 INSTANCE = "agent"
 GIB = 1024 ** 3
-IMAGE_GIB = 48
-MINIMUM_FREE_GIB = IMAGE_GIB + 16 + 1
-RESOURCE_PROFILES = {
-    "small": {"cpus": 2, "memory_gib": 6, "disk_gib": 30},
-    "standard": {"cpus": 4, "memory_gib": 8, "disk_gib": 30},
-    "large": {"cpus": 6, "memory_gib": 12, "disk_gib": 40},
-}
-# Reviewed templates an existing guest may still carry. Such a guest stays usable;
-# devctl configure applies the current template's additions to it. Every change to
-# vm/lima.yaml must add the previous template's SHA-256 here, or existing guests
-# are refused as drifted.
-EARLIER_TEMPLATES = ("23618140b6b8522ad2d6e8b1690ee6c020517948ddc191f575f6d144c544ff35",)
-ROSETTA_SETTING = ".vmOpts.vz.rosetta.enabled = true"
+# vm/lima.yaml caps the guest disk at 30 GiB; keep room for it and the downloaded image.
+MINIMUM_FREE_GIB = 40
 # Lima's VZ driver tries to install Rosetta itself when the template enables it,
 # which can stall or fail at boot. Present once installed.
 ROSETTA_RUNTIME = Path("/Library/Apple/usr/libexec/oah/libRosettaRuntime")
-OUTDATED_NOTE = ("linux/amd64 is not enabled on this guest. Run devctl stop, back up the image, "
-                 "then devctl configure PROFILE.")
 PROVISION_TIMEOUT = 15 * 60
 FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
-HDIUTIL = "/usr/bin/hdiutil"
 ASSETS = {
     "workspace.py": REPO / "scripts/workspace.py",
     "nftables.conf": REPO / "vm/nftables.conf",
@@ -90,7 +75,6 @@ ssh_config=$(sshd -T -C user=agent,host=localhost,addr=127.0.0.1)
 grep -Eiq '^denyusers([[:space:]]+[^[:space:]]+)*[[:space:]]+agent([[:space:]]|$)' <<< "$ssh_config"
 printf '%s\n' "$uid"
 """
-
 
 
 class HostError(Exception):
@@ -138,13 +122,10 @@ def record(path, value):
 class ManagedVM:
     def __init__(self, home):
         self.root = home / ".devbox"
-        self.image = self.root / "container.sparseimage"
-        self.mount = self.root / "m"
+        self.lima_home = self.root / "lima"
         self.template = REPO / "vm/lima.yaml"
-
-    @property
-    def lima_home(self):
-        return self.mount / "l"
+        # Earlier revisions kept the guest inside this disk image. It is never touched.
+        self.earlier_image = self.root / "container.sparseimage"
 
     @property
     def instance_dir(self):
@@ -165,9 +146,9 @@ class ManagedVM:
     @contextlib.contextmanager
     def lock(self, action, force=False):
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
-        owned_directory(self.root, create=action in {"up", "configure"}, private=True)
+        owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action not in {"up", "stop", "configure", "backup"}:
+        if action not in {"up", "stop"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
                 with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
@@ -186,117 +167,29 @@ class ManagedVM:
     def require_headroom(self):
         available = shutil.disk_usage(self.root).free
         if available < MINIMUM_FREE_GIB * GIB:
-            raise HostError(
-                f"Starting agent requires {MINIMUM_FREE_GIB} GiB available on the image's "
-                f"backing volume. Currently available: {available / GIB:.1f} GiB."
-            )
+            raise HostError(f"Starting the guest requires {MINIMUM_FREE_GIB} GiB free. "
+                            f"Currently available: {available / GIB:.1f} GiB.")
 
-    def disk_image(self, *args, capture=False):
-        result = subprocess.run(
-            [HDIUTIL, *args], check=True, stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-            env={"PATH": SYSTEM_PATH, "HOME": str(self.root), "LC_ALL": "C"},
-        )
-        return plistlib.loads(result.stdout) if capture else None
-
-    def matches_mount(self, data):
-        expected = None
-        for image in data["images"]:
-            is_managed_image = image.get("image-path") == str(self.image)
-            for entity in image["system-entities"]:
-                mountpoint = entity.get("mount-point")
-                if not mountpoint:
-                    continue
-                if mountpoint == str(self.mount):
-                    if not is_managed_image or expected is not None:
-                        raise HostError("Unexpected disk image at the managed mountpoint.")
-                    expected = image
-                elif is_managed_image:
-                    raise HostError("Managed disk image is already mounted at another mountpoint.")
-        return expected
-
-    def mounted(self):
-        owned_file(self.image, optional=True, private=True)
-        image = self.matches_mount(self.disk_image("info", "-plist", capture=True))
-        if image is None:
-            return False
-        if image["blockcount"] * image["blocksize"] != IMAGE_GIB * GIB or not image["writeable"]:
-            raise HostError("Managed image must have a writable 48 GiB virtual capacity.")
-        owned_directory(self.mount)
-        if self.mount.stat().st_dev == self.root.stat().st_dev:
-            raise HostError("Managed storage is not a separate mounted filesystem.")
-        return True
-
-    def attach(self):
-        self.require_headroom()
-        owned_directory(self.mount, create=True)
-        if any(self.mount.iterdir()):
-            raise HostError("The unmounted storage directory must be empty.")
-        if not owned_file(self.image, optional=True, private=True):
-            self.disk_image(
-                "create", "-size", f"{IMAGE_GIB}g", "-type", "SPARSE", "-fs", "APFS",
-                "-volname", "devbox", "-nospotlight", "-quiet", str(self.image),
-            )
-            owned_file(self.image)
-            self.image.chmod(0o600)
-        self.disk_image(
-            "attach", "-mount", "required", "-mountpoint", str(self.mount),
-            "-nobrowse", "-noautoopen", "-owners", "off", "-quiet", str(self.image),
-        )
-        if not self.mounted():
-            raise HostError("Managed storage did not mount at the expected path.")
-
-    def check_layout(self):
-        owned_directory(self.lima_home)
-        for entry in self.lima_home.iterdir():
-            if entry.name not in {INSTANCE, "_config", "_networks", "_disks", "_templates", "_cache"}:
-                raise HostError(f"Unexpected entry in managed Lima home: {entry.name}")
-            owned_directory(entry)
-        config = self.lima_home / "_config"
-        if config.exists():
-            for entry in config.iterdir():
-                if entry.name not in {"user", "user.pub", "networks.yaml"}:
-                    raise HostError(f"Unexpected Lima configuration: {entry.name}")
-                owned_file(entry)
-        for directory in ("_disks", "_templates"):
-            path = self.lima_home / directory
-            if path.exists() and any(path.iterdir()):
-                raise HostError(f"Unexpected Lima entries in {path}.")
+    def prepare_layout(self, create=False):
+        for name in ("lima", "home"):
+            owned_directory(self.root / name, create=create, private=True)
+        if len(os.fsencode(self.instance_dir / "ssh.sock.0123456789abcdef")) >= 104:
+            raise HostError("The managed Lima socket path is too long for macOS.")
 
     def lima_environment(self):
         return {
-            # Go uses HOME/Library/Caches on macOS. Keep both cache conventions
-            # under the volume's budget.
-            "HOME": str(self.mount / "home"),
+            # A private HOME keeps the user's SSH and Lima settings out and Lima's cache in.
+            "HOME": str(self.root / "home"),
             "LIMA_HOME": str(self.lima_home),
             "PATH": f"/opt/homebrew/bin:{SYSTEM_PATH}",
             "SSH": ("/usr/bin/ssh -o ConnectTimeout=10 -o ServerAliveInterval=15 "
                     "-o ServerAliveCountMax=2"),
             "LC_ALL": "C",
-            "TMPDIR": str(self.mount / "tmp"),
-            "XDG_CACHE_HOME": str(self.mount / "cache"),
-            "XDG_CONFIG_HOME": str(self.mount / "config"),
-            "XDG_DATA_HOME": str(self.mount / "data"),
-            "XDG_STATE_HOME": str(self.mount / "state"),
         }
-
-    def prepare_layout(self, create=False):
-        for name in ("l", "home", "tmp", "cache", "config", "data", "state"):
-            owned_directory(self.mount / name, create=create)
-        for parent, name in (
-            (self.mount / "home", "Library"),
-            (self.mount / "home/Library", "Caches"),
-            (self.mount / "home/Library/Caches", "lima"),
-        ):
-            owned_directory(parent / name, create=create)
-        self.check_layout()
-        socket_path = self.instance_dir / "ssh.sock.0123456789abcdef"
-        if len(os.fsencode(socket_path)) >= 104:
-            raise HostError("The managed Lima socket path is too long for macOS.")
 
     def lima(self, *args, capture=False, capture_stderr=False, input_bytes=None, inherit_stdin=False, timeout=None):
         kwargs = {
-            "cwd": self.mount,
+            "cwd": self.root,
             "env": self.lima_environment(),
             "stdout": subprocess.PIPE if capture else None,
             "stderr": subprocess.PIPE if capture_stderr else None,
@@ -321,161 +214,23 @@ class ManagedVM:
             raise HostError("The guest needs Rosetta for linux/amd64. An administrator can install it with: "
                             "softwareupdate --install-rosetta --agree-to-license")
 
-    def pending_resource_profile(self):
-        path = self.mount / "resources.pending"
-        if not owned_file(path, optional=True, private=True):
-            return None
-        value = path.read_text(encoding="ascii").strip()
-        self.resource_profile(value)
-        if path.read_bytes() != f"{value}\n".encode("ascii"):
-            raise HostError("Pending resource migration record is malformed.")
-        return value
-
-    def check_config(self, allow_pending=False):
-        self.check_layout()
-        pending = self.pending_resource_profile()
-        if pending and not allow_pending:
-            raise HostError(f"Resource migration to {pending} is incomplete; resume with devctl configure {pending}.")
-        config = self.instance_dir / "lima.yaml"
-        stamp = self.mount / "instance.sha256"
-        if not self.instance_dir.exists():
-            if owned_file(stamp, optional=True):
-                raise HostError("The managed instance is missing. Keep the image for recovery.")
-            return False
-        if not owned_file(stamp, optional=True) or not owned_file(config, optional=True):
-            raise HostError("Found an unverified or partially created agent instance.")
-        self.read_resource_profile()
-        sealed = digest(config.read_bytes())
-        profile_path = self.mount / "resources.profile"
-        if profile_path.exists():
-            sealed += " " + digest(profile_path.read_bytes())
-        templates = (digest(self.template.read_bytes()), *EARLIER_TEMPLATES)
-        if stamp.read_text(encoding="ascii").strip() not in {f"{template} {sealed}" for template in templates}:
-            raise HostError("Managed Lima configuration has drifted. Keep the image for recovery.")
-        return True
-
-    def template_outdated(self):
-        stamp = self.mount / "instance.sha256"
-        return (owned_file(stamp, optional=True)
-                and stamp.read_text(encoding="ascii").split(" ")[0] in EARLIER_TEMPLATES)
-
-    def resource_profile(self, name):
-        try:
-            return dict(RESOURCE_PROFILES[name])
-        except KeyError as exc:
-            raise HostError(f"Unsupported resource profile: {name}") from exc
-
-    def read_resource_profile(self):
-        path = self.mount / "resources.profile"
-        if not owned_file(path, optional=True, private=True):
-            return "standard"
-        value = path.read_text(encoding="ascii").strip()
-        self.resource_profile(value)
-        if path.read_bytes() != f"{value}\n".encode("ascii"):
-            raise HostError("Managed resource profile is malformed.")
-        return value
-
-    def write_resource_profile(self, profile):
-        self.resource_profile(profile)
-        record(self.mount / "resources.profile", profile)
-
-    def record_instance_config(self):
-        config = self.instance_dir / "lima.yaml"
-        stamp = self.mount / "instance.sha256"
-        content = digest(self.template.read_bytes()) + " " + digest(config.read_bytes())
-        profile = self.mount / "resources.profile"
-        if profile.exists():
-            content += " " + digest(profile.read_bytes())
-        record(stamp, content)
-
-    def apply_resource_profile(self, name):
-        target = self.resource_profile(name)
-        self.lima(
-            "edit", "--tty=false", "--cpus", str(target["cpus"]),
-            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]),
-            "--set", ROSETTA_SETTING, INSTANCE,
-        )
-        self.write_resource_profile(name)
-        self.record_instance_config()
-        if not self.check_config(allow_pending=True):
-            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
-        pending = self.mount / "resources.pending"
-        if owned_file(pending, optional=True, private=True):
-            pending.unlink()
-        if not self.check_config():
-            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
-        print(f"Resources set to {name} ({target['cpus']} CPU, {target['memory_gib']} GiB RAM, "
-              f"{target['disk_gib']} GiB disk).")
-
-    def configure(self, name):
-        target = self.resource_profile(name)
-        pending = self.pending_resource_profile()
-        if pending:
-            previous = self.read_resource_profile()
-            if name not in {pending, previous}:
-                raise HostError(f"Finish the pending migration with devctl configure {pending}, "
-                                f"or return to the previous profile with devctl configure {previous}.")
-            self.check_layout()
-            config = self.instance_dir / "lima.yaml"
-            stamp = self.mount / "instance.sha256"
-            if not self.instance_dir.exists() or not owned_file(config, optional=True) or not owned_file(stamp, optional=True):
-                raise HostError("Pending resource migration has incomplete instance state. Keep the image for recovery.")
-            if self.state(skip_config_check=True) != "Stopped":
-                raise HostError("Stop the managed guest before resuming its resource migration.")
-            # The journal changes only on success, so a refused rollback stays resumable.
-            self.apply_resource_profile(name)
-            return
-
-        if not self.check_config():
-            self.write_resource_profile(name)
-            print(f"Resources set to {name}; they will apply when the guest is created.")
-            return
-
-        state = self.state()
-        if state != "Stopped":
-            raise HostError("Stop the managed guest before changing its resources.")
-        current_name = self.read_resource_profile()
-        current = self.resource_profile(current_name)
-        if target["disk_gib"] < current["disk_gib"]:
-            raise HostError("Lima cannot safely shrink the primary disk; configuration was not changed.")
-        if target["disk_gib"] > current["disk_gib"]:
-            self.require_headroom()
-        record(self.mount / "resources.pending", name)
-        self.apply_resource_profile(name)
-
     def discard_unfinished_creation(self):
         """A guest whose creation was interrupted never booted, so it holds no work."""
-        journal = self.mount / "creating"
+        journal = self.root / "creating"
         if not owned_file(journal, optional=True, private=True):
             return
-        if self.instance_dir.exists() and not owned_file(self.mount / "instance.sha256", optional=True):
+        if self.instance_dir.exists():
             print(f"{INSTANCE}: removing an interrupted first creation", file=sys.stderr)
             self.lima("delete", "--force", INSTANCE)
         journal.unlink()
 
     def create(self):
-        template = self.template.read_bytes()
-        profile_name = self.read_resource_profile()
-        profile = self.resource_profile(profile_name)
-        record(self.mount / "creating", INSTANCE)
-        self.lima(
-            "create", "--tty=false", "--name", INSTANCE,
-            "--cpus", str(profile["cpus"]), "--memory", str(profile["memory_gib"]),
-            "--disk", str(profile["disk_gib"]), "-", input_bytes=template,
-        )
-        config = self.instance_dir / "lima.yaml"
-        owned_file(config)
-        self.write_resource_profile(profile_name)
-        self.record_instance_config()
-        (self.mount / "creating").unlink()
-        self.check_config()
+        record(self.root / "creating", INSTANCE)
+        self.lima("create", "--tty=false", "--name", INSTANCE, "-", input_bytes=self.template.read_bytes())
+        (self.root / "creating").unlink()
 
-    def state(self, skip_config_check=False):
-        if skip_config_check:
-            self.check_layout()
-            if not self.instance_dir.exists():
-                raise HostError("Pending resource migration is missing its instance. Keep the image for recovery.")
-        elif not self.check_config():
+    def state(self):
+        if not self.instance_dir.exists():
             return "Not created"
         result = self.lima("list", "--json", INSTANCE, capture=True)
         entries = [json.loads(line) for line in result.stdout.splitlines()]
@@ -510,7 +265,7 @@ class ManagedVM:
     def require_ready(self):
         if self.state() != "Running":
             raise HostError("The managed guest is stopped. Run devctl up.")
-        stamp = self.mount / "provision.sha256"
+        stamp = self.root / "provision.sha256"
         if (not owned_file(stamp, optional=True) or
                 stamp.read_text(encoding="ascii").strip() != self.provision_digest(self.provision_assets())):
             raise HostError("The managed guest needs provisioning. Run devctl up.")
@@ -518,7 +273,7 @@ class ManagedVM:
 
     def provision(self):
         assets = self.provision_assets()
-        stamp = self.mount / "provision.sha256"
+        stamp = self.root / "provision.sha256"
         version = self.provision_digest(assets)
         if owned_file(stamp, optional=True):
             if stamp.read_text(encoding="ascii").strip() == version:
@@ -552,51 +307,39 @@ class ManagedVM:
         self.ready_in_guest()
         record(stamp, version)
 
-    def up(self, mounted):
+    def up(self):
         if not os.access(LIMACTL, os.X_OK):
             raise HostError("Install native Homebrew Lima with make vm.")
-        if not mounted:
-            self.attach()
         self.prepare_layout(create=True)
         self.require_lima_version()
         self.discard_unfinished_creation()
         state = self.state()
         if state != "Running":
-            if mounted:
-                self.require_headroom()
+            self.require_headroom()
             if state == "Not created":
                 self.create()
             self.lima("start", "--tty=false", INSTANCE)
             if self.state() != "Running":
                 raise HostError("Lima did not report a running guest after startup.")
         self.provision()
-        if self.template_outdated():
-            print(f"{INSTANCE}: {OUTDATED_NOTE}", file=sys.stderr)
         print(f"{INSTANCE}: running and ready")
 
     def stop(self, force=False):
-        if os.path.lexists(self.lima_home):
-            self.prepare_layout()
-            # An interrupted migration must still allow detaching for a cold backup,
-            # and a forced stop must work even when the instance no longer verifies.
-            unchecked = self.instance_dir.exists() and (force or self.pending_resource_profile() is not None)
-            state = self.state(skip_config_check=unchecked)
-            if state not in {"Stopped", "Not created"}:
-                try:
-                    self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
-                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                    if not force:
-                        raise
-                    self.lima("stop", "--force", INSTANCE)
-                if self.state(skip_config_check=unchecked) != "Stopped":
-                    raise HostError("Lima did not report a stopped guest. Storage remains attached.")
+        if self.instance_dir.exists() and (force or self.state() != "Stopped"):
+            try:
+                self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if not force:
+                    raise
+                self.lima("stop", "--force", INSTANCE)
+            if self.state() != "Stopped":
+                raise HostError("Lima did not report a stopped guest.")
         if force:
             self.wait_for_sessions()
-        self.disk_image("detach", str(self.mount))
         print(f"{INSTANCE}: stopped")
 
     def wait_for_sessions(self):
-        """Disconnected clients hold the mount until they exit."""
+        """Disconnected clients exit shortly after the guest stops."""
         deadline = time.monotonic() + 30
         while True:
             try:
@@ -610,7 +353,7 @@ class ManagedVM:
     def stream_agent(self, args, uid, output, input_bytes):
         """Run a guest command with its binary stdout written to a host file."""
         return subprocess.run(
-            [LIMACTL, *self.agent_args(args, uid)], cwd=self.mount, env=self.lima_environment(),
+            [LIMACTL, *self.agent_args(args, uid)], cwd=self.root, env=self.lima_environment(),
             input=input_bytes, stdout=output,
         ).returncode
 
@@ -664,22 +407,6 @@ class ManagedVM:
                 raise HostError("The guest sent an empty archive. No archive was kept.")
         print(f"Archived {task} to {destination}\nSHA-256 {checksum}")
 
-    def backup(self, destination):
-        """Copy the detached disk image and read the copy back."""
-        owned_file(self.image, private=True)
-        with open(self.image, "rb") as source:
-            original = hashlib.sha256()
-            with self.new_private_file(destination) as output:
-                for block in iter(lambda: source.read(1 << 20), b""):
-                    original.update(block)
-                    output.write(block)
-                output.flush()
-                os.fsync(output.fileno())
-                if self.file_checksum(output) != original.hexdigest():
-                    raise HostError("The copy does not match the image. No backup was kept.")
-        print(f"Backed up the stopped guest to {destination}\nSHA-256 {original.hexdigest()}\n"
-              "The copy holds guest credentials. Keep it encrypted and private.")
-
     def agent_uid(self):
         result = self.lima(*self.admin_args("/usr/bin/id", "-u", "agent"), capture=True)
         uid = result.stdout.strip()
@@ -698,7 +425,7 @@ class ManagedVM:
 
     def run_agent(self, args, uid, interactive=False):
         command = [LIMACTL, *self.agent_args(args, uid)]
-        options = {"cwd": self.mount, "env": self.lima_environment()}
+        options = {"cwd": self.root, "env": self.lima_environment()}
         if interactive:
             return subprocess.run(command, **options).returncode
         # Lima allocates a PTY when stdout is a terminal. A pipe here keeps
@@ -768,61 +495,38 @@ print(*map(int, subprocess.check_output(
         sys.stdout.buffer.write(result.stdout)
         return 0
 
-    def dispatch(self, action, args, profile=None, task=None, force=False, destination=None):
-        mounted = self.mounted()
+    def status(self):
+        state = "not created"
+        if self.instance_dir.exists():
+            self.prepare_layout()
+            state = self.state()
+            if state == "Running":
+                try:
+                    uid = self.require_ready()
+                    state += " and ready"
+                except HostError:
+                    uid = None
+                    state += " but unavailable for agent commands"
+        print(f"{INSTANCE}: {state}")
+        print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
+        if state.endswith("and ready"):
+            self.storage_status(uid)
+        if self.earlier_image.is_file():
+            print(f"An earlier guest remains in {self.earlier_image}; this revision does not use it. "
+                  "See docs/reset.md before deleting it.")
+
+    def dispatch(self, action, args, task=None, force=False, destination=None):
         if action == "up":
-            self.up(mounted)
-            return 0
-        if action == "configure":
-            if not mounted:
-                self.attach()
-            self.prepare_layout(create=True)
-            self.require_lima_version()
-            self.configure(profile)
+            self.up()
             return 0
         if action == "stop":
-            if mounted:
-                self.stop(force=force)
-            else:
-                print(f"{INSTANCE}: stopped")
-            return 0
-        if action == "backup":
-            if mounted:
-                raise HostError("Run devctl stop first; only a detached image can be copied.")
-            self.backup(destination)
+            self.stop(force=force)
             return 0
         if action == "status":
-            if not mounted:
-                state = "stopped (storage detached)" if self.image.is_file() else "not created"
-            else:
-                self.prepare_layout()
-                pending = self.pending_resource_profile()
-                state = self.state(skip_config_check=pending is not None)
-                if pending:
-                    state += (f" (resource migration to {pending} is incomplete; "
-                              f"run devctl configure {pending})")
-                elif state == "Running":
-                    try:
-                        self.require_ready()
-                        state += " and ready"
-                    except HostError:
-                        state += " but unavailable for agent commands"
-            print(f"{INSTANCE}: {state}")
-            print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
-            if mounted:
-                profile_name = self.read_resource_profile()
-                profile = self.resource_profile(profile_name)
-                print(f"Resources: {profile_name} ({profile['cpus']} CPU, {profile['memory_gib']} GiB RAM, "
-                      f"{profile['disk_gib']} GiB disk)")
-                if self.template_outdated():
-                    print(OUTDATED_NOTE)
-            if self.image.is_file():
-                print(f"Image allocated: {self.image.stat().st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
-            if mounted and state.startswith("Running and ready"):
-                self.storage_status(self.require_ready())
+            self.status()
             return 0
-        if not mounted:
-            raise HostError("Managed storage is detached. Run devctl up.")
+        if not self.instance_dir.exists():
+            raise HostError("The managed guest is not created. Run devctl up.")
         self.prepare_layout()
         if action == "archive":
             # Recovering work must not depend on provisioning being current.
@@ -841,6 +545,14 @@ print(*map(int, subprocess.check_output(
         return self.qualify()
 
 
+HELP = """
+One Lima guest named agent, created only from vm/lima.yaml, with its state under
+~/.devbox. Lima gets a private HOME and a fixed environment. A command that enters the
+guest is admitted only when provisioning matches these sources and the guest firewall and
+account checks pass; archive needs only a running guest, so work stays recoverable.
+"""
+
+
 def task_name(value):
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value):
         raise argparse.ArgumentTypeError("expected a guest task ID")
@@ -848,23 +560,25 @@ def task_name(value):
 
 
 def parse_args(argv):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=HELP,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
     subcommands = parser.add_subparsers(dest="action", required=True)
-    for command in ("up", "status", "shell", "qualify"):
-        subcommands.add_parser(command)
-    stop = subcommands.add_parser("stop")
+    for command, text in (("up", "create, start and provision the guest"),
+                          ("status", "show guest state and disk use"),
+                          ("shell", "open a shell as the unprivileged guest user"),
+                          ("qualify", "run the guest security checks")):
+        subcommands.add_parser(command, help=text)
+    stop = subcommands.add_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
-    run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]")
+    run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
+                                 help="attach the terminal to one leased task command")
     run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
-    backup = subcommands.add_parser("backup")
-    backup.add_argument("destination", type=Path)
-    archive = subcommands.add_parser("archive")
+    archive = subcommands.add_parser("archive", help="copy a closed task into a new private host file")
     archive.add_argument("task", type=task_name)
     archive.add_argument("destination", type=Path)
-    configure = subcommands.add_parser("configure")
-    configure.add_argument("profile", choices=sorted(RESOURCE_PROFILES))
-    execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]")
+    execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
+                                     help="run a command with streams passed through unchanged")
     execute.add_argument("args", nargs=argparse.REMAINDER)
     parsed = parser.parse_args(argv)
     if parsed.action == "exec":
@@ -889,17 +603,17 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
-    if not os.path.lexists(vm.root) and parsed.action not in {"up", "configure"}:
+    if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
             return 0
-        raise HostError("Managed storage does not exist. Run devctl up.")
+        raise HostError("The managed guest is not created. Run devctl up.")
     force = getattr(parsed, "force", False)
     destination = getattr(parsed, "destination", None)
     if destination is not None:
         destination = destination.expanduser().absolute()
     with vm.lock(parsed.action, force=force):
-        return vm.dispatch(parsed.action, getattr(parsed, "args", []), getattr(parsed, "profile", None),
+        return vm.dispatch(parsed.action, getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination)
 
 

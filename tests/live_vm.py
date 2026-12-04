@@ -212,10 +212,9 @@ printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
 """
     result = guest(driver, "bash", "-c", script)
     cpus, memory_kib, disk_bytes = map(int, result.stdout.split())
-    status = dev(driver, "status").stdout
-    expected = re.search(rb"Resources: [a-z]+ \((\d+) CPU, (\d+) GiB RAM, (\d+) GiB disk\)", status)
-    require(expected is not None, f"Managed resource profile missing from status: {status!r}")
-    expected_cpus, expected_memory, expected_disk = map(int, expected.groups())
+    template = (DEFAULT_DEVCTL.parents[1] / "vm/lima.yaml").read_text()
+    expected_cpus, expected_memory, expected_disk = (
+        int(re.search(rf"^{key}: (\d+)", template, re.M)[1]) for key in ("cpus", "memory", "disk"))
     require(cpus == expected_cpus, f"Expected {expected_cpus} CPUs, got {cpus}")
     memory_floor = (expected_memory - 0.5) * 1024**2
     require(memory_floor <= memory_kib <= expected_memory * 1024**2,
