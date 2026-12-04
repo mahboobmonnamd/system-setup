@@ -164,8 +164,9 @@ hr() {
   fi
 }
 
-# --- Obsidian Brain vault (override path in env.local.zsh) --------------------
-: "${OBSIDIAN_VAULT:=$HOME/Documents/Brain}"
+# --- Obsidian notes vault (override paths in env.local.zsh) -------------------
+: "${OBSIDIAN_VAULT:=$HOME/Documents/Notes}"
+: "${OBSIDIAN_DAILY_DIR:=Daily}"
 
 obs() {
   open -a Obsidian "$OBSIDIAN_VAULT"
@@ -178,8 +179,8 @@ ocd() {
 odaily() {
   local day note
   day="$(date +%Y-%m-%d)"
-  note="$OBSIDIAN_VAULT/06-Daily/${day}.md"
-  mkdir -p "$OBSIDIAN_VAULT/06-Daily"
+  note="$OBSIDIAN_VAULT/$OBSIDIAN_DAILY_DIR/${day}.md"
+  mkdir -p "$OBSIDIAN_VAULT/$OBSIDIAN_DAILY_DIR"
   [[ -f $note ]] || printf '%s\n' "# ${day}" "" >"$note"
   open -a Obsidian "$note"
 }

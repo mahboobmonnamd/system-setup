@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Idempotent commit + push for the Obsidian Brain vault.
+# Idempotent commit + push for the Obsidian notes vault.
 # Safe to run from LaunchAgent or: make obsidian-sync
 set -euo pipefail
 
-VAULT="${OBSIDIAN_VAULT:-$HOME/Documents/Brain}"
+VAULT="${OBSIDIAN_VAULT:-$HOME/Documents/Notes}"
 LOG="${OBSIDIAN_VAULT_SYNC_LOG:-$HOME/Library/Logs/obsidian-vault-sync.log}"
 TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 

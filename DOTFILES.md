@@ -40,8 +40,10 @@ The shell also *trains* you: type a command that has an alias and
 
 ## Obsidian (personal)
 
-Your notes vault is **`~/Documents/Brain`** — a private git repo, kept outside
-this tree. The app is installed by `make personal`.
+Your notes vault is a private git repository kept outside this tree, by default
+`~/Documents/Notes`. The app is installed by `make personal`. To use another
+vault or daily-note folder, set `OBSIDIAN_VAULT` and `OBSIDIAN_DAILY_DIR` in the
+ignored `~/.config/zsh/env.local.zsh` (see `env.local.zsh.example`).
 
 After `make stow`:
 
@@ -52,8 +54,8 @@ After `make stow`:
 | `ocd` | cd into the vault |
 | `obsync` | Commit and push the vault to GitHub |
 
-Turn on hourly backup with `make obsidian-sync-install`. How to use the vault
-day to day (templates, Claude vs Bob) lives in the vault’s `GUIDE.md`. Short
+Turn on hourly backup with `make obsidian-sync-install`. It records the vault
+path set at install time, so install again after moving the vault. Short
 cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
 ## Ghostty (terminal)
@@ -222,7 +224,7 @@ mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
 
 ## Containers & k8s
 
-Development containers run rootless in the guest. On the personal infrastructure host, `make personal` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). A company laptop uses Colima from `make work` instead, once IT approves a VM. Never expose an engine socket to a guest or agent.
+Development containers run rootless in the guest. On a personal Mac, `make personal` installs OrbStack. A company laptop uses Colima from `make work` instead, once IT approves a VM. Never expose an engine socket to a guest or agent.
 
 ## Mac-level setup
 

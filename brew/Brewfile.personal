@@ -6,7 +6,7 @@ cask "bitwarden"
 cask "brave-browser"
 cask "obsidian"
 
-# Personal infrastructure host (PDP ADR-105, ADR-117, ADR-118).
+# Container engine, secrets, backup and infrastructure tools.
 cask "orbstack"     # Docker engine with its own docker, compose and buildx CLIs; amd64 via Rosetta
 brew "age"
 brew "sops"

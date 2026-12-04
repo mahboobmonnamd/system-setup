@@ -38,7 +38,7 @@ help:
 	@echo "make guide        open the terminal muscle-memory HTML guide"
 	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
-	@echo "make obsidian-sync            backup Brain vault to GitHub now"
+	@echo "make obsidian-sync            back up the notes vault now"
 	@echo "make obsidian-sync-install    enable hourly vault backup"
 	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
