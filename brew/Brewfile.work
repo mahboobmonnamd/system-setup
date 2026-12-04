@@ -1,7 +1,11 @@
-# Company laptop only (make work). Everything active here is under an
-# open-source licence. A licence is not your employer's approval: confirm
+# Company laptop only (make work). Terraform is source available (BUSL-1.1).
+# A licence is not your employer's approval: confirm
 # against company policy. docs/applications.md records the check.
 # Never give a guest or agent the container engine socket.
+
+# Infrastructure as code: employer-approved Terraform, not OpenTofu.
+tap "hashicorp/tap"
+brew "hashicorp/tap/terraform"
 
 # Containers: every engine on macOS runs a Linux VM. Uncomment these four only
 # after IT confirms local VMs are allowed (the same question as make vm). Colima
