@@ -19,7 +19,26 @@ available on the backing volume, reserving the full image budget, 1 GiB
 for disk-image overhead, and 16 GiB of host headroom. Already allocated image
 blocks do not count toward the reservation because APFS copy-on-write and
 snapshots can retain overwritten blocks. External host writes and OS virtual
-memory can independently consume that headroom.
+
+Resources are selected from three bounded presets, stored in a private profile
+record inside the managed image: `small` (2 CPUs, 6 GiB RAM, 30 GiB disk),
+`standard` (4 CPUs, 8 GiB RAM, 30 GiB disk), and `large` (6 CPUs, 12 GiB RAM,
+40 GiB disk). The 40 GiB root maximum leaves 8 GiB inside the fixed 48 GiB
+image for Lima state, logs, package metadata and temporary files. Startup keeps
+the same 65 GiB host free-space reserve for every preset. `devctl configure
+PROFILE` chooses a preset before creation or migrates a stopped existing
+instance through Lima's supported resource edit. CPU and memory can move in
+either direction. Lima does not support shrinking the primary disk, so the
+disk size can only increase for an existing instance; selecting a smaller-disk
+preset after using a larger one is rejected without changing the guest. Take a
+cold image backup before any configuration change that grows the disk.
+
+Existing instances without a profile record are interpreted as `standard`,
+matching the original pinned template. Configuration changes require the VM to
+be stopped, use a validated preset, retain the same trusted network and mount
+settings, and update the managed configuration stamp only after Lima succeeds.
+The effective resource values are shown by `devctl status` when storage is
+attached.
 
 Only the repository Lima template may create the managed instance. Do not
 adopt an existing instance, silently reconcile instance edits, allow global

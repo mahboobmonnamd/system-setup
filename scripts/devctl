@@ -24,6 +24,11 @@ INSTANCE = "agent"
 GIB = 1024 ** 3
 IMAGE_GIB = 48
 MINIMUM_FREE_GIB = IMAGE_GIB + 16 + 1
+RESOURCE_PROFILES = {
+    "small": {"cpus": 2, "memory_gib": 6, "disk_gib": 30},
+    "standard": {"cpus": 4, "memory_gib": 8, "disk_gib": 30},
+    "large": {"cpus": 6, "memory_gib": 12, "disk_gib": 40},
+}
 PROVISION_TIMEOUT = 15 * 60
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
@@ -103,7 +108,9 @@ def digest(data):
 def record(path, value):
     temporary = path.with_suffix(".tmp")
     owned_file(temporary, optional=True)
-    with temporary.open("w", encoding="ascii") as output:
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as output:
         output.write(value + "\n")
         output.flush()
         os.fsync(output.fileno())
@@ -127,10 +134,10 @@ class ManagedVM:
 
     @contextlib.contextmanager
     def lock(self, action):
-        owned_directory(self.root, create=action == "up", private=True)
+        owned_directory(self.root, create=action in {"up", "configure"}, private=True)
         fd = os.open(self.root / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            mode = fcntl.LOCK_EX if action in {"up", "stop"} else fcntl.LOCK_SH
+            mode = fcntl.LOCK_EX if action in {"up", "stop", "configure"} else fcntl.LOCK_SH
             try:
                 fcntl.flock(fd, mode | fcntl.LOCK_NB)
             except BlockingIOError as exc:
@@ -250,11 +257,12 @@ class ManagedVM:
         if len(os.fsencode(socket_path)) >= 104:
             raise HostError("The managed Lima socket path is too long for macOS.")
 
-    def lima(self, *args, capture=False, input_bytes=None, inherit_stdin=False, timeout=None):
+    def lima(self, *args, capture=False, capture_stderr=False, input_bytes=None, inherit_stdin=False, timeout=None):
         kwargs = {
             "cwd": self.mount,
             "env": self.lima_environment(),
             "stdout": subprocess.PIPE if capture else None,
+            "stderr": subprocess.PIPE if capture_stderr else None,
             "check": True,
             "timeout": timeout,
         }
@@ -283,17 +291,84 @@ class ManagedVM:
             return False
         if not owned_file(stamp, optional=True) or not owned_file(config, optional=True):
             raise HostError("Found an unverified or partially created agent instance.")
+        profile = self.read_resource_profile()
         actual = digest(self.template.read_bytes()) + " " + digest(config.read_bytes())
+        profile_path = self.mount / "resources.profile"
+        if profile_path.exists():
+            actual += " " + digest(profile_path.read_bytes())
         if stamp.read_text(encoding="ascii").strip() != actual:
             raise HostError("Managed Lima configuration has drifted. Keep the image for recovery.")
         return True
 
+    def resource_profile(self, name):
+        try:
+            return dict(RESOURCE_PROFILES[name])
+        except KeyError as exc:
+            raise HostError(f"Unsupported resource profile: {name}") from exc
+
+    def read_resource_profile(self):
+        path = self.mount / "resources.profile"
+        if not owned_file(path, optional=True, private=True):
+            return "standard"
+        value = path.read_text(encoding="ascii").strip()
+        self.resource_profile(value)
+        if path.read_bytes() != f"{value}\n".encode("ascii"):
+            raise HostError("Managed resource profile is malformed.")
+        return value
+
+    def write_resource_profile(self, profile):
+        self.resource_profile(profile)
+        record(self.mount / "resources.profile", profile)
+
+    def record_instance_config(self):
+        config = self.instance_dir / "lima.yaml"
+        stamp = self.mount / "instance.sha256"
+        content = digest(self.template.read_bytes()) + " " + digest(config.read_bytes())
+        profile = self.mount / "resources.profile"
+        if profile.exists():
+            content += " " + digest(profile.read_bytes())
+        record(stamp, content)
+
+    def configure(self, name):
+        target = self.resource_profile(name)
+        if not self.check_config():
+            self.write_resource_profile(name)
+            print(f"Resources set to {name}; they will apply when the guest is created.")
+            return
+
+        state = self.state()
+        if state != "Stopped":
+            raise HostError("Stop the managed guest before changing its resources.")
+        current_name = self.read_resource_profile()
+        current = self.resource_profile(current_name)
+        if target["disk_gib"] < current["disk_gib"]:
+            raise HostError("Lima cannot safely shrink the primary disk; configuration was not changed.")
+        if target["disk_gib"] > current["disk_gib"]:
+            self.require_headroom()
+        self.lima(
+            "edit", "--tty=false", "--cpus", str(target["cpus"]),
+            "--memory", str(target["memory_gib"]), "--disk", str(target["disk_gib"]), INSTANCE,
+        )
+        self.write_resource_profile(name)
+        self.record_instance_config()
+        if not self.check_config():
+            raise HostError("Resource configuration did not pass its integrity check. Keep the image for recovery.")
+        print(f"Resources set to {name} ({target['cpus']} CPU, {target['memory_gib']} GiB RAM, "
+              f"{target['disk_gib']} GiB disk).")
+
     def create(self):
         template = self.template.read_bytes()
-        self.lima("create", "--tty=false", "--name", INSTANCE, "-", input_bytes=template)
+        profile_name = self.read_resource_profile()
+        profile = self.resource_profile(profile_name)
+        self.lima(
+            "create", "--tty=false", "--name", INSTANCE,
+            "--cpus", str(profile["cpus"]), "--memory", str(profile["memory_gib"]),
+            "--disk", str(profile["disk_gib"]), "-", input_bytes=template,
+        )
         config = self.instance_dir / "lima.yaml"
         owned_file(config)
-        record(self.mount / "instance.sha256", digest(template) + " " + digest(config.read_bytes()))
+        self.write_resource_profile(profile_name)
+        self.record_instance_config()
         self.check_config()
 
     def state(self):
@@ -432,22 +507,43 @@ class ManagedVM:
             return child.wait()
 
     def storage_status(self, uid):
-        command = (
-            "set -euo pipefail; df -B1 --output=size,used,avail / | tail -n 1; "
-            "for kind in checkout cache; do "
-            "find /home/agent/.local/share/agent-workspace -mindepth 2 -maxdepth 2 "
-            "-type d -name \"$kind\" -print0 | "
-            "xargs -0 -r du -sx -B1 -x | "
-            "awk '{total += $1} END {print total+0}'; done"
-        )
-        result = self.lima(*self.agent_args(["/bin/bash", "-c", command], uid), capture=True)
+        command = r"""
+import os
+import subprocess
+import sys
+
+root = "/home/agent/.local/share/agent-workspace"
+totals = {"checkout": 0, "cache": 0}
+if os.path.isdir(root):
+    for task in os.scandir(root):
+        if not task.is_dir(follow_symlinks=False):
+            continue
+        for kind in totals:
+            path = os.path.join(task.path, kind)
+            if os.path.isdir(path) and not os.path.islink(path):
+                result = subprocess.run(
+                    ["du", "-sx", "-B1", "-x", "--", path],
+                    check=True, capture_output=True, text=True,
+                )
+                totals[kind] += int(result.stdout.split(None, 1)[0])
+print(*map(int, subprocess.check_output(
+    ["df", "-B1", "--output=size,used,avail", "/"], text=True
+).split()[-3:]), totals["checkout"], totals["cache"])
+"""
+        result = self.lima(*self.agent_args(["/usr/bin/python3", "-c", command], uid),
+                           capture=True, capture_stderr=True)
         values = result.stdout.split()
         if len(values) != 5 or any(not value.isdigit() for value in values):
             raise HostError("Guest storage report was malformed.")
         size, used, available, checkouts, caches = map(int, values)
-        print(f"Guest filesystem: {used / GIB:.1f} GiB used, {available / GIB:.1f} GiB available of {size / GIB:.1f} GiB")
-        print(f"Workspace checkouts: {checkouts / GIB:.1f} GiB")
-        print(f"Disposable task caches: {caches / GIB:.1f} GiB")
+        def display(value):
+            if value < GIB:
+                return f"{value / (1024 ** 2):.0f} MiB"
+            return f"{value / GIB:.1f} GiB"
+
+        print(f"Guest filesystem: {display(used)} used, {display(available)} available of {display(size)}")
+        print(f"Workspace checkouts: {display(checkouts)}")
+        print(f"Disposable task caches: {display(caches)}")
 
     def qualify(self):
         script = (REPO / "vm/accept.sh").read_bytes()
@@ -461,10 +557,17 @@ class ManagedVM:
         sys.stdout.buffer.write(result.stdout)
         return 0
 
-    def dispatch(self, action, args):
+    def dispatch(self, action, args, profile=None):
         mounted = self.mounted()
         if action == "up":
             self.up(mounted)
+            return 0
+        if action == "configure":
+            if not mounted:
+                self.attach()
+            self.prepare_layout(create=True)
+            self.require_lima_version()
+            self.configure(profile)
             return 0
         if action == "stop":
             if mounted:
@@ -486,6 +589,11 @@ class ManagedVM:
                         state += " but unavailable for agent commands"
             print(f"{INSTANCE}: {state}")
             print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
+            if mounted:
+                profile_name = self.read_resource_profile()
+                profile = self.resource_profile(profile_name)
+                print(f"Resources: {profile_name} ({profile['cpus']} CPU, {profile['memory_gib']} GiB RAM, "
+                      f"{profile['disk_gib']} GiB disk)")
             if self.image.is_file():
                 print(f"Image allocated: {self.image.stat().st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
             if mounted and state.startswith("Running and ready"):
@@ -507,6 +615,8 @@ def parse_args(argv):
     subcommands = parser.add_subparsers(dest="action", required=True)
     for command in ("up", "status", "shell", "stop", "qualify"):
         subcommands.add_parser(command)
+    configure = subcommands.add_parser("configure")
+    configure.add_argument("profile", choices=sorted(RESOURCE_PROFILES))
     execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]")
     execute.add_argument("args", nargs=argparse.REMAINDER)
     parsed = parser.parse_args(argv)
@@ -524,13 +634,13 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
-    if not os.path.lexists(vm.root) and parsed.action != "up":
+    if not os.path.lexists(vm.root) and parsed.action not in {"up", "configure"}:
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
             return 0
         raise HostError("Managed storage does not exist. Run devctl up.")
     with vm.lock(parsed.action):
-        return vm.dispatch(parsed.action, getattr(parsed, "args", []))
+        return vm.dispatch(parsed.action, getattr(parsed, "args", []), getattr(parsed, "profile", None))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Development workstation
 
-Keep personal applications, credentials and signing on macOS. Run coding agents, builds and project dependencies as an unprivileged Linux user in one bounded Lima VM. The default host uses Terminal, Xcode Command Line Tools, native Homebrew and Lima. The managed VM requires Apple Silicon, 8 GiB of guest RAM and 65 GiB of available host storage on startup.
+Keep personal applications, credentials and signing on macOS. Run coding agents, builds and project dependencies as an unprivileged Linux user in one bounded Lima VM. The default host uses Terminal, Xcode Command Line Tools, native Homebrew and Lima. The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the available small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
 
 **Before erasing a Mac**, complete the [backup and recovery checklist](docs/reset.md) and review the [acceptance evidence](docs/validation.md).
 
@@ -12,12 +12,15 @@ Keep personal applications, credentials and signing on macOS. Run coding agents,
 
 ```sh
 make bootstrap
+./scripts/devctl configure standard
 ./scripts/devctl up
 ./scripts/devctl qualify
 ./scripts/devctl shell
 ```
 
 `make bootstrap` can be rerun. The Ubuntu image and Codex binary are pinned by digest. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
+
+Choose `small`, `standard` or `large` with `./scripts/devctl configure PROFILE`. Run it before first boot to set the initial resources, or stop the guest first to migrate its CPU and memory settings. Disk growth is capped at 40 GiB inside the fixed 48 GiB image; Lima does not safely shrink a primary disk. Back up the stopped image before selecting a preset that grows it. The 65 GiB host free-space check remains the same for each profile.
 
 ## Daily use
 
@@ -44,7 +47,7 @@ The default host bundle installs cmux and Herdr alongside Lima. Start cmux and u
 
 Stop foreground and background jobs, push or recover valuable output, then run `guest-workspace finish feature-one`. The guest timer reclaims released task caches after seven days. Use `guest-workspace clean --min-age-days 0` to reclaim released caches immediately. Each checkout keeps its own Git database, reflogs, stash, ignored and untracked files. Follow the [retirement procedure](docs/spec-workspace.md#retiring-a-checkout) to reclaim source storage after verifying recovery. Task clones cost more space than linked worktrees but can be archived independently. For a long-running service or container, stop it before finishing the task. Check rootless container storage with `podman system df`; remove named disposable images/containers after review. Persistent volumes can contain unique data.
 
-Exit the guest and run `./scripts/devctl stop` to shut down and detach its disk. `./scripts/devctl status` reports lifecycle state. Retry interrupted package provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
+Exit the guest and run `./scripts/devctl stop` to shut down and detach its disk. `./scripts/devctl status` reports lifecycle state, selected resources and visible storage use while attached. Retry interrupted package provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
 
 ## Design and operating records
 

@@ -52,6 +52,98 @@ class HostPolicyTests(unittest.TestCase):
             disk_usage.return_value.free += 1
             self.vm.require_headroom()
 
+    def test_resource_presets_are_bounded_and_reject_unknown_profiles(self):
+        self.assertEqual(self.vm.resource_profile("small"), {"cpus": 2, "memory_gib": 6, "disk_gib": 30})
+        self.assertEqual(self.vm.resource_profile("standard"), {"cpus": 4, "memory_gib": 8, "disk_gib": 30})
+        self.assertEqual(self.vm.resource_profile("large"), {"cpus": 6, "memory_gib": 12, "disk_gib": 40})
+        with self.assertRaisesRegex(devctl.HostError, "Unsupported resource profile"):
+            self.vm.resource_profile("unbounded")
+        self.assertEqual(devctl.parse_args(["configure", "small"]).profile, "small")
+        with self.assertRaises(SystemExit):
+            devctl.parse_args(["configure", "unbounded"])
+
+    def test_configure_before_creation_persists_only_an_allowlisted_profile(self):
+        self.vm.configure("large")
+        self.assertEqual(self.vm.read_resource_profile(), "large")
+        self.assertEqual((self.vm.mount / "resources.profile").stat().st_mode & 0o777, 0o600)
+
+    def test_new_instance_uses_the_selected_bounded_profile(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        self.vm.write_resource_profile("large")
+
+        def create(*args, **kwargs):
+            config = self.vm.instance_dir / "lima.yaml"
+            config.write_bytes(b"large config")
+            config.chmod(0o600)
+            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
+
+        with patch.object(self.vm, "lima", side_effect=create) as lima:
+            self.vm.create()
+        command = lima.call_args.args
+        self.assertEqual(command[0:4], ("create", "--tty=false", "--name", "agent"))
+        self.assertIn("--cpus", command)
+        self.assertIn("6", command)
+        self.assertIn("--memory", command)
+        self.assertIn("12", command)
+        self.assertIn("--disk", command)
+        self.assertIn("40", command)
+        self.assertTrue(self.vm.check_config())
+
+    def test_existing_instance_configuration_migrates_only_while_stopped(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"standard config")
+        config.chmod(0o600)
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
+                         devctl.digest(config.read_bytes()))
+        stamp.chmod(0o600)
+
+        def edit(*args, **kwargs):
+            config.write_bytes(b"small config")
+            return subprocess.CompletedProcess(["limactl"], 0, b"", b"")
+
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima", side_effect=edit) as lima:
+            self.vm.configure("small")
+        command = lima.call_args.args
+        self.assertEqual(command[:2], ("edit", "--tty=false"))
+        self.assertIn("--cpus", command)
+        self.assertIn("2", command)
+        self.assertIn("--memory", command)
+        self.assertIn("--disk", command)
+        self.assertEqual(self.vm.read_resource_profile(), "small")
+        self.assertTrue(self.vm.check_config())
+
+    def test_resource_migration_rejects_running_vm_and_disk_shrink(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"standard config")
+        config.chmod(0o600)
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
+                         devctl.digest(config.read_bytes()))
+        stamp.chmod(0o600)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "Stop"):
+                self.vm.configure("small")
+        lima.assert_not_called()
+
+        self.vm.write_resource_profile("large")
+        self.vm.record_instance_config()
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "shrink"):
+                self.vm.configure("standard")
+        lima.assert_not_called()
+
     def test_lima_receives_an_allowlisted_environment(self):
         hostile = {
             "LIMA_HOME": "/outside", "LIMA_INSTANCE": "different",
@@ -74,12 +166,20 @@ class HostPolicyTests(unittest.TestCase):
             ["limactl"], 0, b"10737418240 2147483648 8589934592\n1073741824\n536870912\n", b"",
         )
         output = io.StringIO()
-        with patch.object(self.vm, "lima", return_value=completed), contextlib.redirect_stdout(output):
+        with patch.object(self.vm, "lima", return_value=completed) as lima, contextlib.redirect_stdout(output):
             self.vm.storage_status("1001")
         self.assertIn("Guest filesystem: 2.0 GiB used, 8.0 GiB available of 10.0 GiB", output.getvalue())
         self.assertIn("Workspace checkouts: 1.0 GiB", output.getvalue())
-        self.assertIn("Disposable task caches: 0.5 GiB", output.getvalue())
-        self.assertNotIn("workspace", self.vm.agent_args(["/bin/sh", "-c", "true"], "1001")[-1])
+        self.assertIn("Disposable task caches: 512 MiB", output.getvalue())
+        args = lima.call_args.args
+        self.assertIn("/usr/bin/python3", args)
+        self.assertTrue(lima.call_args.kwargs["capture_stderr"])
+
+    def test_storage_status_rejects_non_numeric_guest_output(self):
+        completed = subprocess.CompletedProcess(["limactl"], 0, b"guest-controlled text\n", b"")
+        with patch.object(self.vm, "lima", return_value=completed):
+            with self.assertRaisesRegex(devctl.HostError, "malformed"):
+                self.vm.storage_status("1001")
 
     def test_foreign_instance_is_rejected(self):
         (self.vm.lima_home / "foreign").mkdir(mode=0o700)

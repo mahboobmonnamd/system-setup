@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import select
 import socket
 import subprocess
@@ -165,10 +166,16 @@ printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
 """
     result = guest(driver, "bash", "-c", script)
     cpus, memory_kib, disk_bytes = map(int, result.stdout.split())
-    require(cpus == 4, f"Expected 4 CPUs, got {cpus}")
-    require(7.5 * 1024**2 <= memory_kib <= 8 * 1024**2,
-            f"Expected about 8 GiB usable memory, got {memory_kib} KiB")
-    require(disk_bytes == 30 * 1024**3, f"Expected a 30 GiB root disk, got {disk_bytes} bytes")
+    status = dev(driver, "status").stdout
+    expected = re.search(rb"Resources: [a-z]+ \((\d+) CPU, (\d+) GiB RAM, (\d+) GiB disk\)", status)
+    require(expected is not None, f"Managed resource profile missing from status: {status!r}")
+    expected_cpus, expected_memory, expected_disk = map(int, expected.groups())
+    require(cpus == expected_cpus, f"Expected {expected_cpus} CPUs, got {cpus}")
+    memory_floor = (expected_memory - 0.5) * 1024**2
+    require(memory_floor <= memory_kib <= expected_memory * 1024**2,
+            f"Expected about {expected_memory} GiB usable memory, got {memory_kib} KiB")
+    require(disk_bytes == expected_disk * 1024**3,
+            f"Expected a {expected_disk} GiB root disk, got {disk_bytes} bytes")
 
 
 def setup_workspace(driver, task):
@@ -211,6 +218,7 @@ C
 
 def parallel_workspaces(driver):
     source = f"/home/agent/.parallel-source-{uuid.uuid4().hex[:10]}"
+    gate = f"/home/agent/.parallel-gate-{uuid.uuid4().hex[:10]}"
     task_a = f"parallel-a-{uuid.uuid4().hex[:8]}"
     task_b = f"parallel-b-{uuid.uuid4().hex[:8]}"
     setup = r"""
@@ -227,11 +235,22 @@ guest-workspace start "$repo" "$2"
 guest-workspace start "$repo" "$3"
 """
     guest(driver, "bash", "-c", setup, "parallel", source, task_a, task_b)
-    command = '''printf '%s\n' "$1" >> shared.txt; sleep 3; git diff --check; test "$(tail -n 1 shared.txt)" = "$1"'''
+    guest(driver, "mkdir", "-m", "700", gate)
+    command = '''set -eu
+task=$1
+gate=$2
+peer=$3
+printf ready > "$gate/$task"
+until test -f "$gate/$peer"; do sleep 0.05; done
+printf '%s\n' "$task" >> shared.txt
+git diff --check
+test "$(tail -n 1 shared.txt)" = "$task"
+'''
     workers = [
         subprocess.Popen(
             [driver, "exec", "--", "guest-workspace", "run", task, "--",
-             "bash", "-c", command, "parallel", task],
+             "bash", "-ec", command, "parallel", task, gate,
+             task_b if task == task_a else task_a],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         for task in (task_a, task_b)
@@ -243,6 +262,10 @@ guest-workspace start "$repo" "$3"
         guest(driver, "bash", "-ec",
               'test "$(sed -n 1p "$1/shared.txt")" = base; test "$(sed -n 2p "$1/shared.txt")" = "$2"',
               "parallel", task_path, task)
+    for task in (task_a, task_b):
+        guest(driver, "guest-workspace", "finish", task)
+    guest(driver, "guest-workspace", "clean", "--min-age-days", "0")
+    guest(driver, "rm", "-rf", "--", source, gate)
     print("PASS two concurrent, isolated Git task checkouts", flush=True)
 
 
