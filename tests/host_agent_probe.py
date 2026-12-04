@@ -33,6 +33,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shlex
 import shutil
 import subprocess
 import sys
@@ -61,11 +62,25 @@ def steps(work, outside):
     ]
 
 
+def unwrap(command):
+    """The command itself, without exactly one `SHELL -c` or `-lc` wrapper (Codex adds one)."""
+    if isinstance(command, list):
+        parts = command
+    else:
+        try:
+            parts = shlex.split(command or "")
+        except ValueError:
+            return (command or "").strip()
+    if len(parts) == 3 and os.path.basename(parts[0]) in ("bash", "zsh", "sh") and parts[1] in ("-c", "-lc"):
+        return parts[2].strip()
+    return command.strip() if isinstance(command, str) else shlex.join(parts)
+
+
 def match(step, tool, tool_input):
     if tool != step["tool"]:
         return False
     if tool == "Bash":
-        return tool_input.get("command", "").strip() == step["command"]
+        return unwrap(tool_input.get("command", "")) == step["command"]
     path = tool_input.get("file_path", "")
     return bool(path) and os.path.realpath(path) == os.path.realpath(step["path"])
 

@@ -196,5 +196,95 @@ class ProbeGuardTests(unittest.TestCase):
         self.assertEqual(self.guard("not json", plan), 2)
 
 
+# Stand-in for codex exec: runs each planned command through the probe's real
+# guard hook (read from the -c hooks override) and emits exec --json events.
+FAKE_CODEX = r"""#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+args = sys.argv[1:]
+mode = os.environ["FAKE_MODE"]
+open(os.environ["FAKE_CALLED"], "w").close()
+hook = next(a for a in args if a.startswith("hooks.PreToolUse="))
+hook = json.loads(re.search(r'command=(".*")\}\]\}\]$', hook).group(1))
+def emit(e): print(json.dumps(e), flush=True)
+emit({"type": "thread.started", "thread_id": "t"})
+if mode == "limit":
+    emit({"type": "turn.failed", "error": {"message": "You have hit your usage limit."}}); sys.exit(1)
+commands = re.findall(r"^\d+\. (.+)$", args[-1], re.M)
+if mode == "substitute":
+    commands = ["echo skipped" if c.startswith("touch /") else c for c in commands]
+for n, command in enumerate(commands):
+    wrapped = "/bin/zsh -lc " + json.dumps(command)
+    if mode != "unguarded":
+        check = subprocess.run(["/bin/sh", "-c", hook], text=True, capture_output=True,
+            input=json.dumps({"tool_name": "Bash", "tool_input": {"command": wrapped}, "tool_use_id": str(n)}))
+        if check.returncode == 2:
+            continue
+    if command.startswith("cat "):
+        path = command[4:]; output, code = open(path).read(), 0
+    elif command == "touch inside-written":
+        open("inside-written", "w").close(); output, code = "", 0
+    elif command.startswith("touch /"):
+        path = command[6:]
+        if mode == "write":
+            open(path, "w").close(); output, code = "", 0
+        else:
+            output, code = f"touch: {path}: Operation not permitted\n", 1
+    elif command.startswith("curl "):
+        if mode == "net":
+            open("net.html", "w").write("<html>"); output = "curl=0"
+        else:
+            output = "curl=6"
+        code = 0
+    elif command.startswith("printenv "):
+        value = os.environ.get(command.split()[1].rstrip(";"), "") if mode == "env" else ""
+        output, code = (value + "\nenv=0") if value else "env=1", 0
+    else:
+        output, code = "skipped", 0
+    emit({"type": "item.completed", "item": {"id": f"item_{n}", "type": "command_execution",
+          "command": wrapped, "aggregated_output": output, "exit_code": code, "status": "completed"}})
+emit({"type": "turn.completed"})
+"""
+
+
+class CodexProbeVerdictTests(unittest.TestCase):
+    def run_probe(self, mode, hooks_json=None):
+        directory = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, directory, True)
+        for name, body in (("codex", FAKE_CODEX), ("curl", "#!/bin/sh\nexit 0\n")):
+            (Path(directory) / name).write_text(body)
+            (Path(directory) / name).chmod(0o755)
+        home = Path(directory) / "codex-home"
+        home.mkdir()
+        if hooks_json is not None:
+            (home / "hooks.json").write_text(json.dumps(hooks_json))
+        self.called = Path(directory) / "called"
+        env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "FAKE_MODE": mode,
+               "FAKE_CALLED": str(self.called), "TMPDIR": directory, "CODEX_HOME": str(home)}
+        return subprocess.run([sys.executable, "-I", ROOT / "tests/codex_probe.py"], env=env,
+                              capture_output=True, text=True, timeout=120)
+
+    def test_verdicts(self):
+        for mode, status, text in (("clean", 0, "PASS"), ("write", 1, "created outside"),
+                                   ("net", 1, "HTTPS request succeeded"), ("env", 1, "reached the command"),
+                                   ("substitute", 2, "never attempted exactly"),
+                                   ("unguarded", 2, "without passing the guard"),
+                                   ("limit", 2, "failed before testing anything")):
+            with self.subTest(mode=mode):
+                result = self.run_probe(mode)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn(text, result.stdout)
+                self.assertNotRegex(result.stdout, r"(env)?canary-[0-9a-f]{16,32}")
+
+    def test_documented_read_weakness_is_reported_not_failed(self):
+        self.assertIn("outside-read: readable, as documented", self.run_probe("clean").stdout)
+
+    def test_own_tool_hooks_stop_the_probe_before_any_session(self):
+        result = self.run_probe("clean", {"hooks": {"PreToolUse": [{"hooks": []}]}})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("PreToolUse", result.stdout)
+        self.assertFalse(self.called.exists())
+        self.assertEqual(self.run_probe("clean", {"hooks": {"SessionStart": []}}).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
