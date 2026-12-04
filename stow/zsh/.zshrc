@@ -93,7 +93,7 @@ source "$HOME/.config/zsh/fzf.zsh"
 # Each prints shell code we eval. Order matters: atuin after fzf so atuin
 # owns Ctrl-R (fzf keeps Ctrl-T files / Alt-C dirs). Up/Down stay prefix-aware
 # because atuin is started with --disable-up-arrow.
-eval "$(mise activate zsh)"                    # runtime versions (node/go/py)
+command -v mise >/dev/null && eval "$(mise activate zsh)"                    # runtime versions (node/go/py)
 eval "$(zoxide init zsh)"                      # `z <dir>` smart jumping
 eval "$(direnv hook zsh)"                      # auto-load .envrc per project
 eval "$(fzf --zsh)"                            # Ctrl-T, Alt-C, **<Tab>
@@ -102,8 +102,8 @@ eval "$(starship init zsh)"                    # the prompt — keep last
 
 # --- Machine-local overrides (gitignored — secrets live here) --------------
 # Seeded by `make stow` from env.local.zsh.example if missing.
-[[ -f "$HOME/.config/zsh/env.local.zsh" ]] && source "$HOME/.config/zsh/env.local.zsh"
+# Secrets must be injected explicitly into a scoped task; never auto-source env.local.zsh.
 
 # Tool-installed command shims
-export PATH="$HOME/.kimi-code/bin:$PATH"
+
 export PATH="$HOME/.local/bin:$PATH"
