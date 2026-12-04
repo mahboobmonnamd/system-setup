@@ -8,39 +8,11 @@ cask "orbstack"     # container VM + Docker-compatible engine (PDP ADR-105 / ADR
 cask "brave-browser"
 cask "bitwarden"
 cask "obsidian"
-cask "visual-studio-code"   # fallback editor during the terminal transition
 cask "cursor"
 cask "appcleaner"
 cask "claude"
-cask "claude-code"
-cask "discord"
 cask "google-drive"
-cask "utm"          # virtual machines (QEMU frontend)
 cask "chatgpt"
-cask "google-chrome"
-cask "android-studio"
-cask "ollama-app"   # local LLM runner (Ollama.app)
-cask "openclaw"     # personal AI assistant (menu bar companion)
-brew "opencode"
-cask "opencode-desktop"
-cask "codex"
-cask "antigravity"
-cask "antigravity-cli"
-cask "ngrok"
-cask "raspberry-pi-imager"
-cask "terax"
-cask "warp"
-brew "cocoapods"
-brew "fish"
-brew "github-mcp-server"
-brew "htop"
-brew "liblinear"
-brew "lua"
-brew "nmap"
-brew "ruby"
-brew "vfkit"
-tap "hashicorp/tap"
-brew "hashicorp/tap/terraform"
 
 # Manual per-click browser picker. Third-party PERSONAL tap — `trusted: true`
 # opts into Homebrew 6 tap-trust for this cask only (not the whole tap).
@@ -50,3 +22,6 @@ cask "alexstrnik/browserino/browserino", trusted: true
 # Personal keyboard utility.
 tap "mahboobmonnamd/lock-my-keyboard"
 cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"
+
+# Isolated agent VMs; OrbStack retained for existing platform commitments.
+brew "lima"
