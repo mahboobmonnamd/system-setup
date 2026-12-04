@@ -187,6 +187,9 @@ printf '{\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "
   > "$scratch/managed-settings.json"
 install -o root -g root -m 0644 "$scratch/managed-settings.json" /etc/claude-code/managed-settings.json
 install -o root -g root -m 0644 "$assets/herdr.toml" /usr/local/share/devbox/herdr.toml
+install -d -o root -g root -m 0755 /usr/local/share/devbox/agents
+install -o root -g root -m 0644 "$assets/install.py" "$assets/instructions.md" \
+  "$assets"/claude-*.md "$assets"/codex-*.toml /usr/local/share/devbox/agents/
 
 if ! id agent >/dev/null 2>&1; then
   useradd --create-home --user-group --shell /bin/bash agent
@@ -226,6 +229,9 @@ as_agent bash -ec 'if [[ ! -e $HOME/.config/herdr/config.toml ]]; then
   install -d -m 0700 "$HOME/.config" "$HOME/.config/herdr"
   install -m 0600 /usr/local/share/devbox/herdr.toml "$HOME/.config/herdr/config.toml"
 fi'
+# Shared agent instructions, written as the agent so nothing runs as root inside its home.
+as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
+  echo "warning: could not install the shared agent instructions" >&2
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]

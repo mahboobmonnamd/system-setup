@@ -38,6 +38,8 @@ ASSETS = {
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
+    **{path.name: path for path in sorted((REPO / "agents/global").iterdir())
+       if path.suffix in {".md", ".py", ".toml"}},
 }
 
 # This script is trusted host input. It runs under the managed guest administrator.

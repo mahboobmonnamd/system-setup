@@ -46,12 +46,25 @@ Host additions are separate, explicit targets:
 |---|---|
 | `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools, OpenTofu. The Docker engine and CLIs come from the profile. |
 | `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
-| `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection. Existing files are renamed. |
+| `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection (existing files are renamed), and adds the [agent instructions](#agent-instructions). |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
 | `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools. |
 | `make work` | Company laptop only. Nothing is active: Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
 
 Run only one of `make work` or `make personal` on a Mac. [Application decisions](docs/applications.md) records the business-use check and what was dropped.
+
+## Agent instructions
+
+`make host-config` installs the same working rules for Claude Code and Codex on the Mac, and `devctl up` installs them in the guest. Sources are in [`agents/global`](agents/global); no credentials or personal details belong there.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Shared rules | `~/.claude/rules/system-setup.md` | a marked block in `~/.codex/AGENTS.md`; your own text around it is kept |
+| Role agents | `~/.claude/agents/{architect,implementer,reader}.md`: `opus`, `sonnet`, `haiku` | `~/.codex/agents/{architect,implementer,reader}.toml`: `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6-luna` |
+| Delegation | Claude picks an agent from its description; not guaranteed | Codex starts an agent only when you ask or an instruction says to, as the shared rules do; not guaranteed |
+| Main session model | yours; `/model opusplan` plans with Opus and implements with Sonnet | yours; `/model` or `model` in `config.toml` |
+
+To keep your own version of an installed file, delete its `managed by system-setup` line; later runs leave it alone. Settings files and `CLAUDE.md` are never touched. A project's `CLAUDE.md` or `AGENTS.md` adds to these rules. If your account lacks one of the Codex models, edit that agent file, or the source here. Check what loaded with `/context` and `/agents` in Claude Code, or `codex debug prompt-input` for Codex.
 
 ## Daily use
 

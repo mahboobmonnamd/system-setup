@@ -18,7 +18,7 @@ PROFILE ?=
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
-	@echo "make host-config  cmux, Herdr, Ghostty settings; required before agent sessions"
+	@echo "make host-config  cmux, Herdr, Ghostty settings and agent instructions; required before agent sessions"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"

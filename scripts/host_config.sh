@@ -1,6 +1,7 @@
 #!/bin/bash
-# Link only the cmux, Herdr (and its pane-numbers plugin) and Ghostty settings into HOME. Existing files
-# are renamed, never overwritten. Needs no extra packages.
+# Link the cmux, Herdr (and its pane-numbers plugin) and Ghostty settings into HOME; existing files
+# are renamed, never overwritten. Then add the shared agent instructions beside your own
+# (agents/global/install.py). Needs no extra packages.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -44,4 +45,5 @@ for override in "$HOME/.config/ghostty/config.ghostty" "$support/config" "$suppo
 done
 
 echo "Linked cmux, Herdr and Ghostty settings."
+/usr/bin/python3 -I "$repo/agents/global/install.py" || unsafe=1
 exit "$unsafe"
