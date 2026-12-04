@@ -179,17 +179,21 @@ verify "$registry/podman:1"
 podman manifest rm "$name" >/dev/null
 echo podman-multi-platform-ok
 
-printf 'services:\n  check:\n    image: %s\n    platform: linux/amd64\n    command: uname -m\n' "$base" > compose.yaml
-docker compose run --rm --quiet-pull check | tr -d '\r' | grep -x x86_64 >/dev/null
+printf 'FROM %s\nRUN uname -m > /built\nCMD ["cat", "/built"]\n' "$base" > Dockerfile
+for pair in amd64:x86_64 arm64:aarch64; do
+  printf 'services:\n  check:\n    build: .\n    image: %s\n    platform: linux/%s\n' "$name-${pair%:*}:t" "${pair%:*}" > compose.yaml
+  docker compose run --build --rm check 2>/dev/null | tr -d '\r' | grep -x "${pair#*:}" >/dev/null
+done
 docker compose down >/dev/null 2>&1
-echo compose-amd64-ok
+podman rm --force --volumes buildx_buildkit_devbox >/dev/null  # the builder Compose started
+echo compose-multi-platform-build-ok
 """
 
 
 def multi_platform(driver, task):
     result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", MULTI_PLATFORM,
                    "multi", IMAGE, REGISTRY, timeout=900)
-    for marker in (b"podman-multi-platform-ok", b"compose-amd64-ok"):
+    for marker in (b"podman-multi-platform-ok", b"compose-multi-platform-build-ok"):
         require(marker in result.stdout, f"Missing {marker.decode()}: {result.stdout!r}")
 
 
@@ -395,7 +399,7 @@ def main():
     print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
     multi_platform(driver, task)
     print("PASS AMD64 and ARM64 build, publish and execution from a leased task "
-          "(Podman manifest, Docker Compose)", flush=True)
+          "(Podman manifest, Docker Compose builds)", flush=True)
     dev(driver, "stop", timeout=180)
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")

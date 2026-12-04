@@ -14,6 +14,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 # Where the tools in Brewfile.dev and the shell bundle keep a person's credentials.
 CREDENTIAL_PATHS = ("~/.ssh", "~/.aws", "~/.kube", "~/.docker", "~/.config/gh",
+                    "~/.colima", "~/.orbstack", "~/.lima", "~/.devbox",
                     "~/.config/gcloud", "~/.azure", "~/.netrc", "~/Library/Keychains")
 
 

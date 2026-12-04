@@ -62,7 +62,8 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
 | android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
 | vfkit, utm | Extra VM engines, each with its own disk image. | Colima (`make work`) or OrbStack (`make personal`). |
-| podman, podman-desktop, rancher (earlier drafts of this PR) | A second engine family beside Docker; on the Mac they need Docker compatibility layers and their own VM tool | Colima, which reuses Lima and runs the Docker engine itself |
+| podman, podman-desktop | A second engine family beside Docker; on the Mac it needs a Docker compatibility socket and its own VM tool | Colima, which reuses Lima and runs the Docker engine itself |
+| rancher | An Electron app with k3s, heavier than Colima for the same Docker engine | Colima, or `kind` for a cluster |
 | docker, docker-compose, docker-buildx in `make dev` | OrbStack bundles its own copies; with them a personal Mac had two of each | Listed beside Colima in `Brewfile.work` |
 | krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |

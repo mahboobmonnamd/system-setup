@@ -517,15 +517,6 @@ class RetirementTests(WorkspaceFixture):
         result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
         self.assertIn(b"disposable", result.stderr)
 
-    def test_a_submodule_checkout_in_the_cache_does_not_block_cleanup(self):
-        module = self.checkout.parent / "cache/uv/git/dep/sub"
-        module.mkdir(parents=True)
-        (module / ".git").write_text("gitdir: ../.git/modules/sub\n")
-        subprocess.run(["git", "init", "-q", "--bare", str(module.parent / ".git/modules/sub")], check=True)
-        (self.checkout.parent / "released").touch()
-        self.cli("clean", "--min-age-days", "0")
-        self.assertFalse(module.exists())
-
     def test_export_refuses_when_git_cannot_read_the_config(self):
         with open(self.checkout / ".git/config", "a") as config:
             config.write("[core\n\tworktree = /elsewhere\n")

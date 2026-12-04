@@ -9,7 +9,7 @@
 # lines and point a context at a remote engine. After installing, once:
 #   mkdir -p ~/.docker/cli-plugins
 #   ln -sfn /opt/homebrew/lib/docker/cli-plugins/docker-{compose,buildx} ~/.docker/cli-plugins/
-#   colima start --vm-type vz --vz-rosetta --cpu 4 --memory 6 --disk 40
+#   colima start --vz-rosetta --cpus 4 --memory 6 --disk 40
 # brew "colima"
 # brew "docker"
 # brew "docker-compose"
