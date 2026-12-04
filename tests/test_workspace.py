@@ -538,6 +538,16 @@ class RetirementTests(WorkspaceFixture):
         self.assertIn(".removing-old-123\tinterrupted-removal", listing)
         self.assertIn("notes.txt\tunmanaged", listing)
 
+    def test_a_worktree_of_a_repository_under_a_modules_folder_still_blocks_cleanup(self):
+        other = self.base / "modules" / "app"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
+        worktree = self.checkout.parent / "cache/tmp/foreign"
+        self.git(other, "worktree", "add", "-q", "-b", "foreign", str(worktree))
+        (self.checkout.parent / "released").touch()
+        result = subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "tracked").exists())
+        self.assertIn(b"worktree", result.stderr)
+
     def test_list_does_not_call_a_hand_made_directory_a_reservation(self):
         (self.root / "hand-made").mkdir()
         subprocess.run(["git", "init", "-q", str(self.root / "hand-made")], check=True)

@@ -241,8 +241,10 @@ def is_linked_worktree(dot_git):
         return True  # unreadable: assume it matters
     if not text.startswith("gitdir:"):
         return True
-    target = Path(text[len("gitdir:"):].strip())
-    return "modules" not in target.parts
+    parts = Path(text[len("gitdir:"):].strip()).parts
+    pairs = set(zip(parts, parts[1:]))
+    # Only .git/modules/NAME is a submodule; anything else, bare-repository worktrees included, is kept.
+    return (".git", "modules") not in pairs or (".git", "worktrees") in pairs
 
 
 def run(args, root, task, lock):
