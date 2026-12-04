@@ -110,7 +110,7 @@ class HostPolicyTests(unittest.TestCase):
                 self.vm.stop(force=True)
         self.assertIn(("stop", "agent"), calls)
         self.assertIn("stopped", out.getvalue())
-        self.assertIn("another devctl operation is still exiting", err.getvalue())
+        self.assertIn("another devctl operation is still running", err.getvalue())
 
     def test_run_attaches_a_terminal_to_a_leased_task_only(self):
         parsed = devctl.parse_args(["run", "feature", "--", "claude", "--resume"])

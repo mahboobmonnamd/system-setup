@@ -371,7 +371,8 @@ class ManagedVM:
                 if time.monotonic() >= deadline:
                     if not self.lifecycle_busy:
                         raise
-                    print(f"{INSTANCE}: stopped; another devctl operation is still exiting",
+                    print(f"{INSTANCE}: stopped, but another devctl operation is still running and "
+                          "may start the guest again; interrupt it to keep the guest stopped",
                           file=sys.stderr)
                     return
                 time.sleep(0.5)
