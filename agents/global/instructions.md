@@ -23,6 +23,19 @@ model's usage limit never blocks unrelated work.
 - Have someone who did not write a change review it, at one exact commit.
 - One writer per checkout. Others read only or use their own `git worktree`. Never
   rewrite, stash or delete changes you did not make without asking.
+- Keep project source in visible directories under ~/Developer on the machine where
+  development runs. For a managed guest task, use its assigned checkout instead.
+  Create linked worktrees only when needed, under the checkout's worktrees/ directory;
+  first add /worktrees/ to the repository-local Git exclude file (not tracked).
+  Do not use .claude, .codex, disposable caches or temporary paths for source.
+  If a tool's built-in worktree mode cannot select this location, use a manually
+  created Git worktree instead. Never move host source into the guest via a mount.
+- Before creating a worktree, inspect git worktree list. On completion, report
+  remaining worktrees and remove only task-owned, idle, unlocked worktrees after
+  checking tracked, untracked and ignored files and confirming the exact commit
+  is retained by a freshly fetched remote ref. Use git worktree remove without
+  --force; retain anything uncertain. Do not delete branches automatically.
+  Release managed guest tasks after work is safely retained and sessions stop.
 - Before saying work is done, run the real tests and show the evidence. Report blockers,
   skipped steps and limits plainly.
 - Keep documentation and reports short.
