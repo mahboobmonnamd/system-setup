@@ -3,6 +3,26 @@
 
 # --- Look & feel ------------------------------------------------------------
 theme = Catppuccin Latte
+# Explicit light palette: normal and bright ANSI text must both remain readable.
+background = #f7f8fa
+foreground = #303444
+minimum-contrast = 4.5
+palette = 0=#343746
+palette = 1=#a51d36
+palette = 2=#216e39
+palette = 3=#825400
+palette = 4=#174ea6
+palette = 5=#7839a0
+palette = 6=#006b75
+palette = 7=#454958
+palette = 8=#626676
+palette = 9=#b4233b
+palette = 10=#25723a
+palette = 11=#855600
+palette = 12=#2459aa
+palette = 13=#8040a8
+palette = 14=#006e78
+palette = 15=#303444
 font-family = JetBrainsMono Nerd Font
 font-size = 16
 # cmux chrome (the surface tab bar is capped at 14pt).
@@ -13,9 +33,9 @@ split-divider-color = #5c5f77
 window-padding-x = 8
 window-padding-y = 8
 
-# Slight frosted-glass effect. Set opacity to 1 for a fully solid window.
-background-opacity = 0.95
-background-blur-radius = 20
+# Solid light surface: no wallpaper bleed through the terminal.
+background-opacity = 1
+background-blur-radius = 0
 
 # --- Behavior ---------------------------------------------------------------
 # Terminal output is untrusted: deny clipboard reads and ask before writes.
