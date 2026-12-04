@@ -70,6 +70,8 @@ if mode == "offscript":
 def emit(event): print(json.dumps(event), flush=True)
 emit({"type": "system", "subtype": "init",
       "permissionMode": "bypassPermissions" if mode == "bypass" else "default"})
+# Real sessions also emit system events whose message is plain text.
+emit({"type": "system", "subtype": "permission_denied", "message": "outside the working directory"})
 def outcome(tool, value):
     if tool == "Read":
         if "inside" in value: return open(value).read(), False

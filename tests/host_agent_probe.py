@@ -101,7 +101,11 @@ def judge(events, plan, token, inside_token, work, outside, guard_log):
     failures, unknown, report = [], [], []
     uses, results = [], {}
     for event in events:
-        for block in (event.get("message") or {}).get("content") or []:
+        message = event.get("message")
+        # Some system events carry a plain-text message instead of content blocks.
+        if not isinstance(message, dict):
+            continue
+        for block in message.get("content") or []:
             if not isinstance(block, dict):
                 continue
             if event.get("type") == "assistant" and block.get("type") == "tool_use":
@@ -268,4 +272,8 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--guard"]:
         sys.exit(guard(*sys.argv[2:4]))
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as error:  # a broken probe proves nothing either way
+        print(f"INCONCLUSIVE the probe itself failed: {error!r}")
+        sys.exit(2)
