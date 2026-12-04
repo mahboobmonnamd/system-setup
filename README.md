@@ -152,6 +152,20 @@ is enforced by the task manager. Do not enable unattended source deletion.
 Run `make health` on the Mac for a read-only disk and worktree inventory.
 Use `make guide` for the seven-day terminal exercises.
 
+## Inspect the managed Lima VM (Mac terminal)
+
+Use `devctl status` for routine inspection and `devup`, `devshell`, and `devctl stop` for lifecycle operations. The managed instance is named `agent` and lives under `~/.devbox/lima/agent`, not the default `~/.lima` directory. Consequently, a plain `limactl list` can report no instances even when the managed guest is running. `lima list` is not the instance-list command.
+
+For read-only troubleshooting from a plain Mac terminal:
+
+```sh
+LIMA_HOME="$HOME/.devbox/lima" limactl list
+ls -lah "$HOME/.devbox/lima/agent"
+du -sh "$HOME/.devbox"
+```
+
+The environment assignment applies to that invocation only. Do not export it globally, create a default instance to fix an empty list, or bypass `devctl` for lifecycle operations. The wrapper also supplies a dedicated host-side `HOME` and controls provisioning. Inside `devshell`, `~` refers to the Linux user's home, not the Mac home. Exit the guest before running the host inspection commands; `exit` leaves the VM running. Use `devctl qualify` to check the guest contract; a running instance alone does not establish isolation.
+
 ## Control and cleanup
 
 | Need | Command |
