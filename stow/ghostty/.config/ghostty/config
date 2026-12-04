@@ -18,9 +18,9 @@ background-opacity = 0.95
 background-blur-radius = 20
 
 # --- Behavior ---------------------------------------------------------------
-# Terminal output is untrusted: it may not read the Mac clipboard, and writing
-# to it needs confirmation. Herdr on the Mac writes the clipboard itself and
-# bypasses this; see README.
+# Terminal output is untrusted: deny clipboard reads and ask before writes.
+# Herdr on the Mac writes the clipboard itself and bypasses this. See
+# README, Terminal clipboard, for what has been verified.
 clipboard-read = deny
 clipboard-write = ask
 # New windows/tabs open here. `inherit` (default) would reuse the parent's dir;

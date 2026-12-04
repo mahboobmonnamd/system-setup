@@ -21,8 +21,8 @@ accent = "#fe640b"
 resume_agents_on_restore = false
 
 [ui]
-# A drag selects without copying: every copy from the guest asks in cmux, so
-# only deliberate copies should reach it. Shift+drag selects with cmux itself.
+# A drag selects without copying: cmux is set to ask before a copy from the
+# guest, so only deliberate copies should reach it. Shift+drag selects with cmux.
 copy_on_select = false
 # Full redraw on outer focus feels like a flash when clicking back into cmux.
 redraw_on_focus_gained = false

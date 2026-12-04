@@ -68,7 +68,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
 | ghostty | cmux embeds libghostty and reads the same settings file. The app's global quick-terminal key is not carried over | `brew install --cask ghostty`, or add it to `Brewfile.local` |
 | claudecode.nvim (LazyVim extra) | It cannot reach the agent in the guest, and in host mode its editor tools run outside the agent's command sandbox | `:LazyExtras`, `ai.claudecode`, in sandboxed host mode |
-| vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Herdr's settings are shared with the guest, which has no plugins, so the keys would be dead there and withheld from guest programs; on the Mac it takes clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
+| vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Its Herdr keys need a plugin, and Herdr's settings are shared with the guest, which has none, so the keys would be dead there and withheld from guest programs; on the Mac they take clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
@@ -82,7 +82,7 @@ Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-co
 
 ## Terminal and editor shortcuts
 
-Shortcuts are the tools' defaults, so built-in help and upstream documentation match the machine. The earlier tmux-style Herdr keys, repeated cmux defaults and the Neovim `jk` and `<Space>w` mappings are gone; `<Space>w` hid LazyVim's window menu. The one addition is Herdr's scratch terminal on `Ctrl-b t`. Resizing moved from `prefix+H/J/K/L` to resize mode (`Ctrl-b r`). Opt-in tmux now uses its default `Ctrl-b` prefix.
+Shortcuts are the tools' defaults, so built-in help and upstream documentation match the machine. The earlier tmux-style Herdr keys, cmux overrides (repeats of its defaults, plus unbinding of `Ctrl+N`/`Ctrl+P`, which cmux claims only while its palette is open, and of `Cmd+[`/`Cmd+]`, which now move through cmux's focus history) and the Neovim `jk` and `<Space>w` mappings are gone; `<Space>w` hid LazyVim's window menu. The one addition is Herdr's scratch terminal on `Ctrl-b t`. Resizing moved from `prefix+H/J/K/L` to resize mode (`Ctrl-b r`). Opt-in tmux now uses its default `Ctrl-b` prefix.
 
 ## Knowledge management
 

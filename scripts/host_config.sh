@@ -26,18 +26,17 @@ link cmux .config/cmux/cmux.json
 link herdr .config/herdr/config.toml
 link ghostty .config/ghostty/config
 
-# The pane-numbers plugin was removed: unregister it and drop the dead link an earlier
-# revision left behind. Only dangling links into a copy of this repository are removed.
-retired=0
+# The pane-numbers plugin was removed: drop the dead link an earlier revision left behind
+# (only a dangling link into a copy of this repository) and unregister the plugin.
 for old in "$HOME/.config/herdr/plugins/pane-numbers" "$HOME/.config/herdr/plugins"; do
   if [[ -L $old && ! -e $old && $(readlink "$old") == *stow/herdr/.config/herdr/plugins* ]]; then
     rm "$old"
-    retired=1
   fi
 done
-if ((retired)) && command -v herdr >/dev/null 2>&1; then
+if grep -qs '"system-setup.pane-numbers"' "$HOME/.config/herdr/plugins.json" &&
+  command -v herdr >/dev/null 2>&1; then
   herdr plugin unlink system-setup.pane-numbers >/dev/null 2>&1 ||
-    echo "Run inside Herdr: herdr plugin unlink system-setup.pane-numbers" >&2
+    echo "With Herdr running, remove the old plugin: herdr plugin unlink system-setup.pane-numbers" >&2
 fi
 # Ghostty and cmux also read these files, which can override the linked clipboard
 # settings. They are reported, never edited.

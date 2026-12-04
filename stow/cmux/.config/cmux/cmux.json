@@ -11,9 +11,8 @@
     "appearance": "light"
   },
 
-  "actions": [
-    {
-      "id": "start-herdr",
+  "actions": {
+    "start-herdr": {
       "type": "command",
       "title": "Start Herdr",
       "keywords": ["herdr", "multiplexer", "agents"],
@@ -21,5 +20,5 @@
       "command": "exec herdr",
       "target": "newTabInCurrentPane"
     }
-  ]
+  }
 }

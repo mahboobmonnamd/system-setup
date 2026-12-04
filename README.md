@@ -120,9 +120,15 @@ Enroll dedicated, revocable credentials after `qualify` passes. Never copy a hos
 
 Use one guest for repositories allowed to share data and credentials. Review changes from the trusted account; branch protection, independent review and deployment approval are server-side settings.
 
+A guest keeps the Herdr settings it was first given, so a later change to the tracked file does not reach it. To replace them, keeping the old file as a backup:
+
+```sh
+./scripts/devctl exec -- bash -c 'cp ~/.config/herdr/config.toml ~/.config/herdr/config.toml.bak && cat > ~/.config/herdr/config.toml' < stow/herdr/.config/herdr/config.toml
+```
+
 ## Terminal clipboard
 
-Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux.
+Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux. Whether cmux enforces these two settings has not been verified by a recorded test: after setup, check that a copy from a guest Herdr pane makes cmux ask, and treat the clipboard as writable if it does not.
 
 Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for any program in a pane, without asking, and has no setting to stop it (it refused reads when tested on 2026-12-04). So never enter the guest, `ssh` or run an agent from a Herdr pane on the Mac; use a plain cmux tab. The cmux palette action "Start Herdr" is for your own local terminal work only. Anything running as your user can also call `pbcopy` directly, which no terminal setting covers.
 
