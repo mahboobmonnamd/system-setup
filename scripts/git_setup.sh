@@ -8,7 +8,7 @@
 #   1. Generates an ed25519 SSH key (asks for a passphrase) if missing
 #   2. Asks for your name + email, shows them back, and lets you confirm/redo
 #   3. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
-#   4. Adds the key to ssh-agent + Keychain and prints the public key
+#   4. Prints the public key; loading into ssh-agent is explicit
 #
 # Safe to re-run: it detects existing values and lets you keep or change them.
 # Nothing is skipped silently — the old "file exists so I'll jump to the
@@ -88,7 +88,7 @@ setup_one() {
   [[ -f "$identity" ]] || { [[ -f "$template" ]] && cp "$template" "$identity"; }
   git config -f "$identity" user.name  "$name"
   git config -f "$identity" user.email "$email"
-  git config -f "$identity" user.signingkey "$key.pub"
+  git config -f "$identity" user.signingkey "$key"
   git config -f "$identity" core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
   git config -f "$identity" commit.gpgsign true
   git config -f "$identity" tag.gpgsign true
@@ -103,7 +103,7 @@ setup_one() {
   fi
 
   # 4. Agent + Keychain, then show the public key to register on GitHub.
-  ssh-add --apple-use-keychain "$key" 2>/dev/null || warn "couldn't add $key to agent"
+  # Do not load host keys automatically. Use the private key for signing.
   info "On GitHub ($profile account) add this public key TWICE at"
   info "https://github.com/settings/ssh/new — once as an 'Authentication Key'"
   info "and once as a 'Signing Key' (so commits show Verified):"
@@ -118,7 +118,6 @@ main() {
   elif [[ $# -gt 0 ]]; then profiles=("$@")
   else profiles=(personal); fi
 
-  eval "$(ssh-agent -s)" >/dev/null 2>&1 || true
   local p
   for p in "${profiles[@]}"; do setup_one "$p"; done
   echo
