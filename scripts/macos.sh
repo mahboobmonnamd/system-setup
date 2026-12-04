@@ -182,7 +182,9 @@ Manual verification in System Settings (names vary by macOS release):
   General / Sharing: Remote Login, Screen Sharing and other services off
     unless explicitly needed.
   General / Login Items & Extensions: keep only required background items.
-  Battery / Battery Health: optimized charging enabled, if supported.
+  Battery / Charging: set Charge Limit to 80% on Apple Silicon with macOS
+    Tahoe 26.4 or later (Apple-supported UI); otherwise use optimized charging.
+    https://support.apple.com/en-in/102338
   Focus / Notifications: set Development, Meetings and Personal modes;
     keep urgent contacts and calendar reminders available.
   Spotlight / Search Privacy: exclude only known disposable build/cache
