@@ -67,27 +67,12 @@ make -C "$REPO_ROOT" stow
 info "Herdr plugins (Ctrl-h/j/k/l ↔ nvim, same as vim-tmux-navigator)"
 make -C "$REPO_ROOT" herdr-plugins || true
 
-info "Language runtimes"
-mise use -g node@lts go@latest
-rustup show active-toolchain 2>/dev/null | grep -q stable || rustup default stable
-
-info "Docker CLI plugins (compose/buildx) via brew"
-mkdir -p "$HOME/.docker"
-DOCKER_PLUGINS="$BREW_PREFIX/lib/docker/cli-plugins"
-if [[ -f "$HOME/.docker/config.json" ]]; then
-  jq --arg dir "$DOCKER_PLUGINS" '.cliPluginsExtraDirs = [$dir]' \
-    "$HOME/.docker/config.json" > "$HOME/.docker/config.json.tmp" \
-    && mv "$HOME/.docker/config.json.tmp" "$HOME/.docker/config.json"
-else
-  printf '{\n  "cliPluginsExtraDirs": ["%s"]\n}\n' "$DOCKER_PLUGINS" \
-    > "$HOME/.docker/config.json"
-fi
+# Development runtimes and Docker are provisioned in the Linux guest.
 
 info "Neovim plugins (headless first run)"
 nvim --headless "+Lazy! sync" +qa || true
 
-info "Shell history import into atuin"
-atuin import auto || true
+# History restoration is opt-in; do not import potentially sensitive commands.
 
 if [[ "$PROFILE" == "work" ]]; then
   CONTAINER_HINT="  colima start                           # work OSS container VM (when you need docker)"
