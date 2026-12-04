@@ -52,12 +52,23 @@ class HostPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(devctl.HostError, "active"):
                     with self.vm.lock("up"):
                         pass
-        with self.vm.lock("up"):
-            with self.assertRaisesRegex(devctl.HostError, "active"):
-                with self.vm.lock("stop", force=True):
-                    pass
         self.assertTrue(devctl.parse_args(["stop", "--force"]).force)
         self.assertFalse(devctl.parse_args(["stop"]).force)
+
+    def test_status_and_forced_stop_stay_available_while_up_holds_the_lock(self):
+        with self.vm.lock("up"):
+            with self.vm.lock("status"):
+                pass
+            with self.vm.lock("stop", force=True):
+                pass
+            for action in ("stop", "shell"):
+                with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "active"):
+                    with self.vm.lock(action):
+                        pass
+
+    def test_status_takes_no_lock_even_while_a_session_runs(self):
+        with self.vm.lock("shell"), self.vm.lock("status"):
+            pass
 
     def test_force_stop_kills_an_unresponsive_guest(self):
         self.vm.instance_dir.mkdir(mode=0o700)

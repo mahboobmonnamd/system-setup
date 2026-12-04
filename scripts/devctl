@@ -153,6 +153,18 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
+        if action == "status":
+            yield  # Read-only: it must answer even while a lifecycle change hangs.
+            return
+        if action == "stop" and force:
+            # The kill switch must work while an up hangs, so a busy lock does not stop it.
+            with contextlib.ExitStack() as held:
+                try:
+                    held.enter_context(self.flock("lifecycle.lock", fcntl.LOCK_EX, busy))
+                except HostError:
+                    pass
+                yield
+            return
         if action not in {"up", "stop"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
@@ -161,9 +173,6 @@ class ManagedVM:
                 yield
             return
         with self.flock("lifecycle.lock", fcntl.LOCK_EX, busy):
-            if force:
-                yield
-                return
             if action == "stop":
                 busy += " Close guest sessions, or end them all with devctl stop --force."
             with self.flock("lock", fcntl.LOCK_EX, busy):

@@ -32,7 +32,7 @@ The personal OrbStack policy in the original repository applies to platform depl
 
 ## Maintenance
 
-The guest contract is [`vm/SPEC.md`](../vm/SPEC.md); host and workspace behaviour is described by `devctl --help`, `guest-workspace --help` and their tests. Before trusting a changed template, image, agent version or installer with credentials, run `tests/live_vm.py --disposable` against a disposable guest. The [reset runbook](reset.md) covers recovery.
+The guest contract is [`vm/SPEC.md`](../vm/SPEC.md); host and workspace behaviour is described by `devctl --help`, `guest-workspace --help` and their tests. Before trusting a changed template, image, agent version or installer with credentials, run `python3 tests/live_vm.py --disposable --home DIR` against a disposable guest. The [reset runbook](reset.md) covers recovery.
 
 Earlier revisions of this design added a fixed-size disk image around Lima, resource presets with a migration journal, and a command that deleted checkouts after proving them redundant. All three were removed: Lima already bounds the guest, and the extra machinery cost more to keep correct than it saved.
 

@@ -33,7 +33,7 @@ The guest is rebuildable. Only the work inside it needs saving.
 1. Push every branch you can. Export databases and container volumes with their own tools.
 2. Close each task's sessions and copy it out: `./scripts/devctl archive TASK /Volumes/ENCRYPTED/NEW-NAME.tar.gz`. The file is created owner-only, never overwrites, is checked for gzip integrity and is not unpacked. It holds the checkout and files beside it, not caches, credentials or other guest state. Treat it as sensitive and untrusted.
 3. Record the printed SHA-256. Restore with tar inside a guest, as the unprivileged account, and check the work there before relying on the archive.
-4. If the guest's disk is full, finish closed tasks and run `guest-workspace clean --min-age-days 0`. Never infer permission to delete source from age, disk pressure or a successful push.
+4. If the guest's disk is full, finish closed tasks and run `guest-workspace clean --min-age-days 0`. Never infer permission to delete source from age, disk pressure or a successful push. Archive the work (step 2) before running `devctl up` with new sources: a provisioning attempt that fails on a full disk removes the ready marker, and then only `devctl archive` is admitted.
 
 ### A guest made by an earlier revision
 
@@ -55,4 +55,4 @@ If provisioning fails there, `devctl archive` still works while that guest is ru
 
 ## Updates
 
-Before a VM template change or a Lima major upgrade, archive your tasks. Run `tests/live_vm.py --disposable` against a disposable guest first. Ubuntu runs its configured unattended security updates while the guest is online; schedule a stop and start after kernel upgrades. Change a pinned version and its digest together.
+Before a VM template change or a Lima major upgrade, archive your tasks. Run `python3 tests/live_vm.py --disposable --home DIR` first, where DIR is an empty 0700 directory outside your home, short enough for the 104-byte socket path, such as one under `/private/tmp`. Ubuntu runs its configured unattended security updates while the guest is online; schedule a stop and start after kernel upgrades. Change a pinned version and its digest together.

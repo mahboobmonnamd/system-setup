@@ -4,17 +4,47 @@
 import argparse
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import select
 import socket
+import stat
 import subprocess
+import sys
 import time
 import uuid
 
 
 DEFAULT_DEVCTL = Path(__file__).resolve().parents[1] / "scripts/devctl"
+# Replaces the home devctl reads from the password database, so a test never reaches the owner's guest.
+SHIM = """
+import pwd, runpy, sys
+home, script = sys.argv[1:3]
+real = pwd.getpwuid
+pwd.getpwuid = lambda uid: pwd.struct_passwd(tuple(real(uid))[:5] + (home,) + tuple(real(uid))[6:])
+sys.argv = [script, *sys.argv[3:]]
+runpy.run_path(script, run_name="__main__")
+"""
 IMAGE = "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
+
+
+def disposable_home(value):
+    """Return a private directory that cannot be, hold or sit inside the owner's real home."""
+    real = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve()
+    given = Path(value).expanduser()
+    require(given.is_dir() and not given.is_symlink(), f"--home {value} is not a directory")
+    home = given.resolve(strict=True)
+    require(home != real and real not in home.parents and home not in real.parents,
+            f"--home {home} must not be, contain or sit inside the real home {real}")
+    info = home.stat()
+    require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700,
+            f"--home {home} must be owned by you with mode 0700")
+    socket_path = home / ".devbox/lima/agent/ssh.sock.0123456789abcdef"
+    require(len(os.fsencode(socket_path)) < 104,
+            f"--home {home} is too long: the Lima socket path {socket_path} would reach 104 bytes. "
+            "Use a shorter directory such as one under /private/tmp.")
+    return home
 
 
 def require(condition, message):
@@ -24,7 +54,7 @@ def require(condition, message):
 
 def dev(driver, *args, input_bytes=b"", env=None, check=True, timeout=300):
     result = subprocess.run(
-        [driver, *args], input=input_bytes, capture_output=True, env=env, timeout=timeout,
+        [*driver, *args], input=input_bytes, capture_output=True, env=env, timeout=timeout,
     )
     if check and result.returncode:
         raise RuntimeError(
@@ -114,7 +144,7 @@ with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
         raise SystemExit("Unexpected TCP connection to guest smoke listener")
 """
     with subprocess.Popen(
-        [driver, "exec", "--", "python3", "-c", script],
+        [*driver, "exec", "--", "python3", "-c", script],
         stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
     ) as process:
         try:
@@ -357,7 +387,7 @@ git diff --check
 '''
     workers = [
         subprocess.Popen(
-            [driver, "exec", "--", "guest-workspace", "run", task, "--",
+            [*driver, "exec", "--", "guest-workspace", "run", task, "--",
              "bash", "-ec", command, "parallel", task, gate,
              task_b if task == task_a else task_a],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -404,9 +434,42 @@ git fsck --full
     guest(driver, "bash", "-c", script, "smoke", path)
 
 
+def check_archive(driver, task, archive):
+    result = dev(driver, "archive", task, str(archive))
+    require(b"SHA-256" in result.stdout, f"Archive printed no SHA-256: {result.stdout!r}")
+    require(stat.S_IMODE(archive.stat().st_mode) == 0o600, "Archive is not mode 0600")
+    data = archive.read_bytes()
+    again = dev(driver, "archive", task, str(archive), check=False)
+    require(again.returncode != 0, "A second archive overwrote the first")
+    require(archive.read_bytes() == data, "A refused archive changed the file")
+    restore = guest(
+        driver, "bash", "-c",
+        'set -eu; d=$(mktemp -d "$HOME/.restore.XXXXXXXX"); tar -xzf - -C "$d"; printf %s "$d"',
+        input_bytes=data,
+    ).stdout.decode()
+    require(re.fullmatch(r"/home/agent/\.restore\.\w+", restore) is not None, f"Unexpected restore path {restore!r}")
+    script = r"""
+set -eu
+test ! -e "$1/cache"
+cd "$1/checkout"
+test "$(git log -1 --format=%s)" = unpublished
+test "$(git show 'stash@{0}:tracked')" = 'stashed value'
+test "$(cat tracked)" = 'in progress'
+test "$(cat untracked)" = 'untracked value'
+test "$(cat important.private)" = 'ignored value'
+git fsck --full
+"""
+    try:
+        guest(driver, "bash", "-c", script, "restore", restore)
+    finally:
+        guest(driver, "rm", "-rf", "--", restore)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devctl", type=Path, default=DEFAULT_DEVCTL)
+    parser.add_argument("--home", type=Path, required=True,
+                        help="Empty directory (mode 0700, owned by you, outside your home) that holds the test guest.")
     parser.add_argument(
         "--disposable", action="store_true",
         help="Confirm the selected driver reaches a disposable VM that this test may stop and restart.",
@@ -414,7 +477,9 @@ def main():
     args = parser.parse_args()
     if not args.disposable:
         parser.error("--disposable is required because the test restarts the VM")
-    driver = args.devctl.resolve(strict=True)
+    home = disposable_home(args.home)
+    driver = ["/usr/bin/python3", "-I", "-c", SHIM, str(home), str(args.devctl.resolve(strict=True))]
+    print(f"Using disposable home {home} (guest under {home}/.devbox)", flush=True)
     task = f"live-smoke-{uuid.uuid4().hex[:12]}"
     dev(driver, "up", timeout=1800)
     channels(driver)
@@ -441,6 +506,9 @@ def main():
     dev(driver, "up", timeout=1800)
     check_restart(driver, task)
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
+    archive = home / f"archive-{task}.tar.gz"
+    check_archive(driver, task, archive)
+    print(f"PASS archive and in-guest restore; host archive kept at {archive}", flush=True)
 
 
 if __name__ == "__main__":
