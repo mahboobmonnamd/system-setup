@@ -1,2 +1,4 @@
 # Minimal host toolchain. Build runtimes, container tooling and agents live in the guest.
 brew "lima"
+brew "herdr"
+cask "cmux"

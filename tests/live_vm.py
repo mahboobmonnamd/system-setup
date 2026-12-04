@@ -209,6 +209,43 @@ C
     guest(driver, "bash", "-c", script, "smoke", task)
 
 
+def parallel_workspaces(driver):
+    source = "/home/agent/.parallel-source"
+    setup = r"""
+set -eu
+repo=$1
+git -C "$repo" init --quiet
+git -C "$repo" config user.email parallel@example.invalid
+git -C "$repo" config user.name Parallel
+printf 'base\n' > "$repo/shared.txt"
+git -C "$repo" add shared.txt
+git -C "$repo" commit --quiet -m base
+guest-workspace start "$repo" parallel-a
+guest-workspace start "$repo" parallel-b
+"""
+    guest(driver, "bash", "-c", setup, "parallel", source)
+    command = '''printf '%s\\n' "$1" >> shared.txt; sleep 3; git diff --check; test "$(tail -n 1 shared.txt)" = "$1"'''
+    started = time.monotonic()
+    workers = [
+        subprocess.Popen(
+            [driver, "exec", "--", "guest-workspace", "run", task, "--",
+             "bash", "-c", command, "parallel", task],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        )
+        for task in ("parallel-a", "parallel-b")
+    ]
+    results = [worker.communicate(timeout=90) + (worker.returncode,) for worker in workers]
+    elapsed = time.monotonic() - started
+    require(all(code == 0 for _, _, code in results), f"Parallel task failed: {results!r}")
+    require(elapsed < 5.5, f"Independent tasks serialized unexpectedly ({elapsed:.1f}s)")
+    guest(driver, "bash", "-c",
+          'test "$(cat "$1/checkout/shared.txt")" = base',
+          "parallel", "/home/agent/.local/share/agent-workspace/parallel-a")
+    guest(driver, "bash", "-c",
+          'test "$(cat "$1/checkout/shared.txt")" = base',
+          "parallel", "/home/agent/.local/share/agent-workspace/parallel-b")
+
+
 def check_restart(driver, task):
     path = f"/home/agent/.local/share/agent-workspace/{task}"
     guest(driver, "systemctl", "is-active", "--quiet", "devbox-workspace-clean.timer")
@@ -252,6 +289,7 @@ def main():
     rootless_container(driver)
     print("PASS rootless Podman through devctl exec", flush=True)
     setup_workspace(driver, task)
+    parallel_workspaces(driver)
     print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
     dev(driver, "stop", timeout=180)
     stopped = dev(driver, "status")

@@ -228,7 +228,7 @@ class HostPolicyTests(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
         self.assertEqual([line for line in manifest if line and not line.startswith("#")],
-                         ['brew "lima"'])
+                         ['brew "lima"', 'brew "herdr"', 'cask "cmux"'])
 
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

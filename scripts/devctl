@@ -457,6 +457,10 @@ class ManagedVM:
         if action == "status":
             if not mounted:
                 state = "stopped (storage detached)" if self.image.is_file() else "not created"
+                if self.image.is_file():
+                    info = self.image.stat()
+                    print(f"Image allocated: {info.st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
+                print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
             else:
                 self.prepare_layout()
                 state = self.state()
@@ -467,6 +471,11 @@ class ManagedVM:
                     except HostError:
                         state += " but unavailable for agent commands"
             print(f"{INSTANCE}: {state}")
+            print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
+            if self.image.is_file():
+                print(f"Image allocated: {self.image.stat().st_blocks * 512 / GIB:.1f} GiB of {IMAGE_GIB} GiB")
+            if mounted and state.startswith("Running and ready"):
+                self.run_agent(["/bin/bash", "-lc", "df -h /; du -sh /home/agent/.local/share/agent-workspace/* 2>/dev/null || true"], self.require_ready())
             return 0
         if not mounted:
             raise HostError("Managed storage is detached. Run devctl up.")
