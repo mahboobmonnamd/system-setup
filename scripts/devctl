@@ -38,8 +38,10 @@ ASSETS = {
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
-    **{path.name: path for path in sorted((REPO / "agents/global").iterdir())
-       if path.suffix in {".md", ".py", ".toml"}},
+    **{name: REPO / "agents/global" / name for name in (
+        "install.py", "instructions.md",
+        "claude-architect.md", "claude-implementer.md", "claude-reader.md",
+        "codex-architect.toml", "codex-implementer.toml", "codex-reader.toml")},
 }
 
 # This script is trusted host input. It runs under the managed guest administrator.
@@ -126,8 +128,9 @@ class ManagedVM:
         self.root = home / ".devbox"
         self.lima_home = self.root / "lima"
         self.template = REPO / "vm/lima.yaml"
-        # Earlier revisions kept the guest inside this disk image. It is never touched.
+        # Earlier revisions kept the guest inside this disk image, attached here. Neither is touched.
         self.earlier_image = self.root / "container.sparseimage"
+        self.earlier_mount = self.root / "m"
 
     @property
     def instance_dir(self):
@@ -309,7 +312,13 @@ class ManagedVM:
         self.ready_in_guest()
         record(stamp, version)
 
+    def earlier_attached(self):
+        return os.path.ismount(self.earlier_mount)
+
     def up(self):
+        if self.earlier_attached():
+            raise HostError(f"An earlier revision's disk image is still attached at {self.earlier_mount}, "
+                            "so its guest may be running. Stop it first: see docs/reset.md.")
         if not os.access(LIMACTL, os.X_OK):
             raise HostError("Install native Homebrew Lima with make vm.")
         self.prepare_layout(create=True)
@@ -514,8 +523,9 @@ print(*map(int, subprocess.check_output(
         if state.endswith("and ready"):
             self.storage_status(uid)
         if self.earlier_image.is_file():
-            print(f"An earlier guest remains in {self.earlier_image}; this revision does not use it. "
-                  "See docs/reset.md before deleting it.")
+            attached = " and is still attached" if self.earlier_attached() else ""
+            print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
+                  "use it. See docs/reset.md before deleting it.")
 
     def dispatch(self, action, args, task=None, force=False, destination=None):
         if action == "up":

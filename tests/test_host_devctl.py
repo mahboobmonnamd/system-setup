@@ -195,6 +195,16 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn(str(self.vm.earlier_image), printed.getvalue())
         self.assertEqual(self.vm.earlier_image.read_bytes(), b"earlier guest")
 
+    def test_an_attached_earlier_image_blocks_a_second_guest(self):
+        self.vm.earlier_image.write_bytes(b"earlier guest")
+        with patch.object(devctl.os.path, "ismount", return_value=True), \
+                patch.object(self.vm, "lima") as lima, contextlib.redirect_stdout(io.StringIO()) as printed:
+            with self.assertRaisesRegex(devctl.HostError, "still attached"):
+                self.vm.up()
+            self.vm.status()
+        lima.assert_not_called()
+        self.assertIn("still attached", printed.getvalue())
+
     def test_commands_need_a_created_guest(self):
         for action in ("shell", "exec", "qualify", "archive"):
             with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):

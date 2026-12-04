@@ -8,6 +8,7 @@ ever replaced. Settings, CLAUDE.md and anything you wrote yourself are left alon
 import os
 from pathlib import Path
 import sys
+import tempfile
 import time
 
 
@@ -20,12 +21,16 @@ CODEX_INSTRUCTION_LIMIT = 32 * 1024
 
 def write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".system-setup.tmp")
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-    with open(temporary, "x", encoding="utf-8", newline="") as output:
-        output.write(text)
-    temporary.chmod(mode)
-    temporary.replace(path)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with open(handle, "w", encoding="utf-8", newline="") as output:
+            output.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
 
 
 def read(path):
@@ -47,6 +52,9 @@ def install_owned(path, text):
 
 def install_block(path, body):
     """Codex has one global instructions file, so only our marked block in it is ours."""
+    if path.is_symlink() and not path.exists():
+        print(f"Not changed: {path} is a link to a file that does not exist.", file=sys.stderr)
+        return False
     path = Path(os.path.realpath(path))
     previous = read(path) if path.exists() else ""
     block = f"{START}\n{body.rstrip()}\n{END}"
@@ -90,4 +98,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except (OSError, UnicodeError) as exc:
+        print(f"Could not install the agent instructions: {exc}", file=sys.stderr)
+        sys.exit(1)

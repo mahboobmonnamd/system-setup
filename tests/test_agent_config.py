@@ -49,12 +49,28 @@ class InstallTests(unittest.TestCase):
         self.assertTrue(refreshed.startswith("My own workflow\n"))
         self.assertTrue(refreshed.endswith("After the block\n"))
 
-    def test_damaged_markers_change_nothing(self):
+    def test_damaged_markers_leave_the_instructions_file_alone(self):
         path = self.home / ".codex/AGENTS.md"
         path.parent.mkdir()
         path.write_text("<!-- system-setup:start -->\nhalf\n")
         self.install(status=1)
         self.assertEqual(path.read_text(), "<!-- system-setup:start -->\nhalf\n")
+
+    def test_a_failed_write_leaves_nothing_that_blocks_the_next_run(self):
+        codex = self.home / ".codex"
+        (codex / "AGENTS.md").mkdir(parents=True)
+        self.assertNotIn("Traceback", self.install(status=1).stderr)
+        (codex / "AGENTS.md").rmdir()
+        (codex / ".AGENTS.md.interrupted").write_text("partial")
+        self.install()
+        self.assertIn("Delegate by difficulty", (codex / "AGENTS.md").read_text())
+
+    def test_a_dangling_link_is_left_alone(self):
+        path = self.home / ".codex/AGENTS.md"
+        path.parent.mkdir()
+        path.symlink_to(self.home / "missing/notes.md")
+        self.install(status=1)
+        self.assertFalse((self.home / "missing").exists())
 
     def test_a_linked_instructions_file_stays_linked(self):
         real = self.home / "dotfiles.md"
@@ -78,6 +94,16 @@ class InstallTests(unittest.TestCase):
         self.assertTrue((self.home / "c/agents/architect.md").is_file())
         self.assertTrue((self.home / "x/agents/architect.toml").is_file())
         self.assertFalse((self.home / ".claude").exists())
+
+
+class ProvisionTests(unittest.TestCase):
+    def test_every_source_file_is_sent_to_the_guest_and_installed_as_the_agent(self):
+        devctl = (ROOT / "scripts/devctl").read_text()
+        for path in SOURCE.iterdir():
+            if path.is_file() and not path.name.startswith("."):
+                self.assertIn(f'"{path.name}"', devctl)
+        provision = (ROOT / "vm/provision.sh").read_text()
+        self.assertIn("as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py", provision)
 
 
 class RoleTests(unittest.TestCase):

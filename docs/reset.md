@@ -36,7 +36,7 @@ The guest is rebuildable. Only the work inside it needs saving.
 
 ### A guest made by an earlier revision
 
-Earlier revisions kept the guest inside `~/.devbox/container.sparseimage`. This revision creates its own guest beside it and never opens, changes or deletes that file; `devctl status` reports it. To recover work from it, stop the new guest, then use the last revision that managed it:
+Earlier revisions kept the guest inside `~/.devbox/container.sparseimage`. This revision creates its own guest beside it and never opens, changes or deletes that file; `devctl status` reports it, and `devctl up` refuses while it is still attached, because its guest may be running. To stop or recover it, stop any new guest, then use the last revision that managed it:
 
 ```sh
 git worktree add ../system-setup-earlier cca9af8
@@ -50,7 +50,7 @@ git worktree add ../system-setup-earlier cca9af8
 ../system-setup-earlier/scripts/devctl exec -- guest-workspace list
 ```
 
-Archive each task you need with that checkout's `devctl archive`, stop it with its `devctl stop`, verify the archives, and only then delete the image yourself. Starting the earlier revision needs 65 GiB of free host space.
+If provisioning fails there, `devctl archive` still works while that guest is running. Archive each task you need with that checkout's `devctl archive`, stop it with its `devctl stop`, verify the archives, and only then delete the image yourself. Starting the earlier revision needs 65 GiB of free host space.
 
 ## Updates
 
