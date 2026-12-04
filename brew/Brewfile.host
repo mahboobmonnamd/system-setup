@@ -1,4 +1,4 @@
-# Minimal host toolchain. Coding agents, build runtimes and containers live in the guest.
-brew "lima"
+# Core host for every mode: the terminal and multiplexer. No VM, agents or runtimes.
+# Add Lima with `make vm` only where local virtualization is allowed.
 brew "herdr"
 cask "cmux"

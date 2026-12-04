@@ -5,23 +5,27 @@
 PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
 # Where `make add` records a package. The default is the untracked local file.
-# Override: make add NAME=foo TO=shell|work|personal
+# Override: make add NAME=foo TO=shell|dev|vm|work|personal
 TO ?= local
 
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
 
-.PHONY: help host brew sync bootstrap host-config shell-tools personal work \
+.PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
 	dotfiles stow unstow macos touchid guide add check \
 	herdr-plugins obsidian-sync obsidian-sync-install obsidian-sync-uninstall
 
 help:
-	@echo "make bootstrap    install the minimal host (CLT, Homebrew, Lima, cmux, Herdr)"
+	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
+	@echo "make host-config  cmux, Herdr, Ghostty settings; required before agent sessions"
+	@echo ""
+	@echo "Development modes (docs/development-modes.md)"
+	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
+	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
-	@echo "make host-config  cmux, Herdr, Ghostty settings; required before agent sessions"
 	@echo "make dotfiles     install shell tools and link dotfiles"
 	@echo "make personal     applications for the personal Mac (includes OrbStack)"
 	@echo "make work         applications for a company laptop (Podman, no OrbStack)"
@@ -37,7 +41,7 @@ help:
 	@echo "make obsidian-sync-install    enable hourly vault backup"
 	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
-	@echo "Variables: TO=host|shell|work|personal|local  (for make add; default: $(TO))"
+	@echo "Variables: TO=host|shell|dev|vm|work|personal|local  (for make add; default: $(TO))"
 
 host-config:
 	bash scripts/host_config.sh
@@ -51,6 +55,12 @@ personal:
 
 work:
 	brew bundle --file=brew/Brewfile.work
+
+dev:
+	brew bundle --file=brew/Brewfile.dev
+
+vm:
+	brew bundle --file=brew/Brewfile.vm
 
 dotfiles: shell-tools stow
 
@@ -100,7 +110,7 @@ check:
 # step, so installed != tracked never happens. CASK=1 forces cask when a name
 # exists as both a formula and a cask.
 add:
-	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|work|personal|local] [CASK=1]"; exit 1; }
+	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|dev|vm|work|personal|local] [CASK=1]"; exit 1; }
 	@CASK="$(CASK)" bash scripts/brew_add.sh "$(NAME)" "$(TO)"
 
 host brew sync: bootstrap

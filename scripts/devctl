@@ -302,7 +302,7 @@ class ManagedVM:
         try:
             result = self.lima("--version", capture=True)
         except FileNotFoundError as exc:
-            raise HostError("Install native Homebrew Lima with make bootstrap.") from exc
+            raise HostError("Install native Homebrew Lima with make vm.") from exc
         match = re.fullmatch(rb"limactl version (\d+)\.(\d+)\.(\d+)\s*", result.stdout)
         if not match or int(match[1]) != 2 or int(match[2]) < 3:
             raise HostError("Managed networking requires a stable Lima 2.x release, version 2.3 or later.")
@@ -533,7 +533,7 @@ class ManagedVM:
 
     def up(self, mounted):
         if not os.access(LIMACTL, os.X_OK):
-            raise HostError("Install native Homebrew Lima with make bootstrap.")
+            raise HostError("Install native Homebrew Lima with make vm.")
         if not mounted:
             self.attach()
         self.prepare_layout(create=True)

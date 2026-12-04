@@ -1,6 +1,8 @@
 # Development workstation
 
-Keep personal applications, credentials and signing on macOS. Run coding agents, builds and project dependencies as an unprivileged Linux user in one bounded Lima VM. The default host uses Xcode Command Line Tools, native Homebrew, Lima, cmux and Herdr. The guest carries Claude Code, Codex and Herdr. The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the available small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
+The Mac is a full development machine for the person: native tools, Xcode, VPN, containers and Kubernetes. Autonomous coding agents run in the most contained mode the machine allows. Where local VMs are allowed, that is one bounded Lima VM in which Claude Code, Codex and Herdr run as an unprivileged Linux user. Where they are not, for example on a company laptop that prohibits VMs, agents use their own macOS sandbox with approval prompts, or a company-provided remote environment. [Development modes](docs/development-modes.md) explains the choice and what each mode cannot do.
+
+The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
 
 **Before erasing a Mac**, complete the [backup and recovery checklist](docs/reset.md) and review the [acceptance evidence](docs/validation.md).
 
@@ -10,14 +12,27 @@ Keep personal applications, credentials and signing on macOS. Run coding agents,
 2. Clone this repository from its HTTPS GitHub URL into a directory you own. Check out the reviewed commit you intend to install. Use native ARM Terminal, including for Homebrew installation.
 3. Check that the revision contains an executable `scripts/devctl` before running the following commands. Revisions predating the VM install the historical full host profile. Homebrew's first installation may request a human administrator. Subsequent guest sessions do not need macOS sudo.
 
+Every Mac, including one that may not run VMs:
+
 ```sh
 make bootstrap
 make host-config
+make dotfiles
+make dev
+make work        # or: make personal
+```
+
+Then, only where local VMs are allowed, the isolated agent guest:
+
+```sh
+make vm
 ./scripts/devctl configure standard
 ./scripts/devctl up
 ./scripts/devctl qualify
 ./scripts/devctl shell
 ```
+
+Without the guest, merge [`agents/claude-settings.json`](agents/claude-settings.json) or [`agents/codex-config.toml`](agents/codex-config.toml) into the agent's user settings before its first host session; see [sandboxed host agents](docs/development-modes.md#sandboxed-host-agents).
 
 `make bootstrap` can be rerun. The Ubuntu image and the Claude Code, Codex and Herdr binaries are pinned by digest; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
 
@@ -29,6 +44,8 @@ Host additions are separate, explicit targets:
 
 | Command | Adds |
 |---|---|
+| `make dev` | Human-operated tools: mise, uv, linters, utilities, Docker CLI with Compose and Buildx, Kubernetes tools, OpenTofu. |
+| `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
 | `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection. Existing files are renamed. |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
 | `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack and backup/secret tools. |
@@ -108,13 +125,14 @@ Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers
 
 Rootless containers run outside the task scope: stop them with `podman stop`. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 
-The VM has Git, C build tools, Python, and rootless Podman. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. Native Xcode and macOS tests need a separate Mac or a macOS CI runner; keep signing in a human-approved release workflow.
+The VM has Git, C build tools, Python, and rootless Podman, for arm64 Linux only. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. It cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively, and build linux/amd64 images natively with `docker buildx` or on a remote runner. Keep signing in a human-approved release workflow.
 
 `./scripts/devctl stop` shuts down and detaches the disk, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
 
 ## Design and operating records
 
 - [Existing setup and PR #12 audit](docs/setup-audit.md)
+- [Development modes: native, isolated, sandboxed host and remote](docs/development-modes.md)
 - [Architecture decision and alternative designs](docs/isolated-development.md)
 - [Host resource and admission contract](docs/spec-host.md), [guest security contract](vm/SPEC.md), and [workspace lifecycle](docs/spec-workspace.md)
 - [Validation results and outstanding gates](docs/validation.md)

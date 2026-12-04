@@ -1,10 +1,12 @@
 # ADR 001. Keep autonomous development off the Mac user account
 
+This record covers where an autonomous agent runs when a local VM is allowed. Human development stays native on the Mac, and machines that cannot run a VM use another mode: see [ADR 002, development modes](development-modes.md).
+
 ## Scope and acceptance contract
 
 The managed path targets an Apple Silicon Mac with hardware virtualization and a single human operator. The protected assets are the host home directory, Keychain, signing keys, browser sessions, personal documents, administrative control, and disk capacity. Treat repository code, dependencies, test suites and agent output as untrusted. The operator, pinned VM image, Lima, macOS, guest kernel and guest provisioning are trusted. A guest-kernel or hypervisor compromise is outside the guarantee. Treat interactive terminal output as untrusted. Keep clipboard-read, automatic link opening and privileged terminal integrations disabled in any optional host terminal app.
 
-* H1. A fresh host bootstrap installs the minimum runtime, can run twice, and requires no global shell changes, SDKs, shared credentials, IDEs or background cloud sync. Historical profiles remain explicit.
+* H1. A fresh host bootstrap installs the minimum runtime, can run twice, and requires no global shell changes, SDKs, shared credentials, IDEs or background cloud sync. Lima (`make vm`) and the human development tools (`make dev`) are separate, explicit targets.
 * H2. The managed instance, its downloaded base, build caches and Lima state share a fixed 48 GiB storage envelope. One running guest per Mac operator. Reserve capacity at startup and expose status and shutdown. A full guest or failed install must preserve older work.
 * G1. Before the first interactive session and after reboot, validate a separate non-administrative identity, the firewall, absence of host shares and agent sockets, and the usable developer tools. Refuse entry on drift. No workspace mounted from the host, requested host files copied into the guest, automatic local forwarding or host secrets in the guest environment.
 * G2. Block new connections to the host loopback bridge, private networks and link-local metadata. Limit public egress to the protocols needed for source, tools, DNS and providers. Outbound web access can transmit everything the agent can read. Only import repositories and authorize credentials that may be disclosed within that trust domain.

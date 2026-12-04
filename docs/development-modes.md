@@ -1,0 +1,62 @@
+# ADR 002. Development modes: native for people, contained for agents
+
+## Why this was revisited
+
+ADR 001's objective is narrow: keep autonomous agents off the Mac user account. The first version of PR #13 went further. The bootstrap installed only Lima, the Kubernetes, container-client, runtime and utility tools were dropped, and the guest became the only documented place to develop. Three facts make that a poor default:
+
+- Company Macs often prohibit local VMs. A guest is outside the company's endpoint protection and data-loss controls, so IT commonly blocks virtualization tools as restricted software or with an allowlist such as Santa. Where that applies, the old profile left a work laptop with no development path at all.
+- The guest cannot do several kinds of work. Its firewall drops private ranges and allows only HTTPS, HTTP and Cloudflare DNS, so a VPN, internal DNS, private registries and SSH remotes are unreachable. The qualified template has Rosetta off, so it builds arm64 only. It has no macOS SDK.
+- The human was never the threat being contained. Human tools that hold credentials (`kubectl`, `helm`, `docker`) are a risk only if an agent can use them. That is solved where the agent runs, not by removing them from the person.
+
+## Decision
+
+The Mac stays a full development machine for the person. Agents run in the most contained mode that the machine's policy allows.
+
+| Mode | Install | Who works there | Use when |
+|---|---|---|---|
+| Native | `make bootstrap`, `make dotfiles`, `make dev`, and `make work` or `make personal` | The person | Always available. Xcode, VPN, corporate SSO and registries, containers, Kubernetes |
+| Isolated | add `make vm`, then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, arm64 Linux) |
+| Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited and the agent itself is approved |
+| Remote | an employer devbox, Codespaces or a cloud agent | Agents and people | Corporate-network work, amd64 or heavy builds, repositories that must not share a trust domain |
+
+The bootstrap no longer installs Lima. The isolated guest and its contract (ADR 001, `vm/SPEC.md`) are unchanged and remain the preferred place for an unattended agent.
+
+## Choosing on a company laptop
+
+Answer in order and stop at the first that settles it.
+
+1. Does company policy allow coding agents at all, and with which accounts? If not, use native mode only.
+2. Does the company provide a managed environment, such as a remote devbox, a cloud agent or managed Claude Code settings? Use it. Managed settings override the templates here.
+3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Podman and every container engine on macOS also run a VM, so a VM ban usually covers them; ask which engine is approved. If VMs are allowed, use isolated mode for agents.
+4. Otherwise use the sandboxed host mode with an employer account.
+
+## What each mode can do
+
+| Workload | Native | Isolated guest | Sandboxed host agent | Remote |
+|---|---|---|---|---|
+| Xcode, signing, macOS UI tests | Yes | No | Builds possibly, if Xcode's caches are made writable. Never signing | macOS runners |
+| VPN, internal DNS, private registries | Yes | No: blocked by design | Each new host is a prompt; TLS-intercepting proxies can break sandboxed tools | Depends on the environment |
+| Containers | Podman (work) or OrbStack (personal) with the Docker CLI | Rootless Podman inside the guest | Not inside the sandbox. Run them yourself | Usually |
+| linux/amd64 images | `docker buildx`; Podman and OrbStack emulate amd64 | arm64 only | Through you | Native amd64 runners |
+| Kubernetes, Terraform, cloud CLIs | Yes, with your credentials | None enrolled | Credential paths are denied | Per company policy |
+
+## Sandboxed host agents
+
+Use this mode only when the isolated guest is not available. It is weaker: the agent runs as you, and the vendors themselves say their sandboxes reduce risk but are not a complete isolation boundary.
+
+- Claude Code: merge `agents/claude-settings.json` into `~/.claude/settings.json`. It turns on the macOS Seatbelt sandbox and refuses to start without it (`failIfUnavailable`). It removes the unsandboxed retry, disables `--dangerously-skip-permissions`, limits file tools to the working directories, and denies the credential paths and token variables used by the `make dev` tools. Network access starts empty, so each new domain is a prompt. [Sandboxing](https://code.claude.com/docs/en/sandboxing) · [settings](https://code.claude.com/docs/en/settings-reference)
+- Codex: merge `agents/codex-config.toml` into `~/.codex/config.toml`. It sets `workspace-write` with `on-request` approval, no network, and only core environment variables. Seatbelt still lets Codex read most of your home directory, so the network prompt is the control that matters: never approve broad network access in this mode. [Sandboxing](https://developers.openai.com/codex/concepts/sandboxing) · [configuration](https://developers.openai.com/codex/config-reference)
+- Never add `docker`, `kubectl`, `helm`, `tofu`, `gh` or a shell to Claude Code's `excludedCommands`, and never allow the Docker socket. Each one hands the agent your full access.
+- Never use the broad-permission flags from the guest workflow on the host.
+
+## Tools kept for people
+
+`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; the Docker CLI with Compose and Buildx; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; and OpenTofu. The dotfiles' `k` and `lzd` aliases work again. Terraform returns on the personal Mac only, because it is BUSL-1.1 rather than open source.
+
+These are still left out: host coding agents (commented lines only), extra VM engines (Colima, UTM, vfkit), local models, Android Studio, tmux and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+
+## Not established
+
+- Codex 0.170.0, `codex sandbox` with the template's values, on this Mac: a write in the workspace succeeded, a write to the home directory and an HTTPS request were blocked, and `~/.ssh/config` was readable.
+- The Claude Code template parses and matches the 2.1.311 settings reference, but no live session has run under it yet. Before relying on it, run `/sandbox` in a session and try to read `~/.ssh` and reach an unlisted host.
+- No company's actual policy was consulted. The ordering above is the question to put to IT, not an answer.

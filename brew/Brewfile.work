@@ -16,3 +16,8 @@ cask "podman-desktop"
 # cask "loop"
 # cask "finicky"
 # cask "slack"             # terms not checked; follows your employer's workspace
+
+# Host agents: only with an employer account and approval, under the sandbox
+# settings in agents/ or the company's managed settings (docs/development-modes.md).
+# cask "claude-code"
+# cask "codex"

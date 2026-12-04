@@ -93,6 +93,8 @@ class DriftCheckTests(BrewFixture):
         self.assertIn('cask "orbstack"', manifest)
         self.assertIn('brew "only-here"\n', manifest)
         self.assertNotIn("Company laptop only", manifest)
+        self.assertIn('brew "lima"', manifest)
+        self.assertIn('brew "kubernetes-cli"', manifest)
 
 
 class AddTests(BrewFixture):
@@ -132,6 +134,13 @@ class AddTests(BrewFixture):
         self.write("")
         self.assertIn("also listed in Brewfile.personal", self.add("slack", FAKE_CASKS="slack").stderr)
 
+    def test_dev_and_vm_are_valid_targets(self):
+        for target in ("dev", "vm"):
+            self.write("", target)
+            result = self.add("tool", target, FAKE_FORMULAE="tool")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self.manifest(target), 'brew "tool"\n')
+
     def test_failed_install_records_nothing(self):
         self.write("")
         result = self.add("slack", FAKE_CASKS="slack", FAKE_STATUS="1")
@@ -147,8 +156,14 @@ class ProfileInstallTests(BrewFixture):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.calls(), [f"bundle --file=brew/Brewfile.{profile}"])
 
+    def test_dev_and_vm_install_only_their_manifest(self):
+        for target in ("dev", "vm"):
+            self.log.unlink(missing_ok=True)
+            self.assertEqual(self.run_command("make", target).returncode, 0)
+            self.assertEqual(self.calls(), [f"bundle --file=brew/Brewfile.{target}"])
+
     def test_failed_install_fails_the_target(self):
-        for target in ("work", "personal", "shell-tools"):
+        for target in ("work", "personal", "shell-tools", "dev", "vm"):
             self.assertNotEqual(self.run_command("make", target, FAKE_STATUS="1").returncode, 0)
 
     @unittest.skipUnless(shutil.which("ruby"), "Brewfiles are Ruby; no interpreter here")

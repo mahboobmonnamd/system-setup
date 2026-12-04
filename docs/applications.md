@@ -1,14 +1,16 @@
 # Application decisions
 
-Default rule: the Mac holds a hypervisor, a terminal and what a person operates by hand. Anything that executes project code or runs an autonomous agent belongs in the guest. Nothing here uninstalls software from an existing Mac; it only changes what a fresh install brings back.
+Default rule: the Mac is a full development machine for the person. Autonomous agents run in the most contained mode the machine allows, chosen in [development modes](development-modes.md). Nothing here uninstalls software from an existing Mac; it only changes what a fresh install brings back.
 
 ## Which manifest goes on which Mac
 
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
-| `Brewfile.host` | `make bootstrap` | `make bootstrap` | lima, herdr, cmux |
+| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
+| `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, Docker CLI, Kubernetes, OpenTofu |
+| `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, Ghostty, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone; others commented |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, terraform; others commented |
 | `Brewfile.work` | never | `make work` | podman, podman-desktop; others commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
@@ -20,10 +22,13 @@ This records what vendors' licences and terms said when read. It is not legal ad
 
 | Software | Business use | Condition | Company laptop | Source |
 |---|---|---|---|---|
-| Lima | Free | Apache-2.0 | host bundle | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
+| Lima | Free | Apache-2.0 | `make vm`, only if VMs are allowed | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
 | Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | host bundle | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | cmux | Free app | GPL-3.0-or-later; its server directories are BUSL-1.1 and need a commercial licence to self-host | host bundle | [licence](https://github.com/manaflow-ai/cmux/blob/main/LICENSE), [terms](https://cmux.com/terms-of-service) |
 | Shell bundle tools, Ghostty | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
+| `Brewfile.dev` tools | Free | Open-source licences reported by Homebrew; the Docker CLI, Compose and Buildx are Apache-2.0 and need no Docker Desktop subscription | `make dev` | `brew info` |
+| OpenTofu | Free | MPL-2.0 | `make dev` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
+| Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | personal only; use OpenTofu or the company's choice | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
 | Podman, Podman Desktop | Free | Apache-2.0 (Podman also includes GPL parts) | installed | [licence](https://github.com/podman-desktop/podman-desktop/blob/main/LICENSE) |
 | Rancher Desktop | Free | Apache-2.0 | commented alternative | [licence](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) |
@@ -56,16 +61,18 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code, Codex, cmux and Herdr. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
 | claude, claude-code, codex, chatgpt | Agents moved to the guest, pinned by digest. Desktop chat is available in the browser. | A desktop client used purely for chat can be added to `Brewfile.local`; do not use its local code or file features. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
-| android-studio, cocoapods, ruby, lua, liblinear, mise, rustup, uv, zig, cmake, ninja, pkgconf, golangci-lint | Language runtimes and SDKs execute project code and grow unbounded caches. | Project toolchain or container in the guest. Xcode from the App Store only for a native requirement. |
-| docker, docker-compose, docker-buildx, colima, vfkit, utm, lazydocker, dive | Several container and VM engines with separate disk images. | Rootless Podman in the guest; OrbStack (`make personal`) or Podman (`make work`). |
-| kubernetes-cli, kubectx, kubecolor, k9s, helm, kind, stern, kustomize, krew, hashicorp/tap/terraform | Infrastructure administration with powerful credentials. OrbStack bundles kubectl on the personal Mac. | `Brewfile.local` on an operator machine. |
+| android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
+| colima, vfkit, utm | Extra VM engines, each with its own disk image. | Podman (`make work`) or OrbStack (`make personal`). |
+| krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
-| shellcheck, shfmt, yamllint, markdownlint-cli2, pre-commit, just, hyperfine, watchexec, tokei, git-absorb, difftastic, fx, glow, xh, yq, sd, dust, duf, btop, procs, gping, tlrc, watch, wget, direnv, htop, fish, nmap | Convenience or project tooling. | `make add NAME=... TO=shell` for ones you use. |
+| tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
 | google-chrome, google-drive, discord, visual-studio-code, loop, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino, lock-my-keyboard | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
 `direnv`, `mise` and similar shell hooks now activate only when the tool is present. The Neovim Claude integration was removed.
+
+Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, docker, docker-compose, docker-buildx, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and OpenTofu in place of Terraform. They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
 
 ## Earlier work profile
 

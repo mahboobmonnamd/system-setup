@@ -1,8 +1,9 @@
 # Managed development host
 
 The supported host is native Apple Silicon macOS with Virtualization.framework
-and Lima 2.3 or later. The minimal bootstrap installs only Xcode Command Line
-Tools, native Homebrew, Lima, Herdr, cmux and their dependencies. On first installation,
+and Lima 2.3 or later, installed by `make vm`. The core bootstrap installs only
+Xcode Command Line Tools, native Homebrew, Herdr, cmux and their dependencies,
+so it also serves machines where local VMs are not allowed. On first installation,
 bootstrap downloads the upstream Homebrew installer at a fixed commit and checks
 its SHA-256 before execution. Running regular
 host bootstrap targets does not change the login shell, stow dotfiles, configure

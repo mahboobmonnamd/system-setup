@@ -1,0 +1,51 @@
+# Human-operated development tools (make dev), for work and personal Macs.
+# Everything active here is open source and free for business use. These tools
+# use YOUR credentials (~/.kube, ~/.docker, ~/.aws); keep coding agents in the
+# guest, or on the host only under agents/ sandbox settings that deny those paths.
+
+# --- Runtimes: one version manager; projects pin their own versions ----------
+brew "mise"           # node, go, python, rust... per project (.mise.toml, .nvmrc)
+brew "uv"             # python packages and tools
+brew "direnv"         # per-project environment from .envrc (hook only if installed)
+
+# --- Quality: also what this repository's own checks use --------------------
+brew "shellcheck"
+brew "shfmt"
+brew "pre-commit"
+brew "yamllint"
+brew "markdownlint-cli2"
+
+# --- Utilities: small, no daemons, no credentials ----------------------------
+brew "just"           # per-project command runner
+brew "yq"             # YAML and TOML processor
+brew "sd"             # find and replace
+brew "dust"           # disk use
+brew "btop"           # system monitor
+brew "tlrc"           # tldr pages
+brew "wget"
+brew "watchexec"      # rerun on change
+brew "hyperfine"      # benchmarks
+brew "difftastic"     # syntax-aware diff
+brew "xh"             # HTTP client
+brew "git-absorb"     # fixup commits
+
+# --- Containers: clients only. The engine comes from the profile:
+#     work -> Podman (podman machine), personal -> OrbStack. Docker Desktop is not used.
+brew "docker"         # CLI, Apache-2.0; talks to Podman's or OrbStack's socket
+brew "docker-compose"
+brew "docker-buildx"  # multi-platform builds (linux/amd64 on Apple Silicon)
+brew "lazydocker"     # alias lzd
+brew "dive"           # image layers
+
+# --- Kubernetes ---------------------------------------------------------------
+brew "kubernetes-cli" # kubectl
+brew "kubecolor"      # alias k
+brew "kubectx"        # kubectx and kubens
+brew "k9s"
+brew "helm"
+brew "kustomize"
+brew "stern"
+brew "kind"           # local clusters on Podman or OrbStack
+
+# --- Infrastructure as code ---------------------------------------------------
+brew "opentofu"       # MPL-2.0. Terraform itself is BUSL-1.1: see docs/applications.md

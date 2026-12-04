@@ -596,7 +596,14 @@ class HostPolicyTests(unittest.TestCase):
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
         self.assertEqual([line for line in manifest if line and not line.startswith("#")],
-                         ['brew "lima"', 'brew "herdr"', 'cask "cmux"'])
+                         ['brew "herdr"', 'cask "cmux"'])
+        # Lima is separate so a Mac that may not run VMs still gets a working host.
+        vm = (ROOT / "brew/Brewfile.vm").read_text().splitlines()
+        self.assertEqual([line for line in vm if line and not line.startswith("#")], ['brew "lima"'])
+        self.assertNotIn("Brewfile.vm", (ROOT / "scripts/bootstrap.sh").read_text())
+        plan = subprocess.run(["make", "-n", "vm"], cwd=ROOT, check=True,
+                              capture_output=True, text=True).stdout
+        self.assertEqual(plan.strip(), "brew bundle --file=brew/Brewfile.vm")
 
     def test_maintained_manifests_carry_no_host_coding_agents(self):
         banned = {"antigravity", "antigravity-cli", "claude", "claude-code", "codex", "cursor",
@@ -604,8 +611,8 @@ class HostPolicyTests(unittest.TestCase):
                   "ollama-app", "grok-build-app"}
         manifests = sorted((ROOT / "brew").glob("Brewfile.*"))
         self.assertEqual([path.name for path in manifests if path.name != "Brewfile.local"],
-                         ["Brewfile.host", "Brewfile.local.example", "Brewfile.personal",
-                          "Brewfile.shell", "Brewfile.work"])
+                         ["Brewfile.dev", "Brewfile.host", "Brewfile.local.example",
+                          "Brewfile.personal", "Brewfile.shell", "Brewfile.vm", "Brewfile.work"])
         for path in manifests:
             if path.name == "Brewfile.local":
                 continue
@@ -614,19 +621,33 @@ class HostPolicyTests(unittest.TestCase):
 
     def test_work_machine_manifests_exclude_software_not_free_or_not_allowed_there(self):
         def active(name):
-            return set(re.findall(r'^(?:brew|cask) "([^"]+)"', (ROOT / "brew" / name).read_text(), re.M))
+            text = (ROOT / "brew" / name).read_text()
+            return set(re.findall(r'^((?:brew|cask) "[^"]+")', text, re.M))
 
-        work = active("Brewfile.host") | active("Brewfile.shell") | active("Brewfile.work")
-        self.assertFalse(work & {"orbstack", "docker-desktop", "docker", "tailscale-app", "discord",
-                                 "google-drive", "brave-browser"})
-        self.assertIn("podman", work)
-        self.assertIn("orbstack", active("Brewfile.personal"))
+        work = set().union(*(active(f"Brewfile.{name}") for name in ("host", "shell", "dev", "vm", "work")))
+        # The Docker CLI formula is Apache-2.0; the Docker Desktop app is not free for every employer.
+        self.assertFalse(work & {'cask "orbstack"', 'cask "docker"', 'cask "docker-desktop"',
+                                 'cask "tailscale-app"', 'cask "discord"', 'cask "google-drive"',
+                                 'cask "brave-browser"', 'brew "hashicorp/tap/terraform"'})
+        self.assertIn('brew "podman"', work)
+        self.assertIn('brew "docker"', work)
+        self.assertIn('cask "orbstack"', active("Brewfile.personal"))
         for profile in ("work", "personal"):
             plan = subprocess.run(["make", "-n", profile], cwd=ROOT, check=True,
                                   capture_output=True, text=True).stdout
             self.assertIn(f"brew/Brewfile.{profile}", plan)
             other = "personal" if profile == "work" else "work"
             self.assertNotIn(f"brew/Brewfile.{other}", plan)
+
+    def test_dev_tools_used_by_the_dotfiles_are_restored(self):
+        dev = (ROOT / "brew/Brewfile.dev").read_text()
+        aliases = (ROOT / "stow/zsh/.config/zsh/aliases.zsh").read_text()
+        for tool in ("kubecolor", "lazydocker"):
+            self.assertIn(tool, aliases)
+            self.assertRegex(dev, rf'(?m)^brew "{tool}"')
+        for tool in ("kubernetes-cli", "helm", "k9s", "docker-buildx", "mise", "shellcheck"):
+            self.assertRegex(dev, rf'(?m)^brew "{tool}"')
+        self.assertNotRegex(dev, r'(?m)^cask ')
 
     def test_drift_check_needs_to_know_which_machine_it_is_on(self):
         result = subprocess.run(["bash", ROOT / "scripts/brew_check.sh"], capture_output=True,

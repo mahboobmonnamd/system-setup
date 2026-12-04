@@ -1,0 +1,12 @@
+# Host Codex policy for native mode. Merge into ~/.codex/config.toml.
+# Seatbelt confines writes to the workspace; network is off until approved.
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+
+[sandbox_workspace_write]
+network_access = false
+
+[shell_environment_policy]
+# Only HOME, PATH, SHELL, USER and similar reach commands; tokens in your
+# shell environment do not.
+inherit = "core"

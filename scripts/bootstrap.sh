@@ -1,5 +1,5 @@
 #!/bin/bash -p
-# Install the minimal Apple Silicon host.
+# Install the core Apple Silicon host shared by every development mode.
 set -euo pipefail
 
 if [[ $# != 0 ]]; then
@@ -44,6 +44,5 @@ fi
 
 info "Host packages"
 "$BREW" bundle --file="$REPO_ROOT/brew/Brewfile.host"
-echo "Host bootstrap finished. Run ./scripts/devctl up to create and provision the guest."
-echo "Before the first agent session: make host-config (terminal clipboard protection)."
-echo "Optional: make dotfiles, then make work or make personal."
+echo "Core host finished. Next: make host-config, then make dotfiles, make dev and make work or make personal."
+echo "Agents: make vm && ./scripts/devctl up where local VMs are allowed; otherwise see docs/development-modes.md."

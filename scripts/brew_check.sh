@@ -20,7 +20,7 @@ BREW="$(command -v brew || true)"; [[ -x "$BREW" ]] || BREW=/opt/homebrew/bin/br
 [[ -x "$BREW" ]] || { echo "brew not found" >&2; exit 1; }
 
 manifest="$(mktemp)"; report="$(mktemp)"; trap 'rm -f "$manifest" "$report"' EXIT
-for f in host shell "$PROFILE" local; do
+for f in host shell dev vm "$PROFILE" local; do
   source="$REPO_ROOT/brew/Brewfile.$f"
   [[ $f == local && ! -e $source ]] && continue
   # A missing manifest would report every package in it as untracked.

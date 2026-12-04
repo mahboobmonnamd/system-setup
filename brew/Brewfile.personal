@@ -12,6 +12,8 @@ brew "age"
 brew "sops"
 brew "restic"
 brew "rclone"
+tap "hashicorp/tap"
+brew "hashicorp/tap/terraform"   # BUSL-1.1; opentofu (make dev) is the open-source fork
 
 # Uncomment on demand.
 # cask "google-chrome"
@@ -21,3 +23,7 @@ brew "rclone"
 # cask "tailscale-app"    # disconnect during agent sessions; see docs/isolated-development.md
 # cask "loop"             # window snapping
 # cask "finicky"          # URL routing (config in stow/finicky)
+
+# Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
+# cask "claude-code"
+# cask "codex"

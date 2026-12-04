@@ -2,24 +2,24 @@
 # Install a formula/cask AND record it in a Brewfile, in one step — so what's
 # installed and what's tracked never drift apart.
 #
-#   scripts/brew_add.sh <name> [host|shell|work|personal|local]   (default: local)
-#   make add NAME=<pkg> [TO=host|shell|work|personal|local] [CASK=1]
+#   scripts/brew_add.sh <name> [host|shell|dev|vm|work|personal|local]   (default: local)
+#   make add NAME=<pkg> [TO=host|shell|dev|vm|work|personal|local] [CASK=1]
 #
 # Auto-detects formula vs cask, adopts an already-installed cask instead of
 # erroring, and skips the append if the line is already there.
 
 set -euo pipefail
 
-NAME="${1:?usage: brew_add.sh <name> [host|shell|work|personal|local]}"
+NAME="${1:?usage: brew_add.sh <name> [host|shell|dev|vm|work|personal|local]}"
 TARGET="${2:-local}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BREW_DIR="$REPO_ROOT/brew"
 FILE="$BREW_DIR/Brewfile.$TARGET"
 
 case "$TARGET" in
-  host|shell|work|personal|local) ;;
+  host|shell|dev|vm|work|personal|local) ;;
   *)
-    echo "target must be host|shell|work|personal|local (got: $TARGET)" >&2
+    echo "target must be host|shell|dev|vm|work|personal|local (got: $TARGET)" >&2
     exit 1
     ;;
 esac

@@ -1,0 +1,3 @@
+# Isolated mode (make vm): the hypervisor front end for the managed agent guest.
+# Skip it where company policy restricts local virtual machines.
+brew "lima"
