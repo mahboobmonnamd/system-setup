@@ -47,12 +47,14 @@ getent -s files hosts "$guest_hostname" >/dev/null
 
 install -d -m 0755 /etc/ssh/sshd_config.d
 printf 'DenyUsers agent\n' > /etc/ssh/sshd_config.d/10-devbox.conf
+# A package upgrade can leave sshd idle behind its socket, without this directory.
+install -d -m 0755 /run/sshd
 sshd -t
 sshd -T -C user=agent,host=localhost,addr=127.0.0.1 | awk '
   $1 == "denyusers" { for (i = 2; i <= NF; i++) if ($i == "agent") denied = 1 }
   END { exit !denied }
 '
-systemctl reload ssh.service
+systemctl try-reload-or-restart ssh.service
 
 # Use a static resolver even on VZ, where DHCP would otherwise supply host DNS.
 printf 'nameserver 1.1.1.1\nnameserver 1.0.0.1\n' > "$scratch/resolv.conf"
@@ -180,7 +182,7 @@ fi'
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
 printf '%s (Claude Code)\n' "$claude_version" > /var/lib/devbox/claude.version
 # Probe with an empty Codex home so agent-edited settings cannot block provisioning.
-probe_home=$(as_agent mktemp -d)
+probe_home=$(as_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 as_agent CODEX_HOME="$probe_home" /usr/local/bin/codex sandbox -- /usr/bin/true
 as_agent rm -rf -- "$probe_home"
 as_agent /usr/local/bin/guest-workspace list >/dev/null

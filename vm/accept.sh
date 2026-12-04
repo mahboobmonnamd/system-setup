@@ -9,6 +9,7 @@ run_agent() {
 }
 
 getent -s files hosts "$(hostname)" >/dev/null
+sudo -n install -d -m 0755 /run/sshd
 sudo -n sshd -T -C user=agent,host=localhost,addr=127.0.0.1 | awk '
   $1 == "denyusers" { for (i = 2; i <= NF; i++) if ($i == "agent") denied = 1 }
   END { exit !denied }
@@ -40,7 +41,7 @@ sudo -n systemctl is-active --quiet devbox-image-prune.timer
 # A task process runs in its own scope, so it can be listed and stopped.
 run_agent systemd-run --user --scope --quiet --collect -- true
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
-probe_home=$(run_agent mktemp -d)
+probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
   XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
 run_agent rm -rf -- "$probe_home"

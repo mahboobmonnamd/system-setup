@@ -517,7 +517,8 @@ class HostPolicyTests(unittest.TestCase):
                 '*) exit 77;; esac'
             ),
             "hostname": 'echo lima-agent',
-            "sshd": 'echo "denyusers agent"',
+            # Socket-activated sshd leaves no runtime directory once the service stops.
+            "sshd": f'test -d "{data}/run-sshd" || exit 255; echo "denyusers agent"',
         }
         for name, script in helpers.items():
             helper = tools / name
@@ -525,6 +526,7 @@ class HostPolicyTests(unittest.TestCase):
             helper.chmod(0o700)
         shell_check = (devctl.ADMISSION_CHECK
                        .replace("/var/lib/devbox", str(data))
+                       .replace("/run/sshd", str(data / "run-sshd"))
                        .replace("/etc/nftables.conf", str(installed))
                        .replace("export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C", ""))
         env = {"DEVCTL_TEST_EFFECTIVE": str(effective), "PATH": f"{tools}:/usr/bin:/bin"}

@@ -40,7 +40,7 @@ class GuestContractTests(unittest.TestCase):
         provision = (VM / "provision.sh").read_text()
         self.assertIn("DenyUsers agent", provision)
         self.assertIn("sshd -t", provision)
-        self.assertIn("systemctl reload ssh.service", provision)
+        self.assertIn("systemctl try-reload-or-restart ssh.service", provision)
         self.assertIn("manage_etc_hosts: false", provision)
         self.assertIn("127.0.1.1", provision)
 
