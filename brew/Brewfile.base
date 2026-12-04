@@ -51,7 +51,7 @@ brew "markdownlint-cli2"  # Markdown lint (docs)
 brew "pre-commit"  # local git hooks runner (PDP Epic 2)
 
 # --- Multiplexer / sessions -------------------------------------------------
-brew "tmux"        # terminal multiplexer — sessions survive disconnects
+# Herdr is the primary multiplexer; tmux is optional.
 
 # --- Editor -----------------------------------------------------------------
 brew "neovim"      # the editor (LazyVim config in stow/nvim)
