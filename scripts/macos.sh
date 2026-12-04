@@ -23,6 +23,16 @@ case "$SCREENSHOT_TARGET" in clipboard|file) ;; *) echo "SCREENSHOT_TARGET must 
 # Close System Settings so it can't overwrite keys we change mid-run.
 osascript -e 'tell application "System Settings" to quit' 2>/dev/null || true
 
+echo "==> Appearance: always light"
+# Light mode is represented by the absence of AppleInterfaceStyle.
+# These preference keys are implementation details; verify in Appearance.
+defaults write NSGlobalDomain AppleInterfaceStyleSwitchesAutomatically -bool false
+if defaults read NSGlobalDomain AppleInterfaceStyle >/dev/null 2>&1; then
+  defaults delete NSGlobalDomain AppleInterfaceStyle
+fi
+# Reduce wallpaper tint behind windows while keeping the native macOS style.
+defaults write NSGlobalDomain AppleReduceDesktopTinting -bool true
+
 echo "==> Keyboard (the biggest win for terminal/vim work)"
 # Holding a key REPEATS it (jjjj) instead of showing the accent popup — vital for vim
 defaults write NSGlobalDomain ApplePressAndHoldEnabled -bool false
@@ -48,12 +58,13 @@ defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad TrackpadThreeF
 
 echo "==> Finder"
 defaults write NSGlobalDomain AppleShowAllExtensions -bool true   # always show .ext
+# Keep the confirmation when changing a filename extension.
+defaults write com.apple.finder FXEnableExtensionChangeWarning -bool true
 defaults write com.apple.finder ShowPathbar -bool true            # path at bottom
 defaults write com.apple.finder ShowStatusBar -bool true          # item count/space
 defaults write com.apple.finder FXPreferredViewStyle -string "Nlsv"  # list view
 defaults write com.apple.finder _FXSortFoldersFirst -bool true    # folders on top
 defaults write com.apple.finder FXDefaultSearchScope -string "SCcf"  # search current dir
-defaults write com.apple.finder FXEnableExtensionChangeWarning -bool false
 chflags nohidden "${HOME}/Library"                                # un-hide ~/Library
 # New windows open in ~/Developer
 mkdir -p "${HOME}/Developer"
@@ -76,6 +87,9 @@ defaults write com.apple.dock autohide-time-modifier -float 0.4
 defaults write com.apple.dock show-recents -bool false     # no recent-apps section
 defaults write com.apple.dock showhidden -bool true         # hidden apps' icons go translucent
 defaults write com.apple.dock mru-spaces -bool false        # don't auto-rearrange Spaces/desktops
+defaults write com.apple.dock magnification -bool false    # stable target sizes
+defaults write com.apple.dock minimize-to-application -bool true
+defaults write com.apple.dock show-process-indicators -bool true
 
 # Opt-in: replace pinned applications, retaining only installed apps from this list.
 # Run after make personal so the apps are present. Back up the current Dock domain.
@@ -118,6 +132,13 @@ echo "==> Save panels + snappier animations"
 defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode -bool true
 defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode2 -bool true
 defaults write NSGlobalDomain NSDocumentSaveNewDocumentsToCloud -bool false
+
+# Security-sensitive controls are intentionally not changed by undocumented
+# preference writes, sudo, or UI scripting. Show read-only status where possible.
+echo "==> Security status (read only)"
+/usr/bin/fdesetup status || echo "Check FileVault in Privacy & Security."
+/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate || echo "Check firewall in System Settings."
+/usr/sbin/softwareupdate --schedule || echo "Check automatic updates in System Settings."
 # Faster window open/resize animations (feels snappier, not disabled entirely)
 defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool true
 defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
@@ -145,5 +166,32 @@ killall Finder Dock SystemUIServer ControlCenter 2>/dev/null || true
 echo "Done. Log out and back in for keyboard/trackpad changes to fully apply."
 echo "Verify screenshot destination in Cmd+Shift+5 > Options (Clipboard or Other Location)."
 echo "Verify battery percentage in System Settings > Control Center or Menu Bar."
-echo "Manual (worth doing): System Settings > Spotlight > exclude dev folders"
-echo "(node_modules etc.) from indexing; Login Items — remove what you don't need."
+cat <<'CHECKLIST'
+
+Manual verification in System Settings (names vary by macOS release):
+  Appearance: Light, not Auto; adjust text size under Displays/Accessibility.
+  Desktop & Dock: use native window tiling; check desired Dock and hot corners.
+  Menu Bar / Control Center: battery percentage, Wi-Fi and essential items.
+  Lock Screen: require password immediately after screen saver/display sleep;
+    select a practical idle timeout (for example 5 minutes).
+  Privacy & Security: FileVault on; review Full Disk Access, Accessibility,
+    Screen Recording and Automation. Grant only for a specific need.
+  Network / Firewall: on; review incoming exceptions, not blanket blocking.
+  General / Software Update: automatic security/system data updates enabled;
+    install macOS updates when convenient, after saving work.
+  General / Sharing: Remote Login, Screen Sharing and other services off
+    unless explicitly needed.
+  General / Login Items & Extensions: keep only required background items.
+  Battery / Battery Health: optimized charging enabled, if supported.
+  Focus / Notifications: set Development, Meetings and Personal modes;
+    keep urgent contacts and calendar reminders available.
+  Spotlight / Search Privacy: exclude only known disposable build/cache
+    folders if indexing causes a problem. Do not exclude the entire home or
+    Developer directory.
+  Finder: drag Developer, Documents, Downloads and Screenshots into Favorites.
+  Browser: separate personal and development profiles; never put work
+    credentials or agent tokens in a personal browser profile.
+
+No accounts, passwords, privacy grants, update schedules or network services
+were changed by these checks.
+CHECKLIST
