@@ -5,3 +5,5 @@
 brew "colima"       # MIT container VM (OSS alternative to OrbStack on work)
 
 cask "slack"
+
+brew "lima" # isolated agent VM
