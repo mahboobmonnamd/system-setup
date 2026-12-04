@@ -7,11 +7,11 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
 | `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
-| `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes, OpenTofu |
+| `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, terraform; others commented |
-| `Brewfile.work` | never | `make work` | nothing active; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu; others commented |
+| `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
 `make check PROFILE=work` or `PROFILE=personal` lists installed packages that the chosen machine's manifests do not track.
@@ -28,8 +28,8 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
 | `Brewfile.dev` tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
 | Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as `make vm` | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
-| OpenTofu | Free | MPL-2.0 | `make dev` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
-| Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | personal only; use OpenTofu or the company's choice | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
+| OpenTofu | Free | MPL-2.0 | `make personal` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
+| Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | work profile; confirm employer approval | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
 | OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
 | Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | excluded | [licence](https://docs.docker.com/subscription/desktop-license/) |
@@ -78,7 +78,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 
 `direnv`, `mise` and similar shell hooks now activate only when the tool is present.
 
-Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and OpenTofu in place of Terraform. They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
+Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
 
 ## Terminal and editor shortcuts
 
