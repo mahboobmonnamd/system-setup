@@ -126,13 +126,15 @@ A guest keeps the Herdr settings it was first given, so a later change to the tr
 ./scripts/devctl exec -- bash -c 'cp ~/.config/herdr/config.toml ~/.config/herdr/config.toml.bak && cat > ~/.config/herdr/config.toml' < stow/herdr/.config/herdr/config.toml
 ```
 
+A Herdr already running in the guest switches over after `herdr server reload-config` there.
+
 ## Terminal clipboard
 
 Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux. Whether cmux enforces these two settings has not been verified by a recorded test: after setup, check that a copy from a guest Herdr pane makes cmux ask, and treat the clipboard as writable if it does not.
 
 Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for any program in a pane, without asking, and has no setting to stop it (it refused reads when tested on 2026-12-04). So never enter the guest, `ssh` or run an agent from a Herdr pane on the Mac; use a plain cmux tab. The cmux palette action "Start Herdr" is for your own local terminal work only. Anything running as your user can also call `pbcopy` directly, which no terminal setting covers.
 
-A mouse drag in Herdr only selects. To copy without a prompt, hold Shift while dragging to select with cmux, then press Cmd+C.
+A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux make the selection itself, so Cmd+C copies without a prompt.
 
 ## Control and cleanup
 
