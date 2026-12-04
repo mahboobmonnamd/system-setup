@@ -563,6 +563,17 @@ class RetirementTests(WorkspaceFixture):
         subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
         self.assertTrue((worktree / "precious").exists())
 
+    def test_a_checkout_in_the_cache_with_its_git_directory_elsewhere_is_kept(self):
+        worktree = self.checkout.parent / "cache/tmp/wt"
+        subprocess.run(["git", "clone", "-q", "--separate-git-dir", str(self.base / "elsewhere.git"),
+                        str(self.repo), str(worktree)], check=True)
+        (worktree / "precious").write_text("uncommitted")
+        result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
+        self.assertIn(b"disposable", result.stderr)
+        (self.checkout.parent / "released").touch()
+        subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "precious").exists())
+
     def test_an_unreadable_cache_directory_names_the_remedy(self):
         locked = self.checkout.parent / "cache/tool/locked"
         locked.mkdir(parents=True)

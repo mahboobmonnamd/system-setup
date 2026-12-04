@@ -230,7 +230,7 @@ def require_no_scratch_worktree(root, name, *, any_repository=False):
                 continue
             try:
                 for current, directories, files in os.walk(base, onerror=walk_failure):
-                    if ".git" in files and is_linked_worktree(Path(current) / ".git"):
+                    if ".git" in files and is_linked_worktree(Path(current) / ".git", base):
                         raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
                                              f"first: {current}")
             except OSError as error:
@@ -238,20 +238,24 @@ def require_no_scratch_worktree(root, name, *, any_repository=False):
                                      f"make it readable with: chmod -R u+rX {base}") from error
 
 
-def is_linked_worktree(dot_git):
+def is_linked_worktree(dot_git, base):
     try:
         text = dot_git.read_bytes()[:4096].decode(errors="replace")
     except OSError:
         return True  # unreadable: assume it matters
     if not text.startswith("gitdir:"):
         return True
-    # Decide as Git does: a linked worktree's Git directory has a commondir file; a
-    # submodule's is a whole repository without one. Anything unclear is kept.
+    # Disposable only when it is a submodule of a clone that is itself in this storage:
+    # its Git directory is a whole repository (no commondir, as Git marks linked
+    # worktrees) inside the base. A separate Git directory elsewhere, a linked worktree,
+    # or anything unclear holds work the cache does not, so it is kept.
     gitdir = dot_git.parent / text[len("gitdir:"):].strip()
     try:
-        return (gitdir / "commondir").exists() or not (gitdir / "HEAD").is_file()
+        disposable = (gitdir.resolve().is_relative_to(base) and (gitdir / "HEAD").is_file()
+                      and not (gitdir / "commondir").exists())
     except OSError:
         return True
+    return not disposable
 
 
 def run(args, root, task, lock):
