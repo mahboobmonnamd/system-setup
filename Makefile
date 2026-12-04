@@ -8,6 +8,7 @@ PROFILE ?= personal
 # Which stow packages to link. Grows as we add phases (zsh, git, tmux, ...).
 # Override for a subset: make stow PACKAGES="zsh"
 PACKAGES ?= zsh starship git lazygit cmux herdr nvim atuin ssh ghostty finicky
+# Optional classic workflow: make stow PACKAGES=tmux
 
 # Where `make add` records a package. Override: make add NAME=foo TO=personal
 TO ?= base
