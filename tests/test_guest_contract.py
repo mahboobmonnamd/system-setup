@@ -62,6 +62,20 @@ class GuestContractTests(unittest.TestCase):
         accept = (VM / "accept.sh").read_text()
         self.assertRegex(accept, r"docker\.io/library/busybox@sha256:[a-f0-9]{64}\b")
 
+    def test_codex_version_and_asset_are_pinned(self):
+        provision = (VM / "provision.sh").read_text()
+        self.assertIn("codex_version=0.174.0", provision)
+        self.assertIn("codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f", provision)
+
+    def test_codex_sandbox_uses_packaged_apparmor_profile(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("/usr/share/apparmor/extra-profiles/bwrap-userns-restrict", provision)
+        self.assertIn("apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict", provision)
+        self.assertIn("as_agent /usr/local/bin/codex sandbox -- /usr/bin/true", provision)
+        self.assertIn("run_agent codex sandbox -- /usr/bin/true", accept)
+        self.assertIn("apparmor_restrict_unprivileged_userns) == 1", accept)
+
     def test_scripts_parse(self):
         for name in ("provision.sh", "accept.sh"):
             script = VM / name

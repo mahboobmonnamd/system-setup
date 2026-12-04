@@ -31,6 +31,8 @@ for unit in podman.socket podman.service; do
 done
 sudo -n test ! -S /run/podman/podman.sock
 [[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
+[[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
+run_agent codex sandbox -- /usr/bin/true
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
 run_agent cc --version

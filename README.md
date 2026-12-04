@@ -8,7 +8,7 @@ Keep personal applications, credentials and signing on macOS. Run coding agents,
 
 1. Complete Setup Assistant, install macOS updates and enable FileVault. Keep the recovery key accessible from another device. A separate administrator and a standard daily-use account reduce the reach of personal desktop applications. Install the Command Line Tools with `xcode-select --install` and finish the macOS dialog before using Git.
 2. Clone this repository from its HTTPS GitHub URL into a directory you own. Check out the reviewed commit you intend to install. Use native ARM Terminal, including for Homebrew installation.
-3. From the checkout run the following. Homebrew's first installation may request a human administrator. Subsequent guest sessions do not need macOS sudo.
+3. Check that the revision contains an executable `scripts/devctl` before running the following commands. Revisions predating the VM install the historical full host profile. Homebrew's first installation may request a human administrator. Subsequent guest sessions do not need macOS sudo.
 
 ```sh
 make bootstrap
@@ -31,7 +31,14 @@ guest-workspace run feature-one -- git status --short
 guest-workspace list
 ```
 
-Use one guest for repositories allowed to share data and credentials. Enroll a dedicated model-provider project/account with usage controls inside the guest. Use the provider's interactive login or secret input facility. Avoid pasting secrets into shell commands or copying a personal CLI credentials directory. Run version control through HTTPS. For private source, issue an expiring fine-grained token limited to the selected repository, with Contents read for clone or Contents write for a task branch. Enter it at Git's password prompt. Avoid `credential.helper store`, tokens in remotes and organization-wide access. Review changes through GitHub from the trusted account. Branch protection, independent review and deployment approval are server-side settings. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+For an unattended task, open a leased shell with `guest-workspace run feature-one -- bash`. Inside it, the following command lets Codex edit the checkout and use the task cache without requesting interactive approval. Supply a concrete task in the quoted argument. Exit the leased shell before finishing the task.
+
+```sh
+codex -a never exec --sandbox workspace-write --add-dir "$(dirname "$XDG_CACHE_HOME")" \
+  'Run the project tests, fix the failing case, and report the changes.'
+```
+
+Use one guest for repositories allowed to share data and credentials. Enroll a dedicated model-provider project/account with usage controls inside the guest. Run `codex login --device-auth` with the dedicated account, or provide its scoped API key through `codex login --with-api-key` on standard input. Verify with `codex login status`. Avoid pasting secrets into shell commands or copying a personal CLI credentials directory. Run version control through HTTPS. For private source, issue an expiring fine-grained token limited to the selected repository, with Contents read for clone or Contents write for a task branch. Enter it at Git's password prompt. Avoid `credential.helper store`, tokens in remotes and organization-wide access. Review changes through GitHub from the trusted account. Branch protection, independent review and deployment approval are server-side settings. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 
 A host terminal or multiplexer can run `./scripts/devctl shell` in each pane. For a batch command use `./scripts/devctl exec -- COMMAND ARG...`; stdin and stdout support binary transfers. Open `codex` from an interactive guest shell. The VM has Git, C build tools, Python, and rootless Podman. For a project using Rust, Go or Node, use its reviewed, versioned toolchain/container in the guest. For a private HTTPS repository the first interactive clone can be done from `devctl shell`. Native Xcode/macOS tests need a separate Mac or a macOS CI runner. Keep signing in a human-approved release workflow.
 

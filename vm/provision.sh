@@ -20,9 +20,9 @@ flock 9
 rm -f /var/lib/devbox/ready
 export DEBIAN_FRONTEND=noninteractive
 apt_options=(-o DPkg::Lock::Timeout=120 -o Acquire::Retries=3)
-codex_version=0.136.0
+codex_version=0.174.0
 codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
-codex_sha=9dba0b8054541854b3cc3c12c25f52d6a441c90d87520e5260df56c09ba3eace
+codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -79,9 +79,16 @@ systemctl is-active --quiet systemd-networkd
 
 apt-get "${apt_options[@]}" update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
-  bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates crun curl dbus-user-session \
+  apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates crun curl dbus-user-session \
   fuse-overlayfs git iproute2 jq libcap2-bin openssh-client podman python3 python3-venv ripgrep \
   slirp4netns uidmap
+
+# Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
+# global AppArmor user namespace restriction.
+install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict \
+  /etc/apparmor.d/bwrap-userns-restrict
+apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+[[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
 
 # The package can enable system-wide socket activation. Keep only the
 # user's daemonless Podman CLI and user-scoped units available.
@@ -137,6 +144,7 @@ as_agent() {
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
+as_agent /usr/local/bin/codex sandbox -- /usr/bin/true
 as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
 
