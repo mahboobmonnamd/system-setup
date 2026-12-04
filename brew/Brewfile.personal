@@ -1,9 +1,16 @@
-# Optional: applications a human operates on macOS (make apps).
-# Add another only for a current need. docs/applications.md records why
-# earlier entries were dropped.
+# Personal Mac only (make personal). Do not use on a company laptop:
+# OrbStack and Tailscale's free plan are for non-commercial use.
+# Human-operated. Never give a guest or agent a container engine socket.
 cask "bitwarden"
 cask "brave-browser"
 cask "obsidian"
+
+# Personal infrastructure host (PDP ADR-105, ADR-117, ADR-118).
+cask "orbstack"
+brew "age"
+brew "sops"
+brew "restic"
+brew "rclone"
 
 # Uncomment on demand.
 # cask "google-chrome"

@@ -1,0 +1,16 @@
+# Company laptop only (make work). Everything active here is under an
+# open-source licence. A licence is not your employer's approval: confirm
+# against company policy. docs/applications.md records the check.
+# Never give a guest or agent the container engine socket.
+brew "podman"              # container engine: podman machine init && podman machine start
+cask "podman-desktop"
+
+# Uncomment only what your company approves. Licence permits business use.
+# cask "rancher"           # Rancher Desktop, instead of Podman
+# cask "obsidian"
+# cask "google-chrome"
+# cask "visual-studio-code"
+# cask "bitwarden"         # prefer the company password manager for work secrets
+# cask "loop"
+# cask "finicky"
+# cask "slack"             # terms not checked; follows your employer's workspace

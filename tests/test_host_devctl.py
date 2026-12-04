@@ -604,13 +604,35 @@ class HostPolicyTests(unittest.TestCase):
                   "ollama-app", "grok-build-app"}
         manifests = sorted((ROOT / "brew").glob("Brewfile.*"))
         self.assertEqual([path.name for path in manifests if path.name != "Brewfile.local"],
-                         ["Brewfile.apps", "Brewfile.host", "Brewfile.local.example",
-                          "Brewfile.platform", "Brewfile.shell"])
+                         ["Brewfile.host", "Brewfile.local.example", "Brewfile.personal",
+                          "Brewfile.shell", "Brewfile.work"])
         for path in manifests:
             if path.name == "Brewfile.local":
                 continue
             names = set(re.findall(r'^(?:brew|cask) "([^"]+)"', path.read_text(), re.M))
             self.assertFalse(names & banned, path.name)
+
+    def test_work_machine_manifests_exclude_software_not_free_or_not_allowed_there(self):
+        def active(name):
+            return set(re.findall(r'^(?:brew|cask) "([^"]+)"', (ROOT / "brew" / name).read_text(), re.M))
+
+        work = active("Brewfile.host") | active("Brewfile.shell") | active("Brewfile.work")
+        self.assertFalse(work & {"orbstack", "docker-desktop", "docker", "tailscale-app", "discord",
+                                 "google-drive", "brave-browser"})
+        self.assertIn("podman", work)
+        self.assertIn("orbstack", active("Brewfile.personal"))
+        for profile in ("work", "personal"):
+            plan = subprocess.run(["make", "-n", profile], cwd=ROOT, check=True,
+                                  capture_output=True, text=True).stdout
+            self.assertIn(f"brew/Brewfile.{profile}", plan)
+            other = "personal" if profile == "work" else "work"
+            self.assertNotIn(f"brew/Brewfile.{other}", plan)
+
+    def test_drift_check_needs_to_know_which_machine_it_is_on(self):
+        result = subprocess.run(["bash", ROOT / "scripts/brew_check.sh"], capture_output=True,
+                                text=True, env={"PATH": "/usr/bin:/bin"})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("PROFILE=work", result.stderr)
 
     def test_host_config_links_settings_and_keeps_existing_files(self):
         home = Path(tempfile.mkdtemp(dir=self.vm.mount))

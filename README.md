@@ -29,10 +29,10 @@ Optional host additions are separate, explicit targets:
 |---|---|
 | `make host-config` | Links the tracked cmux, Herdr and Ghostty-theme settings. Existing files are renamed. |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
-| `make apps` | Bitwarden, Brave and Obsidian. |
-| `make platform` | OrbStack and backup/secret tools for the personal infrastructure role. |
+| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack and backup/secret tools. |
+| `make work` | Company laptop only: Podman and Podman Desktop; other applications commented until approved. |
 
-[Application decisions](docs/applications.md) records what was dropped and why.
+Run only one of `make work` or `make personal` on a Mac. [Application decisions](docs/applications.md) records the business-use check and what was dropped.
 
 ## Daily use
 

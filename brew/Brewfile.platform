@@ -1,7 +1,0 @@
-# Optional: personal infrastructure host (PDP ADR-105, ADR-117, ADR-118).
-# Human-operated only. Never give a guest or agent the container engine socket.
-cask "orbstack"
-brew "age"
-brew "sops"
-brew "restic"
-brew "rclone"

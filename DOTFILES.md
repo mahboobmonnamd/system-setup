@@ -42,7 +42,7 @@ The shell also *trains* you: type a command that has an alias and
 ## Obsidian (personal)
 
 Your notes vault is **`~/Documents/Brain`** — a private git repo, kept outside
-this tree. The app is installed by `make apps`.
+this tree. The app is installed by `make personal`.
 
 After `make stow`:
 
@@ -210,8 +210,8 @@ own copies for debugging/linting.)
 
 Set Finicky as the default browser (System Settings > Desktop & Dock). It then
 routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
-The starter sends everything to **Browserino** (the per-click picker). Neither app is in a
-maintained manifest; set `defaultBrowser` to `"Safari"` or your browser if you
+The starter sends everything to **Browserino** (the per-click picker). Finicky is a commented line
+in both machine manifests and Browserino is in neither; set `defaultBrowser` to `"Safari"` or your browser if you
 opt in to Finicky without Browserino. Add private-domain rules locally; keep them out of
 the public repo.
 
@@ -224,13 +224,13 @@ mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
 
 ## Containers & k8s
 
-Development containers run rootless in the guest. For the human-operated infrastructure role, `make platform` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). Never expose its engine socket to a guest or agent.
+Development containers run rootless in the guest. On the personal infrastructure host, `make personal` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). A company laptop uses Podman from `make work` instead. Never expose an engine socket to a guest or agent.
 
 ## Mac-level setup
 
 Deliberately minimal: Spotlight stays as the launcher.
 
-- **Loop** (commented in `Brewfile.apps`) — window snapping; needs
+- **Loop** (commented in both machine manifests) — window snapping; needs
   Accessibility permission
 - `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
   vim), tap-to-click, three-finger drag, Finder path/status bars + list view,
@@ -241,7 +241,7 @@ Deliberately minimal: Spotlight stays as the launcher.
 
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
-brew/               Brewfile.{host,shell,apps,platform}
+brew/               Brewfile.{host,shell,work,personal}
 stow/               one package per tool: zsh, starship, ghostty, cmux,
                     herdr, git, lazygit, tmux, nvim, atuin, ssh
 docs/guide/         HTML muscle-memory cheatsheets (make guide)
