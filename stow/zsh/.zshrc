@@ -95,7 +95,7 @@ source "$HOME/.config/zsh/fzf.zsh"
 # because atuin is started with --disable-up-arrow.
 command -v mise >/dev/null && eval "$(mise activate zsh)"                    # runtime versions (node/go/py)
 eval "$(zoxide init zsh)"                      # `z <dir>` smart jumping
-eval "$(direnv hook zsh)"                      # auto-load .envrc per project
+ # Host does not auto-execute project .envrc; use direnv explicitly in the guest.                      # auto-load .envrc per project
 eval "$(fzf --zsh)"                            # Ctrl-T, Alt-C, **<Tab>
 eval "$(atuin init zsh --disable-up-arrow)"    # Ctrl-R history search
 eval "$(starship init zsh)"                    # the prompt — keep last
