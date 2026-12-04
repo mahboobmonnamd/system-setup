@@ -88,9 +88,17 @@ class GuestContractTests(unittest.TestCase):
         accept = (VM / "accept.sh").read_text()
         self.assertIn("mount -t virtiofs -o ro,nosuid,nodev vz-rosetta", provision)
         self.assertIn("/proc/sys/fs/binfmt_misc/register", provision)
+        # Survives systemd-binfmt flushing every entry on restart.
+        self.assertIn("PartOf=systemd-binfmt.service", provision)
+        self.assertIn("WantedBy=multi-user.target systemd-binfmt.service", provision)
         self.assertNotIn("qemu-user", provision)
         self.assertIn("--platform linux/amd64", accept)
         self.assertIn("vz-rosetta", accept)
+
+    def test_acceptance_reads_back_the_task_memory_limit(self):
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("--property=MemoryMax=75%", accept)
+        self.assertIn("memory.max", accept)
 
     def test_docker_clients_use_only_the_agents_rootless_engine(self):
         provision = (VM / "provision.sh").read_text()

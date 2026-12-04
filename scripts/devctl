@@ -33,9 +33,14 @@ RESOURCE_PROFILES = {
     "large": {"cpus": 6, "memory_gib": 12, "disk_gib": 40},
 }
 # Reviewed templates an existing guest may still carry. Such a guest stays usable;
-# devctl configure applies the current template's additions to it.
+# devctl configure applies the current template's additions to it. Every change to
+# vm/lima.yaml must add the previous template's SHA-256 here, or existing guests
+# are refused as drifted.
 EARLIER_TEMPLATES = ("23618140b6b8522ad2d6e8b1690ee6c020517948ddc191f575f6d144c544ff35",)
 ROSETTA_SETTING = ".vmOpts.vz.rosetta.enabled = true"
+# Lima's VZ driver tries to install Rosetta itself when the template enables it,
+# which can stall or fail at boot. Present once installed.
+ROSETTA_RUNTIME = Path("/Library/Apple/usr/libexec/oah/libRosettaRuntime")
 OUTDATED_NOTE = ("linux/amd64 is not enabled on this guest. Run devctl stop, back up the image, "
                  "then devctl configure PROFILE.")
 PROVISION_TIMEOUT = 15 * 60
@@ -312,6 +317,9 @@ class ManagedVM:
         match = re.fullmatch(rb"limactl version (\d+)\.(\d+)\.(\d+)\s*", result.stdout)
         if not match or int(match[1]) != 2 or int(match[2]) < 3:
             raise HostError("Managed networking requires a stable Lima 2.x release, version 2.3 or later.")
+        if not ROSETTA_RUNTIME.exists():
+            raise HostError("The guest needs Rosetta for linux/amd64. An administrator can install it with: "
+                            "softwareupdate --install-rosetta --agree-to-license")
 
     def pending_resource_profile(self):
         path = self.mount / "resources.pending"

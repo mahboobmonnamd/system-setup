@@ -25,6 +25,7 @@ make work        # or: make personal
 Then, only where local VMs are allowed, the isolated agent guest:
 
 ```sh
+softwareupdate --install-rosetta --agree-to-license   # once, as an administrator, if Rosetta is missing
 make vm
 ./scripts/devctl configure standard
 ./scripts/devctl up
@@ -75,7 +76,9 @@ guest-workspace start https://github.com/OWNER/REPO.git feature-one
 guest-workspace run feature-one -- bash
 ```
 
-Inside that leased shell, create a branch and start either agent with broad permissions. The VM is the security boundary, so both may run without approval prompts:
+A task holds one leased command at a time, so a second `guest-workspace run` on the same task reports it busy. To watch an agent's work from another pane, open a plain guest shell and `cd` to the checkout path `guest-workspace list` prints; that shell is outside the task's scope and limits.
+
+Inside the leased shell, create a branch and start either agent with broad permissions. The VM is the security boundary, so both may run without approval prompts:
 
 ```sh
 claude --dangerously-skip-permissions
@@ -125,7 +128,7 @@ Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers
 
 Rootless containers, and anything an agent starts with `systemd-run --user`, run outside the task scope, so `guest-workspace stop` does not end them and the 75% limit does not cover them: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 
-The VM has Git, C build tools, Python, and rootless Podman, for arm64 Linux only. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. It cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively, and build linux/amd64 images natively with `docker buildx` or on a remote runner. Keep signing in a human-approved release workflow.
+The VM has Git, C build tools, Python, rootless Podman, and the Docker CLI with Buildx and Compose pointed at that Podman. linux/arm64 runs natively and linux/amd64 through Rosetta, so `podman build --platform linux/amd64,linux/arm64 --manifest NAME .` and `docker buildx` with a `docker-container` builder produce both. Rosetta lacks some x86 instructions (AVX-512 among them), so a program built for them fails there: use a remote amd64 runner. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. The guest cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively. Keep signing in a human-approved release workflow.
 
 `./scripts/devctl stop` shuts down and detaches the disk, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
 

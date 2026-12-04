@@ -40,6 +40,14 @@ run_agent herdr --version
 sudo -n systemctl is-active --quiet devbox-image-prune.timer
 # A task process runs in its own scope, so it can be listed and stopped.
 run_agent systemd-run --user --scope --quiet --collect -- true
+# The per-run memory limit only binds if the user manager has the memory controller.
+# shellcheck disable=SC2016
+limit=$(run_agent systemd-run --user --scope --quiet --collect --property=MemoryMax=75% -- \
+  sh -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)/memory.max"') || true
+if [[ ! $limit =~ ^[0-9]+$ ]]; then
+  echo "Task scopes do not enforce a memory limit (got: ${limit:-nothing})" >&2
+  exit 1
+fi
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
 probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \

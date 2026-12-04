@@ -133,6 +133,15 @@ class HostPolicyTests(unittest.TestCase):
         stamp.chmod(0o600)
         return config
 
+    def test_missing_rosetta_is_reported_before_lima_tries_to_install_it(self):
+        version = subprocess.CompletedProcess(["limactl"], 0, b"limactl version 2.3.0\n", b"")
+        with patch.object(self.vm, "lima", return_value=version):
+            with patch.object(devctl, "ROSETTA_RUNTIME", Path("/nonexistent/libRosettaRuntime")), \
+                    self.assertRaisesRegex(devctl.HostError, "softwareupdate --install-rosetta"):
+                self.vm.require_lima_version()
+            with patch.object(devctl, "ROSETTA_RUNTIME", Path(__file__)):
+                self.vm.require_lima_version()
+
     def test_guest_from_an_earlier_template_stays_usable_and_is_not_silently_edited(self):
         self.earlier_instance()
         with patch.object(self.vm, "lima") as lima:

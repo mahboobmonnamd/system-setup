@@ -5,7 +5,7 @@
 ADR 001's objective is narrow: keep autonomous agents off the Mac user account. The first version of PR #13 went further. The bootstrap installed only Lima, the Kubernetes, container-client, runtime and utility tools were dropped, and the guest became the only documented place to develop. Three facts make that a poor default:
 
 - Company Macs often prohibit local VMs. A guest is outside the company's endpoint protection and data-loss controls, so IT commonly blocks virtualization tools as restricted software or with an allowlist such as Santa. Where that applies, the old profile left a work laptop with no development path at all.
-- The guest cannot do several kinds of work. Its firewall drops private ranges and allows only HTTPS, HTTP and Cloudflare DNS, so a VPN, internal DNS, private registries and SSH remotes are unreachable. The qualified template has Rosetta off, so it builds arm64 only. It has no macOS SDK.
+- The guest cannot do several kinds of work. Its firewall drops private ranges and allows only HTTPS, HTTP and Cloudflare DNS, so a VPN, internal DNS, private registries and SSH remotes are unreachable. It has no macOS SDK. (linux/amd64 was also missing then; the guest now runs it through Rosetta, which needs Rosetta installed on the Mac.)
 - The human was never the threat being contained. Human tools that hold credentials (`kubectl`, `helm`, `docker`) are a risk only if an agent can use them. That is solved where the agent runs, not by removing them from the person.
 
 ## Decision
@@ -15,7 +15,7 @@ The Mac stays a full development machine for the person. Agents run in the most 
 | Mode | Install | Who works there | Use when |
 |---|---|---|---|
 | Native | `make bootstrap`, `make dotfiles`, `make dev`, and `make work` or `make personal` | The person | Always available. Xcode, VPN, corporate SSO and registries, Kubernetes; containers only where a container VM is allowed |
-| Isolated | add `make vm`, then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, arm64 Linux) |
+| Isolated | add `make vm`, then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, Linux on arm64 or amd64 through Rosetta) |
 | Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited, the agent is approved, and the Mac holds nothing the agent must not read. Weaker than the others: see below |
 | Remote | an employer devbox, Codespaces or a cloud agent | Agents and people | Corporate-network work, amd64 or heavy builds, repositories that must not share a trust domain |
 
@@ -40,7 +40,7 @@ Answer in order and stop at the first that settles it.
 | Xcode, signing, macOS UI tests | Yes | No | Builds possibly, if Xcode's caches are made writable. Never signing | macOS runners |
 | VPN, internal DNS, private registries | Yes | No: blocked by design | Each new host is a prompt; TLS-intercepting proxies can break sandboxed tools | Depends on the environment |
 | Containers | Podman (work) or OrbStack (personal) with the Docker CLI | Rootless Podman inside the guest | Not inside the sandbox. Run them yourself | Usually |
-| linux/amd64 images | `docker buildx`; Podman and OrbStack emulate amd64 | arm64 only | Through you | Native amd64 runners |
+| linux/amd64 images | `docker buildx`; Podman and OrbStack emulate amd64 | Through Rosetta: Podman manifests or Buildx, then pull back each platform | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
 | Kubernetes, Terraform, cloud CLIs | Yes, with your credentials | None enrolled | Credential paths are denied | Per company policy |
 
 ## Sandboxed host agents
@@ -81,12 +81,14 @@ Only the guest has a fixed storage envelope. Native work grows the Mac's own vol
 | Python package cache | `uv cache dir` | `uv cache prune` |
 | Container images and build cache | `docker system df` (or `podman system df`) | `docker builder prune`, then `docker image prune`; add `--volumes` only after checking what the volumes hold |
 | Local Kubernetes clusters | `kind get clusters` | `kind delete cluster --name NAME` |
+| Simulator runtimes for old iOS versions | `xcrun simctl runtime list` | `xcrun simctl runtime delete ID` |
+| The Podman machine or OrbStack disk | `podman machine inspect`, OrbStack settings | prune inside it first; deleting the machine also deletes its volumes |
 
 These hold work, so never clear them by size, age or folder name:
 
 - Git worktrees made by agent apps, such as `~/.codex/worktrees` and `.claude/worktrees` inside projects. Each can carry commits, stashes or files that exist nowhere else. In each one check `git status` and `git log --branches --not --remotes`, then remove it through the app or with `git worktree remove`.
 - Container volumes, Xcode Archives (they hold the symbols for shipped builds), and anything under `~/Developer`.
-- The guest image under `~/.devbox`. Use `./scripts/devctl status` and `devctl backup`; never delete its files by hand.
+- The guest image under `~/.devbox`. Use `./scripts/devctl status` and `devctl backup`; never delete its files by hand. Space freed inside the guest is not handed back to the Mac automatically; the image stays within its fixed 48 GiB. Compacting the detached image has not been tested here, so take a verified backup before trying it.
 
 ## Tools kept for people
 

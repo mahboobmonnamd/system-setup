@@ -126,7 +126,10 @@ chmod 0755 /usr/local/sbin/devbox-rosetta
 cat > /etc/systemd/system/devbox-rosetta.service <<'UNIT'
 [Unit]
 Description=Register Rosetta for linux/amd64 programs
+# systemd-binfmt unregisters every entry when it restarts, for example after a
+# package adds a binfmt.d file; PartOf runs this again after it.
 After=systemd-binfmt.service
+PartOf=systemd-binfmt.service
 
 [Service]
 Type=oneshot
@@ -134,7 +137,7 @@ RemainAfterExit=yes
 ExecStart=/usr/local/sbin/devbox-rosetta
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=multi-user.target systemd-binfmt.service
 UNIT
 systemctl daemon-reload
 systemctl enable devbox-rosetta.service

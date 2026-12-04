@@ -40,7 +40,7 @@ cmux on the Mac, then `devctl shell`, then Herdr inside the guest. Running the m
 
 Claude Code and Codex are both installed in the guest. Autonomy comes from the VM boundary: inside it either agent may run without approval prompts. Claude Code documents that mode for isolated environments; this guest still has public HTTPS egress, so a prompt-injected agent can transmit anything the `agent` account can read. Limit what is enrolled there. [Claude Code permission modes](https://code.claude.com/docs/en/permission-modes)
 
-Process control has three levels: a systemd scope per task run, `devctl stop --force` for the whole guest, and fixed VM limits on CPU, memory and disk. Tasks are not given individual memory quotas; one task can starve another inside the guest, never the Mac beyond the VM's allocation.
+Process control has three levels: a systemd scope per task run, `devctl stop --force` for the whole guest, and fixed VM limits on CPU, memory and disk. Each run is capped at 75% of guest memory and 8192 processes, so one run cannot take everything, but concurrent tasks share the rest: one task can still slow or starve another inside the guest, never the Mac beyond the VM's allocation. Containers and `systemd-run --user` jobs are outside the run's scope.
 
 The 48 GiB image and 65 GiB start reserve remain fixed. Presets are small (2 CPUs, 6 GiB RAM, 30 GiB disk), standard (4 CPUs, 8 GiB, 30 GiB) and large (6 CPUs, 12 GiB, 40 GiB). Disk growth is supported, shrinking is not. [Lima edit](https://lima-vm.io/docs/reference/limactl_edit/) · [Lima disk resizing](https://lima-vm.io/docs/config/disk/)
 

@@ -469,6 +469,34 @@ class RetirementTests(WorkspaceFixture):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(b"disposable", result.stderr)
 
+    def test_a_relative_worktree_record_still_blocks_finish_and_cleanup(self):
+        worktree = self.checkout.parent / "cache/tmp/experiment"
+        self.g("worktree", "add", "-q", "-b", "side", str(worktree))
+        # Newer Git (worktree.useRelativePaths) stores the record relative to itself.
+        record = next((self.checkout / ".git/worktrees").iterdir()) / "gitdir"
+        record.write_text(os.path.relpath(worktree / ".git", record.parent) + "\n")
+        result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
+        self.assertIn(b"disposable", result.stderr)
+        (self.checkout.parent / "released").touch()
+        subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "tracked").exists())
+
+    def test_cleanup_keeps_a_worktree_that_another_repository_put_in_the_cache(self):
+        other = self.base / "elsewhere"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(other)], check=True)
+        worktree = self.checkout.parent / "cache/tmp/foreign"
+        self.git(other, "worktree", "add", "-q", "-b", "foreign", str(worktree))
+        (self.checkout.parent / "released").touch()
+        result = subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "tracked").exists())
+        self.assertIn(b"worktree", result.stderr)
+
+    def test_export_refuses_when_git_cannot_read_the_config(self):
+        with open(self.checkout / ".git/config", "a") as config:
+            config.write("[core\n\tworktree = /elsewhere\n")
+        result = subprocess.run(self.command("export", "task"), capture_output=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_list_shows_interrupted_removals_and_unmanaged_entries(self):
         (self.root / ".removing-old-123").mkdir()
         (self.root / "notes.txt").write_text("mine")

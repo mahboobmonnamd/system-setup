@@ -208,19 +208,27 @@ def registered_worktrees(checkout):
     paths = []
     try:
         for record in records.iterdir():
-            # gitdir names the worktree's own .git file.
+            # gitdir names the worktree's own .git file, absolute or relative to the record.
             gitdir = (record / "gitdir").read_text(errors="surrogateescape").strip()
-            paths.append(Path(gitdir).parent.resolve())
+            paths.append((record / gitdir).parent.resolve())
     except OSError as error:
         raise WorkspaceError(f"Unreadable worktree records in {records}: {error}") from error
     return [path for path in paths if path.exists() and path != checkout.resolve()]
 
 
-def require_no_scratch_worktree(root, name):
+def require_no_scratch_worktree(root, name, *, any_repository=False):
     scratch = ((root / name / "cache").resolve(), short_temporary(root, name).resolve())
     for path in registered_worktrees(root / name / "checkout"):
         if any(path.is_relative_to(base) for base in scratch):
             raise WorkspaceError(f"A linked worktree is in disposable storage; move or remove it first: {path}")
+    if any_repository:
+        # Any repository can register a worktree here, and its records live elsewhere.
+        # A linked worktree is marked by a .git file; ordinary clones (tool caches) use a directory.
+        for base in scratch:
+            for current, directories, files in os.walk(base, onerror=walk_failure):
+                if ".git" in files:
+                    raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
+                                         f"first: {current}")
 
 
 def run(args, root, task, lock):
@@ -326,7 +334,7 @@ def clean_task(name, root, root_fd, retention):
         if cache is None or not stat.S_ISDIR(cache.st_mode):
             return
         if time.time() - released.st_mtime >= retention:
-            require_no_scratch_worktree(root, name)
+            require_no_scratch_worktree(root, name, any_repository=True)
             try:
                 shutil.rmtree("cache", dir_fd=task)
             except PermissionError:
@@ -488,9 +496,12 @@ def export(args, root, task):
         for path in registered_worktrees(checkout):
             if not path.is_relative_to(base.resolve()):
                 raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
-        if subprocess.run(["git", "-C", str(checkout), "config", "--get", "core.worktree"],
-                          capture_output=True).returncode == 0:
+        found = subprocess.run(["git", "-C", str(checkout), "config", "--get", "core.worktree"],
+                               capture_output=True).returncode
+        if found == 0:
             raise WorkspaceError("core.worktree points the repository elsewhere; archive that tree first")
+        if found != 1:  # 1 means unset; anything else means Git could not read the config
+            raise WorkspaceError("Git could not read the repository configuration; back up the whole guest instead")
         try:
             borrowed = (checkout / ".git/objects/info/alternates").read_text(errors="surrogateescape")
         except FileNotFoundError:
