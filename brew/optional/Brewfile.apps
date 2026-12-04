@@ -1,0 +1,10 @@
+# Explicit opt-in: brew bundle --file=brew/optional/Brewfile.apps
+cask "visual-studio-code"
+cask "ghostty"
+cask "google-chrome"
+cask "discord"
+cask "android-studio"
+cask "raspberry-pi-imager"
+cask "utm"
+cask "ollama-app"
+brew "cocoapods"
