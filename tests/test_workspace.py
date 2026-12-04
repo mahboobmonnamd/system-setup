@@ -521,6 +521,7 @@ class RetirementTests(WorkspaceFixture):
         module = self.checkout.parent / "cache/uv/git/dep/sub"
         module.mkdir(parents=True)
         (module / ".git").write_text("gitdir: ../.git/modules/sub\n")
+        subprocess.run(["git", "init", "-q", "--bare", str(module.parent / ".git/modules/sub")], check=True)
         (self.checkout.parent / "released").touch()
         self.cli("clean", "--min-age-days", "0")
         self.assertFalse(module.exists())
@@ -547,6 +548,29 @@ class RetirementTests(WorkspaceFixture):
         result = subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
         self.assertTrue((worktree / "tracked").exists())
         self.assertIn(b"worktree", result.stderr)
+
+    def test_a_worktree_added_from_inside_a_submodule_still_blocks_cleanup(self):
+        superproject = self.base / "super"
+        subprocess.run(["git", "clone", "-q", str(self.repo), str(superproject)], check=True)
+        subprocess.run(["git", "-C", str(superproject), "-c", "protocol.file.allow=always", "submodule",
+                        "add", "-q", str(self.repo), "sub"], check=True, env=self.env)
+        worktree = self.checkout.parent / "cache/tmp/wt"
+        self.git(superproject / "sub", "worktree", "add", "-q", "-b", "f2", str(worktree))
+        (worktree / "precious").write_text("uncommitted")
+        result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
+        self.assertIn(b"disposable", result.stderr)
+        (self.checkout.parent / "released").touch()
+        subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "precious").exists())
+
+    def test_an_unreadable_cache_directory_names_the_remedy(self):
+        locked = self.checkout.parent / "cache/tool/locked"
+        locked.mkdir(parents=True)
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        result = subprocess.run(self.command("finish", "task"), capture_output=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"chmod -R u+rX", result.stderr)
 
     def test_list_does_not_call_a_hand_made_directory_a_reservation(self):
         (self.root / "hand-made").mkdir()

@@ -21,7 +21,7 @@ Task directories have separate checkout, metadata and cache paths. A checkout
 belongs exclusively to its task and has its own Git object database. Only
 `remove` deletes a checkout, under the checks below. Nothing deletes an
 interrupted checkout. Failed or interrupted provisioning leaves an
-incomplete reservation, which can be inspected with `list`. A task-named directory that `start` did not create is listed as `unmanaged`, not incomplete. Inspect it and use
+incomplete reservation, which can be inspected with `list`. A task-named directory with none of the files `start` creates is listed as `unmanaged`, not incomplete. Inspect it and use
 a new task ID for a retry. `list` also shows any entry in the managed root that
 is not a task, as `unmanaged`, and the directory an interrupted `remove` leaves,
 as `interrupted-removal`. Only `remove` creates that directory, after its checks

@@ -228,10 +228,14 @@ def require_no_scratch_worktree(root, name, *, any_repository=False):
         for base in scratch:
             if not os.path.lexists(base):  # nothing there yet, so nothing to protect
                 continue
-            for current, directories, files in os.walk(base, onerror=walk_failure):
-                if ".git" in files and is_linked_worktree(Path(current) / ".git"):
-                    raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
-                                         f"first: {current}")
+            try:
+                for current, directories, files in os.walk(base, onerror=walk_failure):
+                    if ".git" in files and is_linked_worktree(Path(current) / ".git"):
+                        raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
+                                             f"first: {current}")
+            except OSError as error:
+                raise WorkspaceError(f"Could not check {base} for worktrees ({error}); "
+                                     f"make it readable with: chmod -R u+rX {base}") from error
 
 
 def is_linked_worktree(dot_git):
@@ -241,10 +245,13 @@ def is_linked_worktree(dot_git):
         return True  # unreadable: assume it matters
     if not text.startswith("gitdir:"):
         return True
-    parts = Path(text[len("gitdir:"):].strip()).parts
-    pairs = set(zip(parts, parts[1:]))
-    # Only .git/modules/NAME is a submodule; anything else, bare-repository worktrees included, is kept.
-    return (".git", "modules") not in pairs or (".git", "worktrees") in pairs
+    # Decide as Git does: a linked worktree's Git directory has a commondir file; a
+    # submodule's is a whole repository without one. Anything unclear is kept.
+    gitdir = dot_git.parent / text[len("gitdir:"):].strip()
+    try:
+        return (gitdir / "commondir").exists() or not (gitdir / "HEAD").is_file()
+    except OSError:
+        return True
 
 
 def run(args, root, task, lock):
