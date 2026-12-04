@@ -7,7 +7,7 @@
 set -euo pipefail
 
 # Machine-specific choices can be supplied on the command line, without committing them.
-DOCK_SIZE=${DOCK_SIZE:-48}
+DOCK_SIZE=${DOCK_SIZE:-56}
 DOCK_POSITION=${DOCK_POSITION:-bottom}
 DOCK_AUTOHIDE=${DOCK_AUTOHIDE:-false}
 CURATED_DOCK=${CURATED_DOCK:-0}
