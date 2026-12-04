@@ -648,6 +648,23 @@ class HostPolicyTests(unittest.TestCase):
         self.assertEqual([backup.read_text() for backup in backups], ["previous"])
         self.assertTrue((home / ".config/cmux/cmux.json").is_symlink())
 
+    def test_host_config_reports_settings_that_would_reopen_the_clipboard(self):
+        for relative in (".config/ghostty/config.ghostty",
+                         "Library/Application Support/com.mitchellh.ghostty/config"):
+            home = Path(tempfile.mkdtemp(dir=self.vm.mount))
+            override = home / relative
+            override.parent.mkdir(parents=True)
+            env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+            for setting, status in (("clipboard-read = allow", 1), ("  clipboard-write=allow", 1),
+                                    ('clipboard-read = "deny"\n# clipboard-read = allow', 0)):
+                override.write_text(setting + "\n")
+                result = subprocess.run(["bash", ROOT / "scripts/host_config.sh"], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, status, setting + result.stderr)
+                self.assertEqual(override.read_text(), setting + "\n")
+                if status:
+                    self.assertIn(str(override), result.stderr)
+
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             devctl.parse_args(["exec", "true"])

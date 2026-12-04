@@ -5,9 +5,11 @@
 brew "podman"              # container engine: podman machine init && podman machine start
 cask "podman-desktop"
 
-# Uncomment only what your company approves. Licence permits business use.
+# Uncomment only what your company approves. No ban on business use was found;
+# docs/applications.md gives the conditions.
 # cask "rancher"           # Rancher Desktop, instead of Podman
 # cask "obsidian"
+# cask "brave-browser"     # terms say "personal" licence, but enterprise policies are documented
 # cask "google-chrome"
 # cask "visual-studio-code"
 # cask "bitwarden"         # prefer the company password manager for work secrets

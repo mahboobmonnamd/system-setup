@@ -30,4 +30,18 @@ if command -v herdr >/dev/null 2>&1; then
   herdr plugin link "$HOME/.config/herdr/plugins/pane-numbers" ||
     echo "Pane numbers (Ctrl-a q) not linked; run make herdr-plugins inside Herdr." >&2
 fi
+# Ghostty and cmux also read these files, which can override the linked clipboard
+# settings. They are reported, never edited.
+unsafe=0
+support="$HOME/Library/Application Support/com.mitchellh.ghostty"
+for override in "$HOME/.config/ghostty/config.ghostty" "$support/config" "$support/config.ghostty"; do
+  [[ -f $override ]] || continue
+  if grep -E '^[[:space:]]*clipboard-(read|write)[[:space:]]*=' "$override" |
+    grep -qvE '=[[:space:]]*"?(deny|ask)"?[[:space:]]*$'; then
+    echo "Remove the clipboard settings that allow guest access from: $override" >&2
+    unsafe=1
+  fi
+done
+
 echo "Linked cmux, Herdr and Ghostty settings."
+exit "$unsafe"

@@ -58,20 +58,27 @@ else
   LINE="brew \"$NAME\""
 fi
 
-# Warn if the same name is already tracked in a different Brewfile.
+# True only for an active entry of this kind; commented suggestions do not count.
+tracked() {
+  awk -v kind="${LINE%% *}" -v name="\"$NAME\"" '
+    $1 == kind { value = $2; sub(/,$/, "", value); sub(/#.*/, "", value); if (value == name) found = 1 }
+    END { exit !found }' "$1"
+}
+
+# Warn if the same package is already tracked in a different Brewfile.
 shopt -s nullglob
 for other in "$BREW_DIR"/Brewfile.*; do
   [[ "$other" == "$FILE" ]] && continue
   [[ "$other" == *.example ]] && continue
   [[ "$other" == *.dumped ]] && continue
-  if grep -qF "\"$NAME\"" "$other"; then
+  if tracked "$other"; then
     echo "warning: \"$NAME\" also listed in $(basename "$other")" >&2
   fi
 done
 shopt -u nullglob
 
-# Record it (dedup on the quoted name so `brew "x"`/`cask "x"` both match).
-if grep -qF "\"$NAME\"" "$FILE"; then
+# Record it once.
+if tracked "$FILE"; then
   echo "already tracked in Brewfile.$TARGET — nothing to add"
   exit 0
 fi

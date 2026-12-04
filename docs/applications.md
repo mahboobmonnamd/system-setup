@@ -27,15 +27,15 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
 | Podman, Podman Desktop | Free | Apache-2.0 (Podman also includes GPL parts) | installed | [licence](https://github.com/podman-desktop/podman-desktop/blob/main/LICENSE) |
 | Rancher Desktop | Free | Apache-2.0 | commented alternative | [licence](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) |
-| OrbStack | **Paid** | Free tier is personal, non-commercial | excluded | [licensing](https://docs.orbstack.dev/licensing) |
+| OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
 | Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | excluded | [licence](https://docs.docker.com/subscription/desktop-license/) |
-| Tailscale | **Paid** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
+| Tailscale | **Paid for commercial use** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
 | Obsidian | Free | Commercial licence now optional | commented | [licence](https://obsidian.md/license) |
 | Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
 | Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | commented | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
 | Loop, Finicky | Free | GPL-3.0, MIT | commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
-| Brave | Unclear | Licence is worded "personal"; no ban or permission found | excluded | [terms](https://brave.com/terms-of-use/) |
+| Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | commented | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
 | Discord | Unclear | Licence is worded "personal"; no ban or permission found | excluded | [terms](https://discord.com/terms) |
 | Google Drive, personal account | Unclear | Keep company data in an employer-managed account | excluded | [terms](https://policies.google.com/terms) |
 | Slack | Not checked | Use the employer's workspace | commented | |

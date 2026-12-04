@@ -21,7 +21,7 @@ help:
 	@echo "Guest VM          scripts/devctl up | status | shell | run | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
-	@echo "make host-config  link cmux, Herdr and Ghostty settings"
+	@echo "make host-config  cmux, Herdr, Ghostty settings; required before agent sessions"
 	@echo "make dotfiles     install shell tools and link dotfiles"
 	@echo "make personal     applications for the personal Mac (includes OrbStack)"
 	@echo "make work         applications for a company laptop (Podman, no OrbStack)"

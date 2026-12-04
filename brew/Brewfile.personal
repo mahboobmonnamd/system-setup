@@ -1,5 +1,6 @@
-# Personal Mac only (make personal). Do not use on a company laptop:
-# OrbStack and Tailscale's free plan are for non-commercial use.
+# Personal profile (make personal). Do not use on a company laptop.
+# The free tiers of OrbStack and Tailscale follow the USE, not who owns the Mac:
+# paid, freelance, client or employer work on this machine needs a licence.
 # Human-operated. Never give a guest or agent a container engine socket.
 cask "bitwarden"
 cask "brave-browser"

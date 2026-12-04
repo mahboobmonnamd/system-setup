@@ -23,11 +23,13 @@ make host-config
 
 Choose `small`, `standard` or `large` with `./scripts/devctl configure PROFILE`. Run it before first boot to set the initial resources, or stop the guest first to migrate its CPU and memory settings. Disk growth is capped at 40 GiB inside the fixed 48 GiB image; Lima does not safely shrink a primary disk. Back up the stopped image before selecting a preset that grows it. The 65 GiB host free-space check remains the same for each profile.
 
-Optional host additions are separate, explicit targets:
+`make host-config` is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. Without it Ghostty's defaults let terminal output, including a guest's, write to the Mac clipboard without asking. It fails and names the file if another Ghostty config would re-allow clipboard access. Other terminals need equivalent settings.
+
+Host additions are separate, explicit targets:
 
 | Command | Adds |
 |---|---|
-| `make host-config` | Links the tracked cmux, Herdr and Ghostty-theme settings. Existing files are renamed. |
+| `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection. Existing files are renamed. |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
 | `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack and backup/secret tools. |
 | `make work` | Company laptop only: Podman and Podman Desktop; other applications commented until approved. |

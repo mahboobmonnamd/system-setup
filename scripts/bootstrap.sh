@@ -45,4 +45,5 @@ fi
 info "Host packages"
 "$BREW" bundle --file="$REPO_ROOT/brew/Brewfile.host"
 echo "Host bootstrap finished. Run ./scripts/devctl up to create and provision the guest."
-echo "Optional: make host-config (cmux and Herdr settings), make dotfiles, then make work or make personal."
+echo "Before the first agent session: make host-config (terminal clipboard protection)."
+echo "Optional: make dotfiles, then make work or make personal."
