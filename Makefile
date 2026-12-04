@@ -13,7 +13,7 @@ PROFILE ?=
 
 .PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
 	dotfiles stow unstow macos touchid guide add check \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
@@ -34,6 +34,7 @@ help:
 	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
 	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
 	@echo "make unstow       remove those symlinks"
+	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
 	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
@@ -120,6 +121,9 @@ macos:
 
 touchid:
 	bash scripts/touchid_sudo.sh
+
+health:
+	bash scripts/health.sh
 
 guide:
 	open docs/guide/index.html
