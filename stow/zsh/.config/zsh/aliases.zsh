@@ -93,3 +93,11 @@ alias zshconfig='$EDITOR ~/.zshrc'
 alias aliasconfig='$EDITOR ~/.config/zsh/aliases.zsh'
 alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
 # Extra git helpers (gco-fzf, gbd-fzf, gpr, gundo, gstats) live in functions.zsh
+
+# Isolated guest shortcuts (run from plain cmux, not host Herdr).
+alias devshell='devctl shell'
+alias devstatus='devctl status'
+alias devup='devctl up'
+alias devqualify='devctl qualify'
+alias functionconfig='$EDITOR ~/.config/zsh/functions.zsh'
+alias exportconfig='$EDITOR ~/.config/zsh/exports.zsh'
