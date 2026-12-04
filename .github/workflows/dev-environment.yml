@@ -77,7 +77,9 @@ jobs:
           make dev
           make vm
           make personal
+          command -v tofu
           make work
+          command -v terraform
       - name: Link settings and dotfiles into an empty home, twice
         run: |
           home="$RUNNER_TEMP/home"
