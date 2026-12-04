@@ -38,7 +38,7 @@ install() {
   <key>ProgramArguments</key>
   <array>
     <string>/bin/bash</string>
-    <string>${SYNC}</string>
+    <string>$(xml "$SYNC")</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -50,9 +50,9 @@ install() {
   <key>RunAtLoad</key>
   <true/>
   <key>StandardOutPath</key>
-  <string>${HOME}/Library/Logs/obsidian-vault-sync.launchd.out.log</string>
+  <string>$(xml "$HOME")/Library/Logs/obsidian-vault-sync.launchd.out.log</string>
   <key>StandardErrorPath</key>
-  <string>${HOME}/Library/Logs/obsidian-vault-sync.launchd.err.log</string>
+  <string>$(xml "$HOME")/Library/Logs/obsidian-vault-sync.launchd.err.log</string>
 </dict>
 </plist>
 EOF

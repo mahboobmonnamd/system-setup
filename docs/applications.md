@@ -43,7 +43,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Discord | Unclear | Licence is worded "personal"; no ban or permission found | excluded | [terms](https://discord.com/terms) |
 | Google Drive, personal account | Unclear | Keep company data in an employer-managed account | excluded | [terms](https://policies.google.com/terms) |
 | Slack | Not checked | Use the employer's workspace | commented | |
-| age, sops, restic, rclone | Free | Open source; listed as personal because they serve the personal infrastructure role | add if needed | `brew info` |
+| age, sops, restic, rclone | Free | Open source; listed in the personal manifest, not needed for work | add if needed | `brew info` |
 
 ## Agent accounts for work
 

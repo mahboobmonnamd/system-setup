@@ -42,7 +42,7 @@ The shell also *trains* you: type a command that has an alias and
 
 Your notes vault is a private git repository kept outside this tree, by default
 `~/Documents/Notes`. The app is installed by `make personal`. To use another
-vault or daily-note folder, set `OBSIDIAN_VAULT` and `OBSIDIAN_DAILY_DIR` in the
+vault or daily-note folder, export `OBSIDIAN_VAULT` and `OBSIDIAN_DAILY_DIR` in the
 ignored `~/.config/zsh/env.local.zsh` (see `env.local.zsh.example`).
 
 After `make stow`:
@@ -55,7 +55,9 @@ After `make stow`:
 | `obsync` | Commit and push the vault to GitHub |
 
 Turn on hourly backup with `make obsidian-sync-install`. It records the vault
-path set at install time, so install again after moving the vault. Short
+path set at install time, so install again after moving the vault. A sync agent
+installed by an earlier revision has another label and no recorded path: unload
+it, delete its plist from `~/Library/LaunchAgents`, then install again. Short
 cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
 ## Ghostty (terminal)
