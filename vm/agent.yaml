@@ -2,8 +2,8 @@
 # Ubuntu template supplies the image; no host home or SSH agent is shared.
 base:
 - template://ubuntu
+plain: true
 mounts: []
-mountTypesUnsupported: []
 ssh:
   forwardAgent: false
   loadDotSSHPubKeys: false
@@ -23,7 +23,7 @@ provision:
     #!/bin/bash
     set -eux
     apt-get update
-    apt-get install -y git curl ca-certificates build-essential pkg-config zsh tmux neovim ripgrep fd-find jq python3 docker.io
+    apt-get install -y git curl ca-certificates build-essential pkg-config zsh tmux neovim ripgrep fd-find jq python3 uidmap slirp4netns fuse-overlayfs
     install -d -m 0755 /workspace
     # Separate non-sudo execution account; do not add to docker group.
     id agent >/dev/null 2>&1 || useradd -m -s /bin/bash agent
