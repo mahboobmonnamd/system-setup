@@ -29,11 +29,9 @@ brew "difftastic"     # syntax-aware diff
 brew "xh"             # HTTP client
 brew "git-absorb"     # fixup commits
 
-# --- Containers: clients only. The engine comes from the profile:
-#     work -> Podman (podman machine), personal -> OrbStack. Docker Desktop is not used.
-brew "docker"         # CLI, Apache-2.0; talks to Podman's or OrbStack's socket
-brew "docker-compose"
-brew "docker-buildx"  # multi-platform builds (linux/amd64 on Apple Silicon)
+# --- Containers: one Docker engine per Mac, from the profile: OrbStack
+#     (personal, bundles docker, compose and buildx) or Colima (work, commented
+#     until IT approves a VM). Docker Desktop is not used.
 brew "lazydocker"     # alias lzd
 brew "dive"           # image layers
 
@@ -45,7 +43,7 @@ brew "k9s"
 brew "helm"
 brew "kustomize"
 brew "stern"
-brew "kind"           # local clusters on Podman or OrbStack
+brew "kind"           # local clusters on OrbStack or Colima
 
 # --- Infrastructure as code ---------------------------------------------------
 brew "opentofu"       # MPL-2.0. Terraform itself is BUSL-1.1: see docs/applications.md

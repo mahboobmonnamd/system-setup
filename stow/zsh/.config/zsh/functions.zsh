@@ -75,7 +75,7 @@ y() {
 # Inside tmux, prefer Ctrl-a T — same picker, popup layout.
 tm() {
   if ! command -v sesh >/dev/null 2>&1; then
-    echo "sesh not installed — brew install sesh (or make brew)" >&2
+    echo "sesh not installed — brew install tmux sesh" >&2
     return 1
   fi
   local session

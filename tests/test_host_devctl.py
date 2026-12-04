@@ -681,11 +681,15 @@ class HostPolicyTests(unittest.TestCase):
         self.assertFalse(work & {'cask "orbstack"', 'cask "docker"', 'cask "docker-desktop"',
                                  'cask "tailscale-app"', 'cask "discord"', 'cask "google-drive"',
                                  'cask "brave-browser"', 'brew "hashicorp/tap/terraform"'})
-        # Podman runs a VM, so a company laptop gets it only after IT approves one.
-        self.assertNotIn('brew "podman"', work)
-        self.assertRegex((ROOT / "brew/Brewfile.work").read_text(), r'(?m)^# brew "podman"')
-        self.assertIn('brew "docker"', work)
-        self.assertIn('cask "orbstack"', active("Brewfile.personal"))
+        # Colima runs a VM, so a company laptop gets an engine only after IT approves one.
+        # Each Mac has one Docker engine: no second engine or bundled CLI is installed beside it.
+        self.assertFalse(work & {'brew "colima"', 'brew "podman"', 'brew "docker"'})
+        for line in ("colima", "docker", "docker-compose", "docker-buildx"):
+            self.assertRegex((ROOT / "brew/Brewfile.work").read_text(), rf'(?m)^# brew "{line}"$')
+        personal = set().union(*(active(f"Brewfile.{name}") for name in ("host", "shell", "dev", "vm", "personal")))
+        self.assertIn('cask "orbstack"', personal)
+        self.assertFalse(personal & {'brew "colima"', 'brew "podman"', 'brew "docker"',
+                                     'brew "docker-compose"', 'brew "docker-buildx"'})
         for profile in ("work", "personal"):
             plan = subprocess.run(["make", "-n", profile], cwd=ROOT, check=True,
                                   capture_output=True, text=True).stdout
@@ -699,7 +703,7 @@ class HostPolicyTests(unittest.TestCase):
         for tool in ("kubecolor", "lazydocker"):
             self.assertIn(tool, aliases)
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
-        for tool in ("kubernetes-cli", "helm", "k9s", "docker-buildx", "mise", "shellcheck"):
+        for tool in ("kubernetes-cli", "helm", "k9s", "kind", "mise", "shellcheck"):
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
         self.assertNotRegex(dev, r'(?m)^cask ')
 

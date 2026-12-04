@@ -1,5 +1,5 @@
 #!/bin/bash
-# Link only the cmux, Herdr and Ghostty-theme settings into HOME. Existing files
+# Link only the cmux, Herdr (and its pane-numbers plugin) and Ghostty settings into HOME. Existing files
 # are renamed, never overwritten. Needs no extra packages.
 set -euo pipefail
 

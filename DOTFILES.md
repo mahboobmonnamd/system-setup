@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only cmux, Herdr and the Ghostty theme and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The tmux, Kubernetes and Docker keybindings below apply only if you add those tools.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux, Herdr (with its pane-numbers plugin) and Ghostty configs and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer; tmux and sesh are not installed, so their aliases and keys apply only after `brew install tmux sesh && make stow PACKAGES=tmux`.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -12,15 +12,14 @@ The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
 · local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for shell, tmux, herdr/cmux, nvim, lazygit, lazydocker, yazi, k9s, git, and
-Ghostty with keybinds and drills from *this* setup.
+Separate pages for shell, herdr/cmux, nvim, lazygit, lazydocker, yazi, k9s, git, Obsidian,
+tmux (opt-in) and Ghostty with keybinds and drills from *this* setup.
 
 | Command | What |
 |---|---|
 | `z <name>` | jump to any directory you've visited (zoxide) |
 | `Ctrl-R` | fuzzy-search all shell history (atuin) |
 | `Ctrl-T` / `Alt-C` | fuzzy-pick files / cd into dirs with preview (fzf) |
-| `tn` / `ta` / `tl` / `tk` / `tm` | tmux new / attach / list / kill / sesh picker |
 | `hn` / `ha` / `hl` / `hk` / `hksv` | Herdr session new-or-attach / attach / list / stop / stop server |
 | `hr` / `hrr` | Herdr default attach / reload config |
 | `ll` / `la` / `lt` | rich file listing / all / tree (eza) |
@@ -95,9 +94,9 @@ out below and in `docs/guide/herdr.html` / `tmux.html`):
 | `Ctrl-a r` | reload config |
 | `Cmd+I` / `Cmd+Shift+U` | cmux notifications / jump to unread tab (**diff:** tmux activity/bell; inside Herdr prefer `Ctrl-a u`) |
 
-Use **Ghostty + tmux** only for classic non-agent shell work (`tn` / `ta` / `tm`).
+## tmux, opt-in — prefix is `Ctrl-a` (classic / non-agent)
 
-## tmux — prefix is `Ctrl-a` (classic / non-agent)
+Not installed by any target: `brew install tmux sesh && make stow PACKAGES=tmux`.
 
 Sessions from the shell: `tn name` / `ta name` / `tl` / `tk name`, or `tm`
 for the sesh fuzzy picker. Inside tmux, `Ctrl-a T` is the same picker.
@@ -141,7 +140,6 @@ to avoid a bare `tmux` race; restore manually with `Ctrl-a Ctrl-r`.
 Language support (LSP, formatting, debugging) comes from LazyVim extras —
 TypeScript, Go, Rust, Python, YAML, Docker, JSON, Markdown — configured in
 `stow/nvim/.config/nvim/lazyvim.json`. Servers auto-install on first launch.
-Claude Code integration via the `ai.claudecode` extra.
 
 ## Git — multi-account identities
 
@@ -186,12 +184,12 @@ the Brewfile once it earns frequent use.
 
 | Need | Install |
 |---|---|
-| Terraform work | `brew install opentofu tflint` (MPL fork; license-safe) |
+| Terraform linting | `brew install tflint` (OpenTofu itself comes with `make dev`) |
 | Scan image/IaC for CVEs & secrets | `brew install trivy` |
 | Dockerfile linting | `brew install hadolint` |
 | Validate k8s manifests offline | `brew install kubeconform` |
 | Cluster sanity audit | `brew install popeye` |
-| Encrypt secrets in a git repo (GitOps) | `brew install sops age` |
+| Encrypt secrets in a git repo (GitOps) | `brew install sops age` (already in `make personal`) |
 | Shared per-project git hooks | `brew install lefthook` |
 | Large files in a repo | `brew install git-lfs && git lfs install` |
 | Release Go binaries | `brew install goreleaser` |
@@ -224,7 +222,7 @@ mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
 
 ## Containers & k8s
 
-Development containers run rootless in the guest. On the personal infrastructure host, `make personal` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). A company laptop uses Podman from `make work` instead. Never expose an engine socket to a guest or agent.
+Development containers run rootless in the guest. On the personal infrastructure host, `make personal` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). A company laptop uses Colima from `make work` instead, once IT approves a VM. Never expose an engine socket to a guest or agent.
 
 ## Mac-level setup
 
@@ -234,16 +232,20 @@ Deliberately minimal: Spotlight stays as the launcher.
   Accessibility permission
 - `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
   vim), tap-to-click, three-finger drag, Finder path/status bars + list view,
-  Dock autohide, screenshots to ~/Screenshots. Run it yourself; log out/in after.
+  Dock always shown with instant reveal settings, screenshots to ~/Screenshots. Run it yourself; log out/in after.
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
 ## Repo layout
 
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
-brew/               Brewfile.{host,shell,work,personal}
+brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
 stow/               one package per tool: zsh, starship, ghostty, cmux,
-                    herdr, git, lazygit, tmux, nvim, atuin, ssh
+                    herdr, git, lazygit, tmux, nvim, atuin, ssh, finicky
+scripts/devctl      the agent guest: up, status, shell, run, exec, archive, backup, stop
+scripts/workspace.py  guest-workspace, installed in the guest
+scripts/host_config.sh  make host-config
+agents/             sandboxed-host settings for Claude Code and Codex
 docs/guide/         HTML muscle-memory cheatsheets (make guide)
 scripts/brew_add.sh   make add — install a pkg and record it in a Brewfile
 scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap

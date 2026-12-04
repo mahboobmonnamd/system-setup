@@ -27,7 +27,7 @@ Answer in order and stop at the first that settles it.
 
 1. Does company policy allow coding agents at all, and with which accounts? If not, use native mode only.
 2. Does the company provide a managed environment, such as a remote devbox, a cloud agent or managed Claude Code settings? Use it. Managed settings override the templates here.
-3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Podman and every container engine on macOS also run a VM, so ask two separate questions: is a container engine approved, and is a general-purpose VM such as Lima approved? `make work` installs neither until you uncomment it.
+3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Every container engine on macOS, Colima and Podman included, also runs a VM, so ask two separate questions: is a container engine approved, and is a general-purpose VM such as Lima approved? `make work` installs neither until you uncomment it.
    - Both allowed: use isolated mode for agents and the approved engine for containers.
    - Only a container engine: uncomment it in `Brewfile.work`; agents go to remote or sandboxed host mode.
    - Neither: no local containers or guest. Build images and run agents remotely, or sandboxed on the host under step 4.
@@ -39,8 +39,8 @@ Answer in order and stop at the first that settles it.
 |---|---|---|---|---|
 | Xcode, signing, macOS UI tests | Yes | No | Builds possibly, if Xcode's caches are made writable. Never signing | macOS runners |
 | VPN, internal DNS, private registries | Yes | No: blocked by design | Each new host is a prompt; TLS-intercepting proxies can break sandboxed tools | Depends on the environment |
-| Containers | Podman (work) or OrbStack (personal) with the Docker CLI | Rootless Podman inside the guest | Not inside the sandbox. Run them yourself | Usually |
-| linux/amd64 images | `docker buildx`; Podman and OrbStack emulate amd64 | Through Rosetta: Podman manifests or Buildx, then pull back each platform | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
+| Containers | One Docker engine: OrbStack (personal) or Colima (work, once approved), with the Docker CLI, Compose and Buildx | Rootless Podman inside the guest, with the `docker` CLI and Compose | Not inside the sandbox. Run them yourself | Usually |
+| linux/amd64 images | `docker buildx` through Rosetta (OrbStack, or Colima with `--vz-rosetta`) | `podman build --platform ... --manifest` through Rosetta | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
 | Kubernetes, Terraform, cloud CLIs | Yes, with your credentials | None enrolled | Credential paths are denied | Per company policy |
 
 ## Sandboxed host agents
@@ -79,10 +79,10 @@ Only the guest has a fixed storage envelope. Native work grows the Mac's own vol
 | Simulators for removed runtimes | `xcrun simctl list devices unavailable` | `xcrun simctl delete unavailable` |
 | Unused runtime versions | `mise ls` | `mise prune` |
 | Python package cache | `uv cache dir` | `uv cache prune` |
-| Container images and build cache | `docker system df` (or `podman system df`) | `docker builder prune`, then `docker image prune`; add `--volumes` only after checking what the volumes hold |
+| Container images and build cache | `docker system df` | `docker builder prune`, then `docker image prune`; add `--volumes` only after checking what the volumes hold |
 | Local Kubernetes clusters | `kind get clusters` | `kind delete cluster --name NAME`, which also deletes the cluster's persistent volumes |
 | Simulator runtimes for old iOS versions | `xcrun simctl runtime list` | `xcrun simctl runtime delete ID` |
-| The Podman machine or OrbStack disk | `podman machine inspect`, OrbStack settings | prune inside it first; deleting the machine also deletes its volumes |
+| The Colima or OrbStack disk | `colima list`, OrbStack settings | prune inside it first; deleting the machine also deletes its volumes |
 
 These hold work, so never clear them by size, age or folder name:
 
@@ -92,9 +92,9 @@ These hold work, so never clear them by size, age or folder name:
 
 ## Tools kept for people
 
-`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; the Docker CLI with Compose and Buildx; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; and OpenTofu. The dotfiles' `k` and `lzd` aliases work again. Terraform returns on the personal Mac only, because it is BUSL-1.1 rather than open source.
+`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; and OpenTofu. The dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Terraform returns on the personal Mac only, because it is BUSL-1.1 rather than open source.
 
-These are still left out: host coding agents (commented lines only), extra VM engines (Colima, UTM, vfkit), local models, Android Studio, tmux and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+These are still left out: host coding agents (commented lines only), extra VM engines (Podman machine, Rancher Desktop, UTM, vfkit), local models, Android Studio, tmux and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
 
 ## Not established
 

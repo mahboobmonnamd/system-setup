@@ -45,12 +45,12 @@ Host additions are separate, explicit targets:
 
 | Command | Adds |
 |---|---|
-| `make dev` | Human-operated tools: mise, uv, linters, utilities, Docker CLI with Compose and Buildx, Kubernetes tools, OpenTofu. |
+| `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools, OpenTofu. The Docker engine and CLIs come from the profile. |
 | `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
 | `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection. Existing files are renamed. |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
-| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack and backup/secret tools. |
-| `make work` | Company laptop only. Nothing is active: Podman and other applications are commented until approved, because Podman also runs a VM. |
+| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools. |
+| `make work` | Company laptop only. Nothing is active: Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
 
 Run only one of `make work` or `make personal` on a Mac. [Application decisions](docs/applications.md) records the business-use check and what was dropped.
 
@@ -128,7 +128,7 @@ Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers
 
 Rootless containers, and anything an agent starts with `systemd-run --user`, run outside the task scope, so `guest-workspace stop` does not end them and the 75% limit does not cover them: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 
-The VM has Git, C build tools, Python, rootless Podman, and the Docker CLI with Buildx and Compose pointed at that Podman. linux/arm64 runs natively and linux/amd64 through Rosetta, so `podman build --platform linux/amd64,linux/arm64 --manifest NAME .` and `docker buildx` with a `docker-container` builder produce both. Rosetta lacks some x86 instructions (AVX-512 among them), so a program built for them fails there: use a remote amd64 runner. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. The guest cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively. Keep signing in a human-approved release workflow.
+The VM has Git, C build tools, Python, rootless Podman as its only container engine, and the `docker` CLI and Compose pointed at that Podman. linux/arm64 runs natively and linux/amd64 through Rosetta; build both with `podman build --platform linux/amd64,linux/arm64 --manifest NAME .` (the guest has no Buildx). Rosetta lacks some x86 instructions (AVX-512 among them), so a program built for them fails there: use a remote amd64 runner. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. The guest cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively. Keep signing in a human-approved release workflow.
 
 `./scripts/devctl stop` shuts down and detaches the disk, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
 

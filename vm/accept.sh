@@ -152,6 +152,5 @@ fi
 # Docker clients must reach the agent's rootless engine and nothing else.
 [[ $(run_agent docker context show) == devbox ]]
 run_agent docker run --rm "$busybox_image" true
-run_agent docker buildx version
 run_agent docker compose version
 printf 'Guest acceptance passed\n'

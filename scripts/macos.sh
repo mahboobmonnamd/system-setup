@@ -55,7 +55,7 @@ defaults write com.apple.finder ShowRemovableMediaOnDesktop -bool true
 defaults write com.apple.finder ShowMountedServersOnDesktop -bool true
 
 echo "==> Dock"
-defaults write com.apple.dock autohide -bool false          # reclaim screen space
+defaults write com.apple.dock autohide -bool false          # keep the Dock visible
 defaults write com.apple.dock autohide-delay -float 0      # appears instantly
 defaults write com.apple.dock autohide-time-modifier -float 0.4
 defaults write com.apple.dock show-recents -bool false     # no recent-apps section

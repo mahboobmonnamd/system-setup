@@ -104,11 +104,12 @@ class GuestContractTests(unittest.TestCase):
         provision = (VM / "provision.sh").read_text()
         accept = (VM / "accept.sh").read_text()
         mask = provision.index("systemctl mask docker.service docker.socket containerd.service")
-        self.assertLess(mask, provision.index("docker.io docker-buildx docker-compose-v2"))
+        self.assertLess(mask, provision.index("docker.io docker-compose-v2"))
+        self.assertNotIn("docker-buildx", provision)  # podman build covers multi-platform
         self.assertIn("catatonit", provision)
         self.assertIn("systemctl --user enable --now podman.socket", provision)
         for check in ("docker.socket", "containerd.service", "test ! -e /run/docker.sock",
-                      "docker buildx version", "docker compose version"):
+                      "docker compose version"):
             self.assertIn(check, accept)
 
     def test_scripts_parse(self):

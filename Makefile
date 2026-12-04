@@ -5,7 +5,7 @@
 PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
 # Where `make add` records a package. The default is the untracked local file.
-# Override: make add NAME=foo TO=shell|dev|vm|work|personal
+# Override: make add NAME=foo TO=host|shell|dev|vm|work|personal|local
 TO ?= local
 
 # Which machine `make check` compares against: work or personal.
@@ -23,12 +23,13 @@ help:
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
 	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
-	@echo "Guest VM          scripts/devctl up | status | shell | run | archive | stop | qualify"
+	@echo "Guest VM          scripts/devctl configure | up | status | shell | run | exec | archive | backup | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
 	@echo "make dotfiles     install shell tools and link dotfiles"
+	@echo "make shell-tools  only the shell tools in brew/Brewfile.shell"
 	@echo "make personal     applications for the personal Mac (includes OrbStack)"
-	@echo "make work         applications for a company laptop (Podman, no OrbStack)"
+	@echo "make work         applications for a company laptop (Colima once approved, no OrbStack)"
 	@echo "make add          install + record: make add NAME=ripgrep [TO=shell] [CASK=1]"
 	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
 	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
@@ -106,7 +107,7 @@ herdr-plugins:
 check:
 	@PROFILE="$(PROFILE)" bash scripts/brew_check.sh
 
-# Install a formula/cask and append it to a Brewfile (default: base) in one
+# Install a formula/cask and append it to a Brewfile (default: local) in one
 # step, so installed != tracked never happens. CASK=1 forces cask when a name
 # exists as both a formula and a cask.
 add:
