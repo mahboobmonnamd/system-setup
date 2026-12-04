@@ -12,8 +12,7 @@ brew "age"
 brew "sops"
 brew "restic"
 brew "rclone"
-tap "hashicorp/tap"
-brew "hashicorp/tap/terraform"   # BUSL-1.1; opentofu (make dev) is the open-source fork
+brew "opentofu"       # MPL-2.0; personal infrastructure as code
 
 # Uncomment on demand.
 # cask "google-chrome"
