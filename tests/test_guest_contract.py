@@ -25,6 +25,10 @@ class GuestContractTests(unittest.TestCase):
         for network in ("10.0.0.0/8", "169.254.0.0/16", "192.168.0.0/16", "100.64.0.0/10"):
             self.assertIn(network, policy)
         self.assertLess(policy.index("@blocked_ipv4"), policy.index("tcp dport { 80, 443 }"))
+        # Replies on the SSH connection that is provisioning the guest must pass, or
+        # first provisioning hangs; only root's port 22 is let through.
+        self.assertLess(policy.index("meta skuid 0 tcp sport 22 accept"), policy.index("@blocked_ipv4 counter"))
+        self.assertEqual(policy.count("sport 22"), 1)
 
     def test_provision_records_firewall_and_handles_missing_cleanup_directory(self):
         provision = (VM / "provision.sh").read_text()
