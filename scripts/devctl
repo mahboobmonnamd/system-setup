@@ -24,6 +24,7 @@ INSTANCE = "agent"
 GIB = 1024 ** 3
 IMAGE_GIB = 48
 MINIMUM_FREE_GIB = IMAGE_GIB + 16 + 1
+PROVISION_TIMEOUT = 15 * 60
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 HDIUTIL = "/usr/bin/hdiutil"
@@ -249,12 +250,13 @@ class ManagedVM:
         if len(os.fsencode(socket_path)) >= 104:
             raise HostError("The managed Lima socket path is too long for macOS.")
 
-    def lima(self, *args, capture=False, input_bytes=None, inherit_stdin=False):
+    def lima(self, *args, capture=False, input_bytes=None, inherit_stdin=False, timeout=None):
         kwargs = {
             "cwd": self.mount,
             "env": self.lima_environment(),
             "stdout": subprocess.PIPE if capture else None,
             "check": True,
+            "timeout": timeout,
         }
         if input_bytes is not None:
             kwargs["input"] = input_bytes
@@ -354,9 +356,20 @@ class ManagedVM:
             script.extend(f'base64 -d > "$dir/{name}" <<\'DEVBOX_ASSET\'\n'.encode("ascii"))
             script.extend(base64.encodebytes(data))
             script.extend(b"\nDEVBOX_ASSET\n")
-        script.extend(b'/bin/bash "$dir/provision.sh" "$dir"\n')
-        self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-es"),
-                  input_bytes=bytes(script), capture=True)
+        script.extend(
+            b'install -d -m 0700 /var/log/devbox\n'
+            b'exec 8>/var/log/devbox/provision.log.lock\n'
+            b'flock -w 60 8\n'
+            b'/bin/bash "$dir/provision.sh" "$dir" </dev/null >/var/log/devbox/provision.log 2>&1 8>&-\n'
+        )
+        print(f"{INSTANCE}: provisioning (guest log /var/log/devbox/provision.log)", file=sys.stderr)
+        try:
+            self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-es"),
+                      input_bytes=bytes(script), capture=True, timeout=PROVISION_TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            raise HostError("Guest provisioning timed out. See the root-only guest provisioning log.") from exc
+        except subprocess.CalledProcessError as exc:
+            raise HostError("Guest provisioning failed. See the root-only guest provisioning log.") from exc
         self.ready_in_guest()
         record(stamp, version)
 

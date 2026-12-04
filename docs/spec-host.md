@@ -31,16 +31,17 @@ place when refusing an operation.
 
 `scripts/devctl up` creates or starts the instance, applies trusted guest
 provisioning on initial bring-up or after a failed attempt, and checks readiness.
-Provisioning input comes only from repository files sent through stdin. The
-host records successful provisioning for the corresponding source bytes. A
-failed provision attempt never grants task admission. Admission requires a
-running managed VM, the root-owned readiness marker, and an active guest
+Provisioning input comes only from repository files sent through stdin. Bulk
+provisioning output stays in the guest's root-only log. A 15-minute host
+deadline bounds the SSH call. The host records successful provisioning against
+the corresponding source bytes. A failed attempt never grants task admission.
+Admission requires a running managed VM, the root-owned readiness marker, and an active guest
 firewall. The installed configuration must match the repository SHA-256 and the
 effective rules must match the root-owned normalized snapshot. The account must
 have only its own group, a locked password, and an explicit SSH login denial.
 Admission requires sudo's explicit policy denial as well as a failed attempt to
-run a harmless command through sudo as the agent. `status` reports the managed state without attaching storage or
-starting the VM. `stop` stops and detaches managed storage.
+run a harmless command through sudo as the agent. `status` reports the managed
+state without attaching storage or starting the VM. `stop` stops and detaches managed storage.
 
 `shell` opens an interactive terminal as the unprivileged Linux `agent` user.
 `exec -- COMMAND [ARG ...]` runs an exact argument vector as the same user

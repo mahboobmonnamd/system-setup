@@ -121,6 +121,22 @@ class HostPolicyTests(unittest.TestCase):
                 self.vm.provision()
         self.assertFalse((self.vm.mount / "provision.sha256").exists())
 
+    def test_provision_timeout_leaves_no_admission_stamp_and_uses_guest_log(self):
+        stamp = self.vm.mount / "provision.sha256"
+        stamp.write_text("previous provision")
+        stamp.chmod(0o600)
+        failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
+        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
+        with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "lima", side_effect=failure) as lima:
+            with self.assertRaisesRegex(devctl.HostError, "timed out"):
+                self.vm.provision()
+        options = lima.call_args.kwargs
+        self.assertLessEqual(options["timeout"], 900)
+        self.assertIn(b'install -d -m 0700 /var/log/devbox', options["input_bytes"])
+        self.assertIn(b'</dev/null >/var/log/devbox/provision.log 2>&1', options["input_bytes"])
+        self.assertFalse(stamp.exists())
+
     def test_admission_compares_shipped_installed_and_effective_firewall(self):
         self.assertIn('sha256sum /etc/nftables.conf', devctl.ADMISSION_CHECK)
         self.assertIn('nft -s list table inet devbox', devctl.ADMISSION_CHECK)
