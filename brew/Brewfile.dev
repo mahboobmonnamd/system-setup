@@ -45,5 +45,4 @@ brew "kustomize"
 brew "stern"
 brew "kind"           # local clusters on OrbStack or Colima
 
-# --- Infrastructure as code ---------------------------------------------------
-brew "opentofu"       # MPL-2.0. Terraform itself is BUSL-1.1: see docs/applications.md
+# Infrastructure as code is selected by the personal/work profile.
