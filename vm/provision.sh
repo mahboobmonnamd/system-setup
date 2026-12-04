@@ -89,9 +89,11 @@ systemctl is-active --quiet systemd-networkd
 # Podman. Multi-platform images use podman build --platform ... --manifest.
 systemctl mask docker.service docker.socket containerd.service
 
+# netavark and aardvark-dns are only recommendations of Podman, but without them
+# Compose services cannot reach each other by name.
 apt-get "${apt_options[@]}" update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
-  apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
+  aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs git iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap
 

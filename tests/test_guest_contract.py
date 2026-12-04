@@ -78,6 +78,12 @@ class GuestContractTests(unittest.TestCase):
         for setting in ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "/etc/claude-code/managed-settings.json"):
             self.assertIn(setting, provision)
 
+    def test_compose_services_get_a_network_backend_with_name_resolution(self):
+        provision = (ROOT / "vm/provision.sh").read_text()
+        packages = provision[provision.index("install -y --no-install-recommends"):].split("\n\n")[0]
+        for name in ("netavark", "aardvark-dns"):
+            self.assertIn(name, packages.split())
+
     def test_codex_sandbox_uses_packaged_apparmor_profile(self):
         provision = (VM / "provision.sh").read_text()
         accept = (VM / "accept.sh").read_text()

@@ -190,6 +190,39 @@ echo compose-multi-platform-build-ok
 """
 
 
+COMPOSE_SERVICES = r"""
+set -euo pipefail
+cd "$(mktemp -d -p "$XDG_CACHE_HOME")"
+trap 'docker compose down --volumes >/dev/null 2>&1' EXIT
+cat > compose.yaml <<YML
+services:
+  web:
+    image: $1
+    command: sh -c 'echo service-ok > /data/index.html && httpd -f -p 8080 -h /data'
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: ["data:/data"]
+  client:
+    image: $1
+    command: sleep 600
+volumes:
+  data: {}
+YML
+docker compose up --detach >/dev/null 2>&1
+for _ in $(seq 20); do curl --fail --silent http://127.0.0.1:18080/ >/dev/null && break; sleep 1; done
+[[ $(curl --fail --silent http://127.0.0.1:18080/) == service-ok ]]
+named=$(docker compose exec -T client wget -qO- http://web:8080/)
+[[ $named == service-ok ]]
+docker compose exec -T client nslookup github.com >/dev/null
+echo compose-services-ok
+"""
+
+
+def compose_services(driver, task):
+    result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", COMPOSE_SERVICES,
+                   "compose", IMAGE, timeout=600)
+    require(b"compose-services-ok" in result.stdout, f"Compose services failed: {result.stdout!r}")
+
+
 def multi_platform(driver, task):
     result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", MULTI_PLATFORM,
                    "multi", IMAGE, REGISTRY, timeout=900)
@@ -396,6 +429,8 @@ def main():
     setup_workspace(driver, task)
     parallel_workspaces(driver)
     print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
+    compose_services(driver, task)
+    print("PASS Compose services: published port, volume, service names and public DNS", flush=True)
     multi_platform(driver, task)
     print("PASS AMD64 and ARM64 build, publish and execution from a leased task "
           "(Podman manifest, Docker Compose builds)", flush=True)
