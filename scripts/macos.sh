@@ -66,7 +66,7 @@ defaults write com.apple.dock mru-spaces -bool false        # don't auto-rearran
 # your current Dock and hardcodes apps — uncomment/edit only if you want that.
 # defaults write com.apple.dock persistent-apps -array
 # for app in \
-#   "/Applications/Ghostty.app" \
+#   "/Applications/cmux.app" \
 #   "/Applications/Brave Browser.app" \
 #   "/Applications/Obsidian.app" \
 #   "/System/Applications/System Settings.app"; do

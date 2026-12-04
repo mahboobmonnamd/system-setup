@@ -1,13 +1,13 @@
-# Herdr — agent multiplexer (runs inside cmux or Ghostty).
-# Keys + Latte theme intentionally mirror stow/tmux/.config/tmux/tmux.conf.
-# Docs: https://herdr.dev/docs/configuration/ · in-app: prefix+?
+# Herdr — agent multiplexer. Shared by the Mac and the guest.
+# Keys are Herdr's defaults: prefix Ctrl-b, then ? for the built-in help.
+# All settings: herdr --default-config · https://herdr.dev/docs/configuration/
 #
-# One-time plugin on a host:  make herdr-plugins
-#   - ~/.config/herdr/plugins/pane-numbers  (Ctrl-a q → 1–9 on panes)
+# Clipboard: Herdr on the Mac writes the Mac clipboard for any pane without
+# asking. Do not enter the guest, ssh or run an agent from a Herdr pane on the Mac.
 
 onboarding = false
 
-# --- Theme (Catppuccin Latte — same as tmux / Ghostty / starship) ------------
+# --- Theme (Catppuccin Latte — same as the terminal and starship) -----------
 [theme]
 name = "catppuccin-latte"
 
@@ -15,134 +15,35 @@ name = "catppuccin-latte"
 # Latte peach — high-contrast active pane border / focus chrome on cream.
 accent = "#fe640b"
 
-[terminal]
-# New panes inherit focused pane/workspace cwd (tmux -c "#{pane_current_path}").
-new_cwd = "follow"
-# macOS: login shell so Homebrew / path_helper apply in new panes.
-shell_mode = "auto"
-
 [session]
 # Agents are started through guest-workspace so they hold a task lease; an
 # automatic restore would start them outside it.
 resume_agents_on_restore = false
 
-[keys]
-# Same prefix as tmux.conf
-prefix = "ctrl+a"
-
-# --- Tabs (tmux windows) ----------------------------------------------------
-# Ctrl-a 1..9 = switch TAB. Pane jump is a different chord: Ctrl-a q, then a
-# bare digit (no second Ctrl-a) — the popup captures 1–9, so tabs stay free.
-new_tab = "prefix+c"
-next_tab = "prefix+n"
-previous_tab = "prefix+p"
-switch_tab = "prefix+1..9"
-rename_tab = "prefix+comma"          # tmux: prefix+,
-close_tab = "prefix+shift+x"
-
-# --- Splits (tmux panes) ----------------------------------------------------
-# Literal | — terminal delivers composed |, not shift+backslash.
-split_vertical = "prefix+|"
-split_horizontal = "prefix+minus"
-close_pane = "prefix+x"
-zoom = "prefix+z"
-focus_pane_left = "prefix+h"
-focus_pane_down = "prefix+j"
-focus_pane_up = "prefix+k"
-focus_pane_right = "prefix+l"
-# Free Shift-H/J/K/L for resize (tmux bind -r H/J/K/L). Swap moves to Alt.
-swap_pane_left = "prefix+alt+h"
-swap_pane_down = "prefix+alt+j"
-swap_pane_up = "prefix+alt+k"
-swap_pane_right = "prefix+alt+l"
-# tmux: prefix+r reloads config. Resize mode stays available as prefix+Ctrl-r.
-reload_config = "prefix+r"
-resize_mode = "prefix+ctrl+r"
-
-# --- Workspaces (tmux sessions) ---------------------------------------------
-workspace_picker = "prefix+s"        # tmux: session tree
-settings = "prefix+shift+s"
-goto = "prefix+shift+t"              # tmux: sesh (Ctrl-a T)
-previous_workspace = "prefix+("
-next_workspace = "prefix+)"
-new_workspace = "prefix+shift+n"
-rename_workspace = "prefix+shift+w"
-close_workspace = "prefix+shift+d"
-last_pane = "prefix+o"               # tmux: sesh last
-# Jump to the blocked/needs-input agent (Herdr default was prefix+o; we keep
-# o for last_pane). Twin of cmux Cmd+Shift+U, but inside the multiplexer:
-# cmux chord jumps terminal tabs; this focuses the pane within Herdr.
-open_notification_target = "prefix+u"
-
-# --- Session lifecycle ------------------------------------------------------
-detach = "prefix+d"
-toggle_sidebar = "prefix+b"
-
-# --- Copy mode --------------------------------------------------------------
-copy_mode = ["prefix+enter", "prefix+["]
-
-# --- UI (visual parity with tmux status on top + mouse) ----------------------
 [ui]
-# Needed for click-to-focus panes (false = tmux-style pass-through only).
-mouse_capture = true
-# Full redraw on outer focus feels like a flash/lag when clicking back into
-# cmux/Ghostty or hopping panes that trigger focus reports. Safer default is
-# true; we prefer snappy mouse focus.
+# A drag selects without copying: every copy from the guest asks in cmux, so
+# only deliberate copies should reach it. Shift+drag selects with cmux itself.
+copy_on_select = false
+# Full redraw on outer focus feels like a flash when clicking back into cmux.
 redraw_on_focus_gained = false
-# Bottom tab row so Ctrl-a PREFIX mode can replace it with a clear
-# "PREFIX …" hint bar (hard to miss). Top tabs leave the hint easy to overlook.
+# Bottom tab row, so the prefix-mode hint bar is easy to see.
 tab_bar_position = "bottom"
-# Always keep the tab/mode row (PREFIX bar needs a home even with one tab).
-hide_tab_bar_when_single_tab = false
 prompt_new_tab_name = false
-pane_borders = true
-# Gap + peach accent makes the focused pane frame obvious at a glance.
-pane_gaps = true
-# Agent names live in the sidebar; border labels re-paint on focus and feel slow.
-show_agent_labels_on_pane_borders = false
 agent_panel_sort = "priority"
 # Active pane border / focus chrome (must match theme.custom.accent).
 accent = "#fe640b"
 
 [ui.toast]
 delivery = "terminal"
-delay_seconds = 1
 
 [ui.sidebar.agents.rows_by_agent]
 claude = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"]]
 codex = [["state_icon", "workspace", "tab"], ["terminal_title_stripped"]]
 
 [advanced]
-# ~same ballpark as tmux history-limit 100000 / Ghostty scrollback-limit.
 scrollback_limit_bytes = 10000000
 
-# --- Resize: prefix+H/J/K/L (tmux resize-pane -L/-D/-U/-R 5) -----------------
-# Amount is a layout ratio (~5%), not cells — closest Herdr equivalent.
-[[keys.command]]
-key = "prefix+shift+h"
-type = "shell"
-command = "herdr pane resize --direction left --amount 0.05 --current"
-description = "resize pane left (tmux H)"
-
-[[keys.command]]
-key = "prefix+shift+j"
-type = "shell"
-command = "herdr pane resize --direction down --amount 0.05 --current"
-description = "resize pane down (tmux J)"
-
-[[keys.command]]
-key = "prefix+shift+k"
-type = "shell"
-command = "herdr pane resize --direction up --amount 0.05 --current"
-description = "resize pane up (tmux K)"
-
-[[keys.command]]
-key = "prefix+shift+l"
-type = "shell"
-command = "herdr pane resize --direction right --amount 0.05 --current"
-description = "resize pane right (tmux L)"
-
-# Scratch shell popup (Herdr-only; tmux has no twin).
+# The one addition to the default keys.
 [[keys.command]]
 key = "prefix+t"
 type = "popup"
@@ -150,17 +51,3 @@ command = "exec \"${SHELL:-zsh}\""
 description = "scratch terminal"
 width = "80%"
 height = "80%"
-
-# Pane numbers — Ctrl-a q, then bare 1–9 (NOT Ctrl-a 1..9; that switches tabs).
-# Popup owns digit keys until Esc / pick; switch_tab stays prefix+1..9 only.
-# Needs make herdr-plugins + kitty_graphics.
-[[keys.command]]
-key = "prefix+q"
-type = "plugin_action"
-command = "system-setup.pane-numbers.open"
-description = "pick pane by bare 1-9 after q (tabs stay Ctrl-a 1-9)"
-
-# Kitty graphics required by pane-number badges (Ghostty / cmux OK).
-# If enabled after Herdr is already open: detach (Ctrl-a d) and `hr` again.
-[experimental]
-kitty_graphics = true

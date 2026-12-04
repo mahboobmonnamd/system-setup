@@ -1,7 +1,7 @@
 #!/bin/bash
-# Link the cmux, Herdr (and its pane-numbers plugin) and Ghostty settings into HOME; existing files
-# are renamed, never overwritten. Then add the shared agent instructions beside your own
-# (agents/global/install.py). Needs no extra packages.
+# Link the cmux and Herdr settings and the Ghostty-format terminal settings cmux reads into HOME;
+# existing files are renamed, never overwritten. Then add the shared agent instructions beside
+# your own (agents/global/install.py). Needs no extra packages.
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -24,12 +24,20 @@ link() {
 
 link cmux .config/cmux/cmux.json
 link herdr .config/herdr/config.toml
-link herdr .config/herdr/plugins/pane-numbers
 link ghostty .config/ghostty/config
 
-if command -v herdr >/dev/null 2>&1; then
-  herdr plugin link "$HOME/.config/herdr/plugins/pane-numbers" ||
-    echo "Pane numbers (Ctrl-a q) not linked; run make herdr-plugins inside Herdr." >&2
+# The pane-numbers plugin was removed: unregister it and drop the dead link an earlier
+# revision left behind. Only dangling links into a copy of this repository are removed.
+retired=0
+for old in "$HOME/.config/herdr/plugins/pane-numbers" "$HOME/.config/herdr/plugins"; do
+  if [[ -L $old && ! -e $old && $(readlink "$old") == *stow/herdr/.config/herdr/plugins* ]]; then
+    rm "$old"
+    retired=1
+  fi
+done
+if ((retired)) && command -v herdr >/dev/null 2>&1; then
+  herdr plugin unlink system-setup.pane-numbers >/dev/null 2>&1 ||
+    echo "Run inside Herdr: herdr plugin unlink system-setup.pane-numbers" >&2
 fi
 # Ghostty and cmux also read these files, which can override the linked clipboard
 # settings. They are reported, never edited.
@@ -44,6 +52,6 @@ for override in "$HOME/.config/ghostty/config.ghostty" "$support/config" "$suppo
   fi
 done
 
-echo "Linked cmux, Herdr and Ghostty settings."
+echo "Linked cmux, Herdr and terminal settings."
 /usr/bin/python3 -I "$repo/agents/global/install.py" || unsafe=1
 exit "$unsafe"

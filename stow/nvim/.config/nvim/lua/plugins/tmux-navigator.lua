@@ -1,86 +1,16 @@
--- Seamless pane navigation with Ctrl-h/j/k/l:
---   inside Herdr  → herdr panes + nvim splits (HERDR_PANE_ID)
---   inside tmux   → tmux panes + nvim splits (vim-tmux-navigator)
---   bare nvim     → nvim splits only
--- Keep in sync with stow/tmux/tmux.conf and stow/herdr/config.toml.
--- Herdr side also needs: make herdr-plugins  (vim-herdr-navigation)
-
-local function navigate(wincmd, direction)
-  local prev = vim.api.nvim_get_current_win()
-  vim.cmd("wincmd " .. wincmd)
-  if vim.api.nvim_get_current_win() ~= prev then
-    return
-  end
-
-  local herdr_pane = vim.env.HERDR_PANE_ID
-  if herdr_pane and herdr_pane ~= "" then
-    local herdr = vim.env.HERDR_BIN_PATH
-    if herdr == nil or herdr == "" then
-      herdr = "herdr"
-    end
-    vim.fn.system({ herdr, "pane", "focus", "--direction", direction, "--pane", herdr_pane })
-    return
-  end
-
-  if vim.env.TMUX and vim.env.TMUX ~= "" then
-    local cmds = {
-      left = "TmuxNavigateLeft",
-      down = "TmuxNavigateDown",
-      up = "TmuxNavigateUp",
-      right = "TmuxNavigateRight",
-    }
-    pcall(vim.cmd, cmds[direction])
-  end
-end
-
+-- Ctrl-h/j/k/l across Neovim splits and tmux panes, only inside tmux (opt-in).
+-- Elsewhere LazyVim's own Ctrl-h/j/k/l move between splits.
+-- This is the upstream lazy.nvim setup; the tmux side is in stow/tmux.
 return {
   {
     "christoomey/vim-tmux-navigator",
-    lazy = false,
-    init = function()
-      -- We own <C-h/j/k/l> so the same keys work under Herdr and tmux.
-      vim.g.tmux_navigator_no_mappings = 1
-    end,
-    cmd = {
-      "TmuxNavigateLeft",
-      "TmuxNavigateDown",
-      "TmuxNavigateUp",
-      "TmuxNavigateRight",
-      "TmuxNavigatePrevious",
-    },
+    cond = vim.env.TMUX ~= nil,
+    cmd = { "TmuxNavigateLeft", "TmuxNavigateDown", "TmuxNavigateUp", "TmuxNavigateRight" },
     keys = {
-      {
-        "<C-h>",
-        function()
-          navigate("h", "left")
-        end,
-        mode = { "n", "t" },
-        desc = "Navigate left (herdr/tmux/nvim)",
-      },
-      {
-        "<C-j>",
-        function()
-          navigate("j", "down")
-        end,
-        mode = { "n", "t" },
-        desc = "Navigate down (herdr/tmux/nvim)",
-      },
-      {
-        "<C-k>",
-        function()
-          navigate("k", "up")
-        end,
-        mode = { "n", "t" },
-        desc = "Navigate up (herdr/tmux/nvim)",
-      },
-      {
-        "<C-l>",
-        function()
-          navigate("l", "right")
-        end,
-        mode = { "n", "t" },
-        desc = "Navigate right (herdr/tmux/nvim)",
-      },
+      { "<C-h>", "<cmd><C-U>TmuxNavigateLeft<cr>", desc = "Go to left split or tmux pane" },
+      { "<C-j>", "<cmd><C-U>TmuxNavigateDown<cr>", desc = "Go to lower split or tmux pane" },
+      { "<C-k>", "<cmd><C-U>TmuxNavigateUp<cr>", desc = "Go to upper split or tmux pane" },
+      { "<C-l>", "<cmd><C-U>TmuxNavigateRight<cr>", desc = "Go to right split or tmux pane" },
     },
   },
 }

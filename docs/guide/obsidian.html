@@ -12,30 +12,33 @@
 <body data-page="obsidian">
   <div class="layout">
     <nav class="nav" aria-label="Guide">
-      <a class="nav-brand" href="index.html">system-setup<span>quick reference</span></a>
+      <a class="nav-brand" href="index.html">system-setup<span>muscle-memory guide</span></a>
       <p class="nav-label">Start</p>
       <ul>
         <li><a href="index.html" data-page="index">Hub</a></li>
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -56,10 +59,40 @@
         </header>
 
         <section>
-          <h2>From the terminal</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Where</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Obsidian command palette</td></tr>
+              <tr data-bind-row><td class="keys"><span>Settings &gt; Hotkeys</span></td><td>Every Obsidian shortcut</td></tr>
+              <tr data-bind-row><td class="keys"><code>make help</code></td><td>Repo targets, including the backup ones</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>odaily</code></td><td>Open today’s note</td></tr>
+              <tr data-bind-row><td class="keys"><code>obs</code></td><td>Open the vault</td></tr>
+              <tr data-bind-row><td class="keys"><code>ocd</code></td><td>Jump into the vault folder</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>P</kbd></td><td>Command palette</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>O</kbd></td><td>Quick switcher: open a note</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next: from the terminal</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Command</th><th>What it does</th></tr>
@@ -73,6 +106,7 @@
               <tr data-bind-row><td class="keys"><code>make obsidian-sync-install</code></td><td>Turn on automatic hourly backup</td></tr>
             </tbody>
           </table>
+          <p class="tip"><strong>Personal vault only:</strong> <code>make obsidian-sync</code> (like <code>obsync</code> and the hourly backup) pushes to a private GitHub repository. Never point it at a work vault. Keep Obsidian’s Restricted mode on (no community plugins).</p>
           <p class="tip">For a different vault or daily-note folder, set <code>OBSIDIAN_VAULT</code> and <code>OBSIDIAN_DAILY_DIR</code> in <code>~/.config/zsh/env.local.zsh</code>, then run <code>make obsidian-sync-install</code> again.</p>
         </section>
 

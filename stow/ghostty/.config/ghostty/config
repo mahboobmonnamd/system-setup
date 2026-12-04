@@ -1,13 +1,11 @@
-# Ghostty — the terminal. Docs: https://ghostty.org/docs/config
-# Validate after editing with:  ghostty +show-config
+# Terminal settings read by cmux (Ghostty format). Reload: Cmd+Shift+,
+# Options: https://ghostty.org/docs/config
 
 # --- Look & feel ------------------------------------------------------------
 theme = Catppuccin Latte
 font-family = JetBrainsMono Nerd Font
 font-size = 16
-# cmux chrome (read by cmux from this Ghostty config; capped at 14pt for the
-# surface tab bar). Stock Ghostty ignores unknown keys on some builds — if
-# `ghostty +show-config` errors, comment these two lines out for plain Ghostty.
+# cmux chrome (the surface tab bar is capped at 14pt).
 surface-tab-bar-font-size = 14
 sidebar-font-size = 14
 # Overlay1 from Catppuccin Latte — visible split lines on the light theme
@@ -20,8 +18,9 @@ background-opacity = 0.95
 background-blur-radius = 20
 
 # --- Behavior ---------------------------------------------------------------
-# Guest and remote output is untrusted: it may not read the Mac clipboard, and
-# writing to it needs confirmation. cmux reads these settings too.
+# Terminal output is untrusted: it may not read the Mac clipboard, and writing
+# to it needs confirmation. Herdr on the Mac writes the clipboard itself and
+# bypasses this; see README.
 clipboard-read = deny
 clipboard-write = ask
 # New windows/tabs open here. `inherit` (default) would reuse the parent's dir;
@@ -36,9 +35,3 @@ scrollback-limit = 100000
 # Shell integration: Ghostty marks each prompt, so Cmd+Up/Down jumps between
 # commands and closing a window with a running job asks first.
 shell-integration = zsh
-
-# --- Quake-style dropdown terminal ------------------------------------------
-# Cmd+Opt+` from ANYWHERE slides a terminal down from the top of the screen.
-# Same key hides it. (Plain Cmd+` is left alone — macOS uses it to cycle
-# windows of the frontmost app.)
-keybind = global:cmd+alt+grave_accent=toggle_quick_terminal

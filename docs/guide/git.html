@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -53,10 +56,41 @@
         </header>
 
         <section>
-          <h2>Clone patterns (memorize)</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>git help command</code></td><td>The manual for a git command</td></tr>
+              <tr data-bind-row><td class="keys"><code>git command -h</code></td><td>Short option list</td></tr>
+              <tr data-bind-row><td class="keys"><code>gh help</code></td><td>GitHub CLI help</td></tr>
+              <tr data-bind-row><td class="keys"><code>tldr git-rebase</code></td><td>Short examples</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>git whoami</code></td><td>Which identity am I?</td></tr>
+              <tr data-bind-row><td class="keys"><code>git remote -v</code></td><td>Which URL picked it?</td></tr>
+              <tr data-bind-row><td class="keys"><code>gst</code></td><td>Short status</td></tr>
+              <tr data-bind-row><td class="keys"><code>git lg</code></td><td>Graph log</td></tr>
+              <tr data-bind-row><td class="keys"><code>lg</code></td><td>lazygit</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next: clone patterns</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Remote URL</th><th>Identity</th></tr>

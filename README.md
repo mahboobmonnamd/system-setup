@@ -38,7 +38,7 @@ Without the guest, merge [`agents/claude-settings.json`](agents/claude-settings.
 
 The guest's size is set in [`vm/lima.yaml`](vm/lima.yaml). A changed template applies to a newly created guest only; archive your tasks before replacing one.
 
-`make host-config` is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. Without it Ghostty's defaults let terminal output, including a guest's, write to the Mac clipboard without asking. It fails and names the file if another Ghostty config would re-allow clipboard access. Other terminals need equivalent settings.
+`make host-config` is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. It links settings that tell cmux to deny reads of the Mac clipboard and ask before writes ([limits](#terminal-clipboard)). Without them cmux lets terminal output, including a guest's, write to the clipboard under Ghostty's defaults. It fails and names the file if another Ghostty-format config would re-allow clipboard access. Other terminals need equivalent settings.
 
 Host additions are separate, explicit targets:
 
@@ -46,7 +46,7 @@ Host additions are separate, explicit targets:
 |---|---|
 | `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools, OpenTofu. The Docker engine and CLIs come from the profile. |
 | `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
-| `make host-config` | Links the tracked cmux, Herdr and Ghostty settings, including clipboard protection (existing files are renamed), and adds the [agent instructions](#agent-instructions). |
+| `make host-config` | Links the tracked cmux and Herdr settings and the Ghostty-format terminal settings cmux reads, including its clipboard rules (existing files are renamed), and adds the [agent instructions](#agent-instructions). |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
 | `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools. |
 | `make work` | Company laptop only. Nothing is active: Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
@@ -78,7 +78,7 @@ Open cmux and create one tab per body of work. In the tab, enter the guest and s
 herdr --session work
 ```
 
-In each Herdr pane (prefix `Ctrl-a`) give an agent its own task checkout. Use a new task name each time.
+In each Herdr pane (prefix `Ctrl-b`; `Ctrl-b ?` lists the keys) give an agent its own task checkout. Use a new task name each time.
 
 ```sh
 guest-workspace start https://github.com/OWNER/REPO.git feature-one
@@ -120,6 +120,14 @@ Enroll dedicated, revocable credentials after `qualify` passes. Never copy a hos
 
 Use one guest for repositories allowed to share data and credentials. Review changes from the trusted account; branch protection, independent review and deployment approval are server-side settings.
 
+## Terminal clipboard
+
+Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux.
+
+Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for any program in a pane, without asking, and has no setting to stop it (it refused reads when tested on 2026-12-04). So never enter the guest, `ssh` or run an agent from a Herdr pane on the Mac; use a plain cmux tab. The cmux palette action "Start Herdr" is for your own local terminal work only. Anything running as your user can also call `pbcopy` directly, which no terminal setting covers.
+
+A mouse drag in Herdr only selects. To copy without a prompt, hold Shift while dragging to select with cmux, then press Cmd+C.
+
 ## Control and cleanup
 
 | Need | Command |
@@ -134,7 +142,7 @@ Use one guest for repositories allowed to share data and credentials. Review cha
 
 Nothing deletes a checkout for you. `finish` releases a task and `clean` removes only its build cache; the source stays. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell, using the path `guest-workspace list` prints. `finish` and `clean` refuse while the cache holds a directory with a `.git` file, such as a linked worktree, because it may hold work.
 
-Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers (`Ctrl-a q`) work only in host Herdr. Once `make host-config` links them, the terminal settings deny guest reads of the Mac clipboard and ask before writes; run it before opening agent sessions.
+Each task run is limited to 75% of guest memory and 8192 processes.
 
 Rootless containers, and anything an agent starts with `systemd-run --user`, run outside the task scope, so `guest-workspace stop` does not end them and the 75% limit does not cover them: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 

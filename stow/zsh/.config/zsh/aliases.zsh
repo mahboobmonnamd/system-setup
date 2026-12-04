@@ -21,7 +21,7 @@ alias yaml='yq .'
 alias lg='lazygit'
 alias lzd='lazydocker'
 
-# --- tmux sessions (CLI; inside tmux use Ctrl-a T for sesh) ----------------
+# --- tmux sessions (CLI; inside tmux use Ctrl-b T for sesh) ----------------
 # Classic shell multiplexer. Agent-first work prefers Herdr (below).
 alias tn='tmux new -s'              # tn work          → new named session
 alias ta='tmux attach -t'           # ta work          → attach by name
@@ -30,7 +30,7 @@ alias tk='tmux kill-session -t'     # tk work          → kill by name
 alias tksv='tmux kill-server'       # kill all sessions
 alias tmuxconf='$EDITOR ~/.config/tmux/tmux.conf'
 
-# --- Herdr sessions (CLI; inside Herdr use Ctrl-a like tmux) ----------
+# --- Herdr sessions (CLI; inside Herdr, Ctrl-b then ? for help) ----------
 # Agent multiplexer. Named sessions mirror tn/ta/tl/tk:
 #   hn work  → herdr --session work   (create or attach)
 #   ha work  → herdr session attach work

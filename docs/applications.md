@@ -9,7 +9,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
 | `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes, OpenTofu |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
-| `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, Ghostty, one font |
+| `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
 | `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, terraform; others commented |
 | `Brewfile.work` | never | `make work` | nothing active; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
@@ -25,7 +25,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Lima | Free | Apache-2.0 | `make vm`, only if VMs are allowed | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
 | Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | host bundle | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | cmux | Free app | GPL-3.0-or-later; its server directories are BUSL-1.1 and need a commercial licence to self-host | host bundle | [licence](https://github.com/manaflow-ai/cmux/blob/main/LICENSE), [terms](https://cmux.com/terms-of-service) |
-| Shell bundle tools, Ghostty | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
+| Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
 | `Brewfile.dev` tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
 | Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as `make vm` | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
 | OpenTofu | Free | MPL-2.0 | `make dev` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
@@ -34,7 +34,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
 | Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | excluded | [licence](https://docs.docker.com/subscription/desktop-license/) |
 | Tailscale | **Paid for commercial use** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
-| Obsidian | Free | Commercial licence now optional | commented | [licence](https://obsidian.md/license) |
+| Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | commented | [licence](https://obsidian.md/license) |
 | Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
 | Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | commented | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
@@ -66,15 +66,31 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | rancher | An Electron app with k3s, heavier than Colima for the same Docker engine | Colima, or `kind` for a cluster |
 | docker, docker-compose, docker-buildx in `make dev` | OrbStack bundles its own copies; with them a personal Mac had two of each | Listed beside Colima in `Brewfile.work` |
 | krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
+| ghostty | cmux embeds libghostty and reads the same settings file. The app's global quick-terminal key is not carried over | `brew install --cask ghostty`, or add it to `Brewfile.local` |
+| claudecode.nvim (LazyVim extra) | It cannot reach the agent in the guest, and in host mode its editor tools run outside the agent's command sandbox | `:LazyExtras`, `ai.claudecode`, in sandboxed host mode |
+| vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Herdr's settings are shared with the guest, which has no plugins, so the keys would be dead there and withheld from guest programs; on the Mac it takes clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
+| pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
 | google-chrome, google-drive, discord, visual-studio-code, loop, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino, lock-my-keyboard | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
-`direnv`, `mise` and similar shell hooks now activate only when the tool is present. The Neovim Claude integration was removed.
+`direnv`, `mise` and similar shell hooks now activate only when the tool is present.
 
 Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and OpenTofu in place of Terraform. They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
+
+## Terminal and editor shortcuts
+
+Shortcuts are the tools' defaults, so built-in help and upstream documentation match the machine. The earlier tmux-style Herdr keys, repeated cmux defaults and the Neovim `jk` and `<Space>w` mappings are gone; `<Space>w` hid LazyVim's window menu. The one addition is Herdr's scratch terminal on `Ctrl-b t`. Resizing moved from `prefix+H/J/K/L` to resize mode (`Ctrl-b r`). Opt-in tmux now uses its default `Ctrl-b` prefix.
+
+## Knowledge management
+
+Choice: Obsidian over a folder of plain Markdown, with core plugins only (daily notes, templates, properties and Bases for tables of projects, decisions, delegations, commitments and risks) and Restricted mode on. The files stay readable by any editor or agent. Community plugins stay off: they run code, and [a 2026 campaign](https://www.elastic.co/security-labs/phantom-in-the-vault) used plugin sync from a shared vault to run commands.
+
+Logseq was not chosen: its Markdown edition now receives only security and dependency fixes, and the main edition stores a database whose Markdown export loses properties ([announcement](https://logseq.io/p/e3YDyX5AYr)). Cloud-first tools keep the data with the vendor.
+
+Notes about people, performance and risks at work are the employer's data: keep them in a separate vault on approved storage, use only an employer-approved AI account on it, and never back it up with `make obsidian-sync`. The workspace design itself (structure, note types, templates, views, review rhythm, retention and AI workflow) is a separate piece of work.
 
 ## Earlier work profile
 

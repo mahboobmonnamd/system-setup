@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -53,34 +56,57 @@
         </header>
 
         <section>
-          <h2>Keybinds</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter keybinds" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
           <table class="bind-table">
             <thead>
-              <tr><th>Keys</th><th>Action</th></tr>
+              <tr><th>Keys / command</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><kbd>1</kbd>–<kbd>5</kbd></td><td>Jump panels: status / files / branches / commits / stash</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous panel</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>j</kbd> / <kbd>k</kbd></td><td>Move selection</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd></td><td>Toggle stage file / hunk</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>a</kbd></td><td>Stage all</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>?</kbd></td><td>Keybindings, in context</td></tr>
+              <tr data-bind-row><td class="keys"><code>tldr lazygit</code></td><td>Short examples from the shell</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>?</kbd></td><td>Keybindings for the current panel</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>1</kbd> … <kbd>5</kbd></td><td>Jump panels: status / files / branches / commits / stash</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd></td><td>Stage or unstage (files panel); checkout (branches panel)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>c</kbd></td><td>Commit</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Shift</kbd>+<kbd>P</kbd></td><td>Push</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd></td><td>Next / previous panel</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>j</kbd> / <kbd>k</kbd></td><td>Move selection</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>a</kbd></td><td>Stage all</td></tr>
               <tr data-bind-row><td class="keys"><kbd>p</kbd></td><td>Pull</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Enter</kbd></td><td>Enter file / view commit</td></tr>
               <tr data-bind-row><td class="keys"><kbd>d</kbd></td><td>Discard change (confirm)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>n</kbd></td><td>New branch (from branches panel)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd></td><td>Checkout branch (branches panel)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>/</kbd></td><td>Filter / search in panel</td></tr>
               <tr data-bind-row><td class="keys"><kbd>x</kbd></td><td>Menu of available actions for selection</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>?</kbd></td><td>Cheatsheet (built-in)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>q</kbd></td><td>Quit</td></tr>
             </tbody>
           </table>
-          <p class="tip">Diffs use <code>delta</code> (Latte). Press <kbd>?</kbd> inside lazygit whenever you forget a key — then come back here to drill the core loop.</p>
+          <p class="tip">Diffs use <code>delta</code> (Latte). Press <kbd>?</kbd> inside lazygit whenever you forget a key.</p>
         </section>
 
         <section>

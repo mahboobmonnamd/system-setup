@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>cmux — muscle memory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/guide.css" />
+</head>
+<body data-page="cmux">
+  <div class="layout">
+    <nav class="nav" aria-label="Guide">
+      <a class="nav-brand" href="index.html">system-setup<span>muscle-memory guide</span></a>
+      <p class="nav-label">Start</p>
+      <ul>
+        <li><a href="index.html" data-page="index">Hub</a></li>
+      </ul>
+      <p class="nav-label">Core</p>
+      <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
+        <li><a href="shell.html" data-page="shell">Shell</a></li>
+        <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
+        <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
+      </ul>
+      <p class="nav-label">TUIs</p>
+      <ul>
+        <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
+        <li><a href="yazi.html" data-page="yazi">yazi</a></li>
+        <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
+      </ul>
+      <p class="nav-label">References</p>
+      <ul>
+        <li><a href="git.html" data-page="git">Git identities</a></li>
+        <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
+      </ul>
+    </nav>
+
+    <main class="main">
+      <button type="button" class="mobile-nav-toggle" aria-label="Open navigation">Menu</button>
+      <div class="content">
+        <header class="page-header">
+          <p class="eyebrow">Core</p>
+          <h1>cmux</h1>
+          <p class="lede">The terminal: tabs, splits, a command palette and agent notifications. It uses its default shortcuts.</p>
+          <div class="launch">
+            <span class="launch-label">Open</span>
+            cmux app · <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> for everything else
+          </div>
+        </header>
+
+        <section>
+          <h2>Built-in help</h2>
+          <div class="toolbar">
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
+          </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Where</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Command palette: search actions by name</td></tr>
+              <tr data-bind-row><td class="keys"><span>Settings &gt; Keyboard Shortcuts</span></td><td>The full, current shortcut list</td></tr>
+              <tr data-bind-row><td class="keys"><span>Hold <kbd>Cmd</kbd></span></td><td>Shortcut hint chips appear on the interface</td></tr>
+              <tr data-bind-row><td class="keys"><code>cmux help &lt;topic&gt;</code></td><td>Help for the command-line tool</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td>Command palette</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>T</kbd></td><td>New tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>D</kbd></td><td>Split right</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd></td><td>Split down</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>arrows</kbd></td><td>Focus pane (cmux panes, not Herdr panes)</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>I</kbd></td><td>Notifications</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd></td><td>Jump to the latest unread</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>B</kbd></td><td>Toggle the sidebar</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Option</kbd>+<kbd>Cmd</kbd>+<kbd>B</kbd></td><td>Toggle the right sidebar</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>↑</kbd> / <kbd>Cmd</kbd>+<kbd>↓</kbd></td><td>Previous / next prompt (shell integration)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd></td><td>Reload configuration</td></tr>
+              <tr data-bind-row><td class="keys"><span>Palette: “Start Herdr”</span></td><td>Opens Herdr on the Mac in a new tab (no shortcut)</td></tr>
+              <tr data-bind-row><td class="keys"><code>cmuxconf</code></td><td>Edit <code>cmux.json</code></td></tr>
+              <tr data-bind-row><td class="keys"><span><kbd>Option</kbd> = Alt</span></td><td>Needed for the <kbd>Alt</kbd>+<kbd>C</kbd> fzf directory jump</td></tr>
+            </tbody>
+          </table>
+          <p class="tip">cmux reads <code>~/.config/ghostty/config</code> for theme, font and terminal behaviour, including clipboard rules and the <code>surface-tab-bar-font-size</code> / <code>sidebar-font-size</code> chrome sizes.</p>
+          <p class="tip">“Start Herdr” is for your own local terminal work. For the guest or an agent, use a plain cmux tab; see the <a href="herdr.html">clipboard warning</a>.</p>
+        </section>
+
+        <section>
+          <h2>Common flows</h2>
+          <ol class="flows">
+            <li>
+              <strong>Scroll to the last command’s output</strong>
+              <p class="steps"><kbd>Cmd</kbd>+<kbd>↑</kbd> jumps prompt to prompt, faster than hunting scrollback.</p>
+            </li>
+            <li>
+              <strong>Answer whoever is waiting</strong>
+              <p class="steps"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> for the latest unread, or <kbd>Cmd</kbd>+<kbd>I</kbd> for the list.</p>
+            </li>
+            <li>
+              <strong>Start an agent session</strong>
+              <p class="steps">Plain cmux tab → <code>./scripts/devctl shell</code> → <code>herdr</code> inside the guest.</p>
+            </li>
+            <li>
+              <strong>After editing config</strong>
+              <p class="steps"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd> reloads it.</p>
+            </li>
+          </ol>
+        </section>
+
+        <section>
+          <h2>Reach for this instead</h2>
+          <ul class="instead">
+            <li><span class="old">Hunting through menus</span><span class="arrow">→</span><span class="new">Cmd+Shift+P</span></li>
+            <li><span class="old">Scroll forever to find output</span><span class="arrow">→</span><span class="new">Cmd+↑ prompt jump</span></li>
+            <li><span class="old">Checking every tab for a waiting agent</span><span class="arrow">→</span><span class="new">Cmd+Shift+U</span></li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>Drills</h2>
+          <ul class="drills">
+            <li>Open a tab, split it right and down, then visit every pane. <span class="hint"><kbd>Option</kbd>+<kbd>Cmd</kbd>+arrows, no mouse.</span></li>
+            <li>Run three commands, then <kbd>Cmd</kbd>+<kbd>↑</kbd> back to the first. <span class="hint">Feel the prompt boundaries.</span></li>
+            <li>Confirm <kbd>Alt</kbd>+<kbd>C</kbd> opens fzf directories. <span class="hint">If it types ç instead, Option is not acting as Alt.</span></li>
+          </ul>
+        </section>
+
+        <p class="config-ptr">
+          Config: <code>stow/cmux/.config/cmux/cmux.json</code> · <code>stow/ghostty/.config/ghostty/config</code>
+        </p>
+      </div>
+    </main>
+  </div>
+  <script src="assets/guide.js"></script>
+</body>
+</html>

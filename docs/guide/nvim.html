@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -45,7 +48,7 @@
         <header class="page-header">
           <p class="eyebrow">Core</p>
           <h1>Neovim (LazyVim)</h1>
-          <p class="lede"><kbd>Space</kbd> is the leader — press it and a menu shows everything. Learn the handful below first; discover the rest from which-key.</p>
+          <p class="lede">LazyVim defaults with no custom keymaps. Learn modes with <code>:Tutor</code>, then let <kbd>Space</kbd> and which-key show the rest.</p>
           <div class="launch">
             <span class="launch-label">Launch</span>
             <code>nvim</code> · <code>nvim .</code> · <code>$EDITOR</code>
@@ -53,33 +56,68 @@
         </header>
 
         <section>
-          <h2>Keybinds (yours + LazyVim essentials)</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter keybinds" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>:Tutor</code></td><td>Interactive lesson. Do this first</td></tr>
+              <tr data-bind-row><td class="keys"><span><kbd>Space</kbd>, then pause</span></td><td>which-key shows what comes next</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>s</kbd> <kbd>k</kbd></td><td>Search every keymap</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>?</kbd></td><td>Keymaps for the current buffer</td></tr>
+              <tr data-bind-row><td class="keys"><code>:help topic</code></td><td>The manual</td></tr>
+              <tr data-bind-row><td class="keys"><code>:LazyExtras</code></td><td>Browse optional language and tool extras</td></tr>
+              <tr data-bind-row><td class="keys"><code>:checkhealth</code></td><td>Diagnose a broken setup</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Keys</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd></td><td>Leader / which-key menu</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>Space</kbd></td><td>Fuzzy-find files</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>/</kbd></td><td>Grep across the project</td></tr>
+              <tr data-bind-row><td class="keys"><span><kbd>i</kbd> / <kbd>Esc</kbd></span></td><td>Enter / leave insert mode</td></tr>
+              <tr data-bind-row><td class="keys"><span><kbd>Ctrl</kbd>+<kbd>s</kbd> or <code>:w</code></span></td><td>Save</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>Space</kbd></td><td>Find files</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>/</kbd></td><td>Grep the project</td></tr>
+              <tr data-bind-row><td class="keys"><code>:q</code></td><td>Close the window (quit from the last one)</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
               <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>e</kbd></td><td>File explorer</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>g</kbd> <kbd>g</kbd></td><td>lazygit inside nvim</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>w</kbd></td><td>Save file (custom)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>j</kbd> <kbd>k</kbd></td><td>Exit insert mode (custom)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Shift</kbd>+<kbd>H</kbd> / <kbd>L</kbd></td><td>Previous / next buffer</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>b</kbd> <kbd>d</kbd></td><td>Delete buffer (LazyVim)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>s</kbd> <kbd>s</kbd></td><td>Search symbols (buffer)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>g</kbd> <kbd>d</kbd></td><td>Go to definition (LSP)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>g</kbd> <kbd>g</kbd></td><td>lazygit inside Neovim</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Shift</kbd>+<kbd>H</kbd> / <kbd>Shift</kbd>+<kbd>L</kbd></td><td>Previous / next buffer</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>b</kbd> <kbd>d</kbd></td><td>Delete buffer</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>w</kbd></td><td>Windows menu</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>h</kbd> / <kbd>j</kbd> / <kbd>k</kbd> / <kbd>l</kbd></td><td>Move between Neovim splits (and tmux panes when inside tmux)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>g</kbd> <kbd>d</kbd></td><td>Go to definition</td></tr>
               <tr data-bind-row><td class="keys"><kbd>g</kbd> <kbd>r</kbd></td><td>References</td></tr>
               <tr data-bind-row><td class="keys"><kbd>K</kbd></td><td>Hover docs</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>c</kbd> <kbd>a</kbd></td><td>Code action</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>c</kbd> <kbd>f</kbd></td><td>Format</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd></td><td>Move across nvim splits ↔ Herdr/tmux panes</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Space</kbd> <kbd>s</kbd> <kbd>s</kbd></td><td>Search symbols</td></tr>
             </tbody>
           </table>
+        </section>
+
+        <section>
+          <h2>Claude Code integration (opt-in)</h2>
+          <p class="tip">Off by default. To enable it, run <code>:LazyExtras</code> and select <code>ai.claudecode</code>, only in the <a href="../development-modes.md">sandboxed host mode</a>. Never forward it into the guest.</p>
         </section>
 
         <section>
@@ -87,19 +125,19 @@
           <ol class="flows">
             <li>
               <strong>Open a file by name</strong>
-              <p class="steps"><kbd>Space</kbd> <kbd>Space</kbd> → type fragments → Enter. Prefer this over the explorer for known files.</p>
+              <p class="steps"><kbd>Space</kbd> <kbd>Space</kbd> → type fragments → Enter.</p>
             </li>
             <li>
               <strong>Find a string, jump, edit</strong>
-              <p class="steps"><kbd>Space</kbd> <kbd>/</kbd> → pick match → edit → <kbd>Space</kbd> <kbd>w</kbd> to save.</p>
+              <p class="steps"><kbd>Space</kbd> <kbd>/</kbd> → pick a match → edit → <kbd>Esc</kbd> → <kbd>Ctrl</kbd>+<kbd>s</kbd>.</p>
             </li>
             <li>
               <strong>Git without leaving the editor</strong>
-              <p class="steps"><kbd>Space</kbd> <kbd>g</kbd> <kbd>g</kbd> → lazygit overlay → stage/commit → quit back to nvim.</p>
+              <p class="steps"><kbd>Space</kbd> <kbd>g</kbd> <kbd>g</kbd> → stage and commit → quit back to Neovim.</p>
             </li>
             <li>
-              <strong>Leave insert without stretching to Esc</strong>
-              <p class="steps">Type <kbd>j</kbd> <kbd>k</kbd> from home row.</p>
+              <strong>Forgot a key</strong>
+              <p class="steps"><kbd>Space</kbd> <kbd>s</kbd> <kbd>k</kbd> and type what you want to do.</p>
             </li>
           </ol>
         </section>
@@ -108,23 +146,22 @@
           <h2>Reach for this instead</h2>
           <ul class="instead">
             <li><span class="old">:e path/to/file</span><span class="arrow">→</span><span class="new">Space Space</span></li>
-            <li><span class="old">Esc (far key)</span><span class="arrow">→</span><span class="new">jk</span></li>
-            <li><span class="old">:w</span><span class="arrow">→</span><span class="new">Space w</span></li>
-            <li><span class="old">Mouse to click another pane</span><span class="arrow">→</span><span class="new">Ctrl-h/j/k/l</span></li>
+            <li><span class="old">Guessing a keymap</span><span class="arrow">→</span><span class="new">Space s k</span></li>
+            <li><span class="old">Mouse to switch splits</span><span class="arrow">→</span><span class="new">Ctrl-h/j/k/l</span></li>
           </ul>
         </section>
 
         <section>
           <h2>Drills</h2>
           <ul class="drills">
-            <li>Open nvim in this repo. Open three files with only <kbd>Space</kbd> <kbd>Space</kbd>, flip between them with <kbd>Shift</kbd>+<kbd>H</kbd>/<kbd>L</kbd>. <span class="hint">No mouse tabs.</span></li>
-            <li>Grep for a known string with <kbd>Space</kbd> <kbd>/</kbd>, jump, change one word, save with <kbd>Space</kbd> <kbd>w</kbd>. <span class="hint">Exit insert via <kbd>jk</kbd>.</span></li>
-            <li>Press <kbd>Space</kbd> and linger — read the which-key groups once. Open lazygit with <kbd>Space</kbd> <kbd>gg</kbd>, quit, back to editing. <span class="hint">Same <code>lg</code> muscle, inside the editor.</span></li>
+            <li>Work through <code>:Tutor</code> once. <span class="hint">Repeat the lessons that felt slow.</span></li>
+            <li>Open three files with <kbd>Space</kbd> <kbd>Space</kbd> and flip between them. <span class="hint"><kbd>Shift</kbd>+<kbd>H</kbd>/<kbd>L</kbd>, no mouse.</span></li>
+            <li>Grep for a known string, change one word, save. <span class="hint"><kbd>Space</kbd> <kbd>/</kbd>, <kbd>Esc</kbd>, <kbd>Ctrl</kbd>+<kbd>s</kbd>.</span></li>
           </ul>
         </section>
 
         <p class="config-ptr">
-          Config: <code>stow/nvim/.config/nvim/</code> · keymaps: <code>lua/config/keymaps.lua</code> · extras: <code>lazyvim.json</code>
+          Config: <code>stow/nvim/.config/nvim/</code> · extras: <code>lazyvim.json</code>
         </p>
       </div>
     </main>

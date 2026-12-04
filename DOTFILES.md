@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux, Herdr (with its pane-numbers plugin) and Ghostty configs and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer; tmux and sesh are not installed, so their aliases and keys apply only after `brew install tmux sesh && make stow PACKAGES=tmux`.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer; tmux and sesh are not installed, so their aliases and keys apply only after `brew install tmux sesh && make stow PACKAGES=tmux`.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -12,8 +12,8 @@ The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
 · local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for shell, herdr/cmux, nvim, lazygit, lazydocker, yazi, k9s, git, Obsidian,
-tmux (opt-in) and Ghostty with keybinds and drills from *this* setup.
+Separate pages for cmux, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, Obsidian,
+and tmux (opt-in). It starts with a progressive path and points to each tool's built-in help.
 
 | Command | What |
 |---|---|
@@ -45,6 +45,10 @@ Your notes vault is a private git repository kept outside this tree, by default
 vault or daily-note folder, export `OBSIDIAN_VAULT` and `OBSIDIAN_DAILY_DIR` in the
 ignored `~/.config/zsh/env.local.zsh` (see `env.local.zsh.example`).
 
+`make obsidian-sync` is for the personal vault only: it pushes to a private GitHub
+repository, so never point it at a work vault. Keep Obsidian's Restricted mode on
+(no community plugins).
+
 After `make stow`:
 
 | Command | What it does |
@@ -60,75 +64,75 @@ installed by an earlier revision has another label and no recorded path: unload
 it, delete its plist from `~/Library/LaunchAgents`, then install again. Short
 cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
-## Ghostty (terminal)
-
-Config: `stow/ghostty/.config/ghostty/config`. JetBrains Mono Nerd Font,
-Latte light theme, slight blur. **Cmd+Opt+`** from anywhere = quake-style
-dropdown terminal (Cmd+` stays as macOS same-app window switch). Cmd+Up/Down
-jumps between past prompts (shell integration). cmux also reads this file for
-`surface-tab-bar-font-size` / `sidebar-font-size` (14pt).
-
 ## cmux + Herdr (agent-first)
 
-**cmux** is the terminal (libghostty: agent tabs, notifications, sidebar).
-**Herdr** is the multiplexer (persistent agent panes, blocked/working/idle).
-`make bootstrap` installs both and `make host-config` links their settings. For agent work run Herdr **inside** the guest (see the [daily workflow](README.md#daily-use)); the host Herdr is for human terminal sessions.
+**cmux** is the terminal (tabs, splits, notifications, sidebar). **Herdr** is the
+multiplexer (persistent agent panes, blocked/working/idle). `make bootstrap`
+installs both and `make host-config` links their settings. For agent work run
+Herdr **inside** the guest (see the [daily workflow](README.md#daily-use)). Herdr
+on the Mac is for your own terminal work only: it [writes the clipboard without
+asking](README.md#terminal-clipboard).
 
-Theme: **Catppuccin Latte**, peach active-pane border (`#fe640b`), bottom
-tab bar so `Ctrl-a` shows a **PREFIX** hint. Keys match tmux (diffs called
-out below and in `docs/guide/herdr.html` / `tmux.html`):
+Shortcuts are each tool's defaults, so their built-in help and upstream
+documentation match this machine.
 
-| Key / command | Action |
+| Where | Help |
 |---|---|
-| `hr` / `herdr` | attach default, or fzf-pick when multiple sessions exist |
-| `hn agents` / `ha agents` | create-or-attach / attach named session (`--session`) |
-| `hl` / `hk agents` / `hksv` | list / stop named session / stop server |
-| `hrr` | reload Herdr config |
-| `Ctrl-a c` / `1..9` | new tab / switch tab (not panes) |
-| `Ctrl-a \|` / `Ctrl-a -` | split right / down |
-| `Ctrl-a h/j/k/l` | focus pane |
-| `Ctrl-a q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-a 1..9`) |
-| `Ctrl-a H/J/K/L` | resize pane |
-| `Ctrl-a T` | goto picker (sesh-like) |
-| `Ctrl-a s` | workspace picker |
-| `Ctrl-a N` | **new workspace** (**diff:** tmux = window/pane tree) |
-| `Ctrl-a o` | last focused pane (**diff:** tmux = last sesh) |
-| `Ctrl-a u` | jump to blocked / needs-input agent (**diff:** tmux has no twin; cmux uses `Cmd+Shift+U` for outer tabs) |
-| `Ctrl-a d` | detach |
-| `Ctrl-a r` | reload config |
-| `Cmd+I` / `Cmd+Shift+U` | cmux notifications / jump to unread tab (**diff:** tmux activity/bell; inside Herdr prefer `Ctrl-a u`) |
+| cmux | `Cmd+Shift+P` command palette; Settings > Keyboard Shortcuts; hold `Cmd` for hint chips |
+| Herdr | `Ctrl-b ?`; `herdr --default-config` |
 
-## tmux, opt-in — prefix is `Ctrl-a` (classic / non-agent)
+| Key | Action |
+|---|---|
+| `Cmd+T` / `Cmd+D` / `Cmd+Shift+D` | cmux: new tab / split right / split down |
+| `Cmd+I` / `Cmd+Shift+U` | cmux: notifications / latest unread |
+| `Ctrl-b c` / `Ctrl-b 1..9` | Herdr: new tab / switch tab |
+| `Ctrl-b v` / `Ctrl-b -` | split right / down |
+| `Ctrl-b h/j/k/l` | focus pane |
+| `Ctrl-b r` | resize mode |
+| `Ctrl-b w` / `Ctrl-b g` | workspace picker / go to |
+| `Ctrl-b o` | jump to the notification target |
+| `Ctrl-b [` | copy mode |
+| `Ctrl-b q` | detach |
+| `Ctrl-b t` | scratch terminal popup (the one added binding) |
+
+### Terminal settings
+
+`stow/ghostty/.config/ghostty/config` is the Ghostty-format file cmux reads for
+theme, font, scrollback, shell integration (`Cmd+Up/Down` jumps between prompts)
+and clipboard rules. Setup no longer installs the standalone Ghostty app.
+
+## tmux, opt-in — prefix is the default `Ctrl-b`
 
 Not installed by any target: `brew install tmux sesh && make stow PACKAGES=tmux`.
 
 Sessions from the shell: `tn name` / `ta name` / `tl` / `tk name`, or `tm`
-for the sesh fuzzy picker. Inside tmux, `Ctrl-a T` is the same picker.
+for the sesh fuzzy picker. Inside tmux, `Ctrl-b T` is the same picker.
 
 | Key / command | Action |
 |---|---|
 | `tn work` / `ta work` / `tl` / `tk work` | new / attach / list / kill session |
 | `tm` | sesh picker from the shell |
-| `Ctrl-a c` / `Ctrl-a 1..9` | new window / switch window (not panes) |
-| `Ctrl-a \|` / `Ctrl-a -` | split right / down (keeps current dir) |
+| `Ctrl-b c` / `Ctrl-b 1..9` | new window / switch window (not panes) |
+| `Ctrl-b \|` / `Ctrl-b -` | split right / down (keeps current dir) |
 | `Ctrl-h/j/k/l` | move across panes AND nvim splits (no prefix) |
-| `Ctrl-a q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-a 1..9`) |
-| `Ctrl-a H/J/K/L` | resize pane by 5 |
-| `Ctrl-a T` | **sesh session picker** — fzf over sessions + zoxide dirs |
-| `Ctrl-a o` | jump to last sesh session (**diff:** Herdr = last pane) |
-| `Ctrl-a s` / `(`/`)` | session tree / prev / next session |
-| `Ctrl-a N` | window/pane tree (**diff:** Herdr = new workspace) |
-| `Ctrl-a d` | detach; `ta <name>` to return |
-| `Ctrl-a r` / `Ctrl-a I` | reload config / install plugins |
-| *(no key)* activity / bell | background windows highlight (**diff:** Herdr `Ctrl-a u` · cmux `Cmd+I` / `Cmd+Shift+U`) |
+| `Ctrl-b q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-b 1..9`) |
+| `Ctrl-b H/J/K/L` | resize pane by 5 |
+| `Ctrl-b T` | **sesh session picker** — fzf over sessions + zoxide dirs |
+| `Ctrl-b o` | jump to last sesh session |
+| `Ctrl-b s` / `(`/`)` | session tree / prev / next session |
+| `Ctrl-b N` | window/pane tree |
+| `Ctrl-b d` | detach; `ta <name>` to return |
+| `Ctrl-b r` / `Ctrl-b I` | reload config / install plugins |
+| *(no key)* activity / bell | background windows highlight |
 | `Shift+Enter` in Claude/Codex | newline (needs `extended-keys`; after stow run `tmux kill-server`) |
 
 Sessions auto-save every 15 min (resurrect+continuum). Auto-restore is off
-to avoid a bare `tmux` race; restore manually with `Ctrl-a Ctrl-r`.
+to avoid a bare `tmux` race; restore manually with `Ctrl-b Ctrl-r`.
 
 ## Neovim — LazyVim
 
-`<Space>` is the leader; pressing it shows a menu of everything.
+Keys are LazyVim's own. Learn them from inside: run `:Tutor` once, pause after
+`<Space>` for the which-key menu, and search every keymap with `<Space>sk`.
 
 | Key | Action |
 |---|---|
@@ -136,10 +140,14 @@ to avoid a bare `tmux` race; restore manually with `Ctrl-a Ctrl-r`.
 | `<Space>/` | grep across the project |
 | `<Space>e` | file explorer |
 | `<Space>gg` | lazygit inside nvim |
-| `jk` | exit insert mode |
-| `<Space>w` | save |
+| `Ctrl-s` | save |
 | `Shift-h/l` | previous / next buffer |
-| `Ctrl-h/j/k/l` | move across nvim splits ↔ tmux panes |
+| `Ctrl-h/j/k/l` | move between splits (and tmux panes, inside tmux) |
+
+Claude Code integration is off. To opt in on a Mac that runs agents in
+[sandboxed host mode](docs/development-modes.md#sandboxed-host-agents), enable
+`ai.claudecode` in `:LazyExtras`. Its editor tools act inside Neovim, outside the
+agent's command sandbox. Never forward its port into the guest.
 
 Language support (LSP, formatting, debugging) comes from LazyVim extras —
 TypeScript, Go, Rust, Python, YAML, Docker, JSON, Markdown — configured in
@@ -244,13 +252,13 @@ Deliberately minimal: Spotlight stays as the launcher.
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
-stow/               one package per tool: zsh, starship, ghostty, cmux,
+stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
                     herdr, git, lazygit, tmux, nvim, atuin, ssh, finicky
 scripts/devctl      the agent guest: up, status, shell, run, exec, archive, stop
 scripts/workspace.py  guest-workspace, installed in the guest
 scripts/host_config.sh  make host-config
 agents/             sandboxed-host settings for Claude Code and Codex
-docs/guide/         HTML muscle-memory cheatsheets (make guide)
+docs/guide/         HTML learning path and cheatsheets (make guide)
 scripts/brew_add.sh   make add — install a pkg and record it in a Brewfile
 scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap
 ```

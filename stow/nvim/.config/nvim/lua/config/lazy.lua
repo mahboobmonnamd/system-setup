@@ -31,7 +31,7 @@ require("lazy").setup({
   checker = { enabled = true, notify = false }, -- silent update checks
   performance = {
     rtp = {
-      disabled_plugins = { "gzip", "tarPlugin", "tohtml", "tutor", "zipPlugin" },
+      disabled_plugins = { "gzip", "tarPlugin", "tohtml", "zipPlugin" },
     },
   },
 })

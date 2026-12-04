@@ -13,12 +13,12 @@ PROFILE ?=
 
 .PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
 	dotfiles stow unstow macos touchid guide add check \
-	herdr-plugins obsidian-sync obsidian-sync-install obsidian-sync-uninstall
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
-	@echo "make host-config  cmux, Herdr, Ghostty settings and agent instructions; required before agent sessions"
+	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
@@ -34,7 +34,6 @@ help:
 	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
 	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
 	@echo "make unstow       remove those symlinks"
-	@echo "make herdr-plugins  link the Ctrl-a q pane-number plugin"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
 	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
@@ -100,9 +99,6 @@ stow:
 
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)
-
-herdr-plugins:
-	bash scripts/herdr_plugins.sh
 
 check:
 	@PROFILE="$(PROFILE)" bash scripts/brew_check.sh

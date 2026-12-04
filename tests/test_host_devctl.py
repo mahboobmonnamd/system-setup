@@ -497,6 +497,28 @@ class HostPolicyTests(unittest.TestCase):
         self.assertEqual([backup.read_text() for backup in backups], ["previous"])
         self.assertTrue((home / ".config/cmux/cmux.json").is_symlink())
 
+    def test_host_config_retires_only_dead_links_of_the_removed_herdr_plugin(self):
+        gone = ROOT / "stow/herdr/.config/herdr/plugins"
+        for relative in (".config/herdr/plugins", ".config/herdr/plugins/pane-numbers"):
+            home = Path(tempfile.mkdtemp(dir=self.scratch))
+            link = home / relative
+            link.parent.mkdir(parents=True)
+            link.symlink_to(os.path.relpath(gone if link.name == "plugins" else gone / "pane-numbers",
+                                            link.parent.resolve()))
+            own = home / ".config/herdr/mine"
+            own.parent.mkdir(parents=True, exist_ok=True)
+            own.symlink_to(home / "elsewhere")
+            subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True,
+                           env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True)
+            self.assertFalse(link.is_symlink(), relative)
+            self.assertTrue(own.is_symlink())
+
+    def test_shared_herdr_settings_need_no_plugin(self):
+        # The same file is copied into the guest, which has no plugins installed.
+        settings = (ROOT / "stow/herdr/.config/herdr/config.toml").read_text()
+        self.assertNotIn("plugin_action", settings)
+        self.assertIn("resume_agents_on_restore = false", settings)
+
     def test_host_config_reports_settings_that_would_reopen_the_clipboard(self):
         for relative in (".config/ghostty/config.ghostty",
                          "Library/Application Support/com.mitchellh.ghostty/config"):
