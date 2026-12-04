@@ -79,8 +79,8 @@ class GuestContractTests(unittest.TestCase):
             self.assertIn(setting, provision)
 
     def test_compose_services_get_a_network_backend_with_name_resolution(self):
-        provision = (ROOT / "vm/provision.sh").read_text()
-        packages = provision[provision.index("install -y --no-install-recommends"):].split("\n\n")[0]
+        provision = (VM / "provision.sh").read_text()
+        packages = provision[provision.index("  aardvark-dns"):].split("\n\n")[0]
         for name in ("netavark", "aardvark-dns"):
             self.assertIn(name, packages.split())
 
