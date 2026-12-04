@@ -15,3 +15,7 @@ Release inputs and configuration references are the [Canonical image checksums](
 Provisioning records a root-owned stateless rendering of the live nftables table at `/var/lib/devbox/firewall.nft` before publishing readiness. Admission and acceptance compare the current stateless rendering to that reference so an active service alone cannot satisfy the gate when the loaded rules differ. The cleanup timer skips runs when the workspace directory is absent and normal provisioning exercises the cleanup service against an empty workspace.
 
 The SSH server explicitly denies direct login for the agent account. Local hostname resolution uses a persistent loopback host entry so operator sudo calls do not depend on public DNS.
+
+Provisioning stops and masks the system Podman socket and service. Acceptance requires both system units to remain inactive and masked and verifies that no rootful Podman socket exists. Agent-scoped Podman remains available.
+
+The rootless Podman smoke check uses a digest-pinned ARM64 BusyBox image.

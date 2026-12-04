@@ -13,7 +13,7 @@ import uuid
 
 
 DEFAULT_DEVCTL = Path(__file__).resolve().parents[1] / "scripts/devctl"
-IMAGE = "docker.io/library/busybox:1.37.0"
+IMAGE = "docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec"
 
 
 def require(condition, message):
@@ -150,6 +150,27 @@ def rootless_container(driver):
     require(result.stdout == b"rootless-container-ok", "Guest container output is unexpected")
 
 
+def resource_limits(driver):
+    script = r"""
+set -eu
+cpus=$(nproc)
+memory_kib=$(awk '$1 == "MemTotal:" { print $2 }' /proc/meminfo)
+root_device=$(findmnt --noheadings --output SOURCE /)
+parent=$(lsblk --nodeps --noheadings --output PKNAME "$root_device")
+if [ -n "$parent" ]; then
+  root_device="/dev/$parent"
+fi
+disk_bytes=$(lsblk --bytes --nodeps --noheadings --output SIZE "$root_device")
+printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
+"""
+    result = guest(driver, "bash", "-c", script)
+    cpus, memory_kib, disk_bytes = map(int, result.stdout.split())
+    require(cpus == 4, f"Expected 4 CPUs, got {cpus}")
+    require(7.5 * 1024**2 <= memory_kib <= 8 * 1024**2,
+            f"Expected about 8 GiB usable memory, got {memory_kib} KiB")
+    require(disk_bytes == 30 * 1024**3, f"Expected a 30 GiB root disk, got {disk_bytes} bytes")
+
+
 def setup_workspace(driver, task):
     script = r"""
 set -eu
@@ -173,6 +194,15 @@ guest-workspace run "$1" -- bash -ec '
   printf "in progress\n" > tracked
   printf "untracked value\n" > untracked
   printf "ignored value\n" > important.private
+  cat > "$XDG_CACHE_HOME/smoke.c" <<C
+#include <stdio.h>
+int main(void) {
+  puts("leased C build");
+  return 0;
+}
+C
+  cc -std=c17 -Wall -Wextra -Werror "$XDG_CACHE_HOME/smoke.c" -o "$XDG_CACHE_HOME/smoke"
+  test "$("$XDG_CACHE_HOME/smoke")" = "leased C build"
   printf "disposable cache\n" > "$XDG_CACHE_HOME/output"
 '
 """
@@ -214,13 +244,15 @@ def main():
     dev(driver, "up", timeout=1800)
     channels(driver)
     print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
+    resource_limits(driver)
+    print("PASS guest CPU, memory and root disk limits", flush=True)
     host_loopback(driver)
     no_auto_forward(driver)
     print("PASS host loopback isolation and guest listener exposure probes", flush=True)
     rootless_container(driver)
     print("PASS rootless Podman through devctl exec", flush=True)
     setup_workspace(driver, task)
-    print(f"Prepared synthetic guest task {task}", flush=True)
+    print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
     dev(driver, "stop", timeout=180)
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")

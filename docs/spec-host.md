@@ -12,9 +12,9 @@ available only through explicitly named legacy entry points.
 The managed Lima home holds exactly one instance named `agent`. An APFS
 sparseimage with a 48 GiB virtual capacity contains its disks, logs, caches,
 SSH identity, temporary storage, and Lima configuration. The host does not
-mount the guest Linux filesystem. The disk image is local to the user's home,
-and a short, dedicated mountpoint keeps Lima socket paths below the macOS
-limit. Create and every stopped-to-running transition require at least 65 GiB
+mount the guest Linux filesystem. The image and its enclosing directory under
+the user's home have owner-only permissions. A short mountpoint keeps the Lima
+socket paths below the macOS limit. Create and every stopped-to-running transition require at least 65 GiB
 available on the backing volume, reserving the full image budget, 1 GiB
 for disk-image overhead, and 16 GiB of host headroom. Already allocated image
 blocks do not count toward the reservation because APFS copy-on-write and
@@ -44,7 +44,8 @@ starting the VM. `stop` stops and detaches managed storage.
 
 `shell` opens an interactive terminal as the unprivileged Linux `agent` user.
 `exec -- COMMAND [ARG ...]` runs an exact argument vector as the same user
-with inherited stdin/stdout/stderr and a clean guest environment.
+with inherited stdin/stdout/stderr and a clean guest environment. Both commands
+start with an owner-only file creation mask.
 `qualify` runs the repository guest qualification script through the
 dedicated Lima administrator. No guest-produced content is executed on the
 host. Lifecycle operations reject concurrent operations that would conflict

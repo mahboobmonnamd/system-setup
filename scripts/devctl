@@ -73,22 +73,24 @@ class HostError(Exception):
     pass
 
 
-def private_directory(path, create=False):
+def owned_directory(path, create=False, private=False):
     if create:
         path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    access_bits = 0o077 if private else 0o022
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & access_bits:
         raise HostError(f"Unsafe directory ownership or permissions: {path}")
 
 
-def owned_file(path, optional=False):
+def owned_file(path, optional=False, private=False):
     try:
         info = path.lstat()
     except FileNotFoundError:
         if optional:
             return False
         raise
-    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+    access_bits = 0o077 if private else 0o022
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & access_bits:
         raise HostError(f"Unsafe file ownership or permissions: {path}")
     return True
 
@@ -124,7 +126,7 @@ class ManagedVM:
 
     @contextlib.contextmanager
     def lock(self, action):
-        private_directory(self.root, create=action == "up")
+        owned_directory(self.root, create=action == "up", private=True)
         fd = os.open(self.root / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
             mode = fcntl.LOCK_EX if action in {"up", "stop"} else fcntl.LOCK_SH
@@ -169,27 +171,29 @@ class ManagedVM:
         return expected
 
     def mounted(self):
-        owned_file(self.image, optional=True)
+        owned_file(self.image, optional=True, private=True)
         image = self.matches_mount(self.disk_image("info", "-plist", capture=True))
         if image is None:
             return False
         if image["blockcount"] * image["blocksize"] != IMAGE_GIB * GIB or not image["writeable"]:
             raise HostError("Managed image must have a writable 48 GiB virtual capacity.")
-        private_directory(self.mount)
+        owned_directory(self.mount)
         if self.mount.stat().st_dev == self.root.stat().st_dev:
             raise HostError("Managed storage is not a separate mounted filesystem.")
         return True
 
     def attach(self):
         self.require_headroom()
-        private_directory(self.mount, create=True)
+        owned_directory(self.mount, create=True)
         if any(self.mount.iterdir()):
             raise HostError("The unmounted storage directory must be empty.")
-        if not owned_file(self.image, optional=True):
+        if not owned_file(self.image, optional=True, private=True):
             self.disk_image(
                 "create", "-size", f"{IMAGE_GIB}g", "-type", "SPARSE", "-fs", "APFS",
                 "-volname", "devbox", "-nospotlight", "-quiet", str(self.image),
             )
+            owned_file(self.image)
+            self.image.chmod(0o600)
         self.disk_image(
             "attach", "-mount", "required", "-mountpoint", str(self.mount),
             "-nobrowse", "-noautoopen", "-owners", "off", "-quiet", str(self.image),
@@ -198,11 +202,11 @@ class ManagedVM:
             raise HostError("Managed storage did not mount at the expected path.")
 
     def check_layout(self):
-        private_directory(self.lima_home)
+        owned_directory(self.lima_home)
         for entry in self.lima_home.iterdir():
             if entry.name not in {INSTANCE, "_config", "_networks", "_disks", "_templates", "_cache"}:
                 raise HostError(f"Unexpected entry in managed Lima home: {entry.name}")
-            private_directory(entry)
+            owned_directory(entry)
         config = self.lima_home / "_config"
         if config.exists():
             for entry in config.iterdir():
@@ -233,13 +237,13 @@ class ManagedVM:
 
     def prepare_layout(self, create=False):
         for name in ("l", "home", "tmp", "cache", "config", "data", "state"):
-            private_directory(self.mount / name, create=create)
+            owned_directory(self.mount / name, create=create)
         for parent, name in (
             (self.mount / "home", "Library"),
             (self.mount / "home/Library", "Caches"),
             (self.mount / "home/Library/Caches", "lima"),
         ):
-            private_directory(parent / name, create=create)
+            owned_directory(parent / name, create=create)
         self.check_layout()
         socket_path = self.instance_dir / "ssh.sock.0123456789abcdef"
         if len(os.fsencode(socket_path)) >= 104:
@@ -392,7 +396,7 @@ class ManagedVM:
             "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/bin/bash",
             f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
             "PATH=/usr/local/bin:/usr/bin:/bin",
-            "/bin/bash", "-c", 'cd /home/agent && exec -- "$@"', "agent", *args,
+            "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
         )
 
     def run_agent(self, args, uid, interactive=False):

@@ -83,6 +83,13 @@ apt-get "${apt_options[@]}" install -y --no-install-recommends \
   fuse-overlayfs git iproute2 jq libcap2-bin openssh-client podman python3 python3-venv ripgrep \
   slirp4netns uidmap
 
+# The package can enable system-wide socket activation. Keep only the
+# user's daemonless Podman CLI and user-scoped units available.
+systemctl mask --now podman.socket podman.service
+if [[ -S /run/podman/podman.sock ]]; then
+  rm -f /run/podman/podman.sock
+fi
+
 # Keep ICMP utilities from giving the agent a raw packet capability.
 if [[ -f /usr/bin/ping ]]; then
   chmod u-s /usr/bin/ping

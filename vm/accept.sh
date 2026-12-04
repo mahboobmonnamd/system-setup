@@ -21,6 +21,15 @@ sudo -n systemctl is-active --quiet nftables
 sudo -n systemctl is-active --quiet systemd-networkd
 sudo -n systemctl is-active --quiet "user@$agent_uid.service"
 sudo -n systemctl is-active --quiet devbox-workspace-clean.timer
+for unit in podman.socket podman.service; do
+  enabled=$(sudo -n systemctl is-enabled "$unit") || true
+  [[ $enabled == masked ]]
+  if sudo -n systemctl is-active --quiet "$unit"; then
+    echo "Unexpected system Podman unit: $unit" >&2
+    exit 1
+  fi
+done
+sudo -n test ! -S /run/podman/podman.sock
 [[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
@@ -99,5 +108,6 @@ PY
 done
 
 [[ $(run_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
-run_agent podman run --rm --pull=missing docker.io/library/busybox:1.37.0 true
+busybox_image=docker.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+run_agent podman run --rm --pull=missing "$busybox_image" true
 printf 'Guest acceptance passed\n'

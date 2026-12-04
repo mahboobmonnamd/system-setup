@@ -26,6 +26,24 @@ class HostPolicyTests(unittest.TestCase):
         self.vm.mount.mkdir(mode=0o700)
         self.vm.lima_home.mkdir(mode=0o700)
 
+    def test_host_state_and_sparse_image_require_private_permissions(self):
+        self.vm.root.mkdir(mode=0o700)
+        for mode in (0o750, 0o705):
+            with self.subTest(directory_mode=mode):
+                self.vm.root.chmod(mode)
+                with self.assertRaisesRegex(devctl.HostError, "permissions"):
+                    with self.vm.lock("status"):
+                        pass
+        self.vm.root.chmod(0o700)
+        self.vm.image.write_bytes(b"synthetic image")
+        for mode in (0o640, 0o604):
+            with self.subTest(image_mode=mode):
+                self.vm.image.chmod(mode)
+                with patch.object(self.vm, "disk_image") as disk_image:
+                    with self.assertRaisesRegex(devctl.HostError, "permissions"):
+                        self.vm.mounted()
+                disk_image.assert_not_called()
+
     def test_backing_disk_reserves_full_growth(self):
         with patch.object(devctl.shutil, "disk_usage") as disk_usage:
             disk_usage.return_value.free = 65 * devctl.GIB - 1
@@ -52,13 +70,13 @@ class HostPolicyTests(unittest.TestCase):
             self.assertNotIn(key, env)
 
     def test_foreign_instance_is_rejected(self):
-        (self.vm.lima_home / "foreign").mkdir()
+        (self.vm.lima_home / "foreign").mkdir(mode=0o700)
         with self.assertRaisesRegex(devctl.HostError, "foreign"):
             self.vm.check_layout()
 
     def test_lima_override_is_rejected(self):
         config = self.vm.lima_home / "_config"
-        config.mkdir()
+        config.mkdir(mode=0o700)
         (config / "override.yaml").write_text("mounts: [{location: /}]")
         with self.assertRaisesRegex(devctl.HostError, "override.yaml"):
             self.vm.check_layout()
@@ -81,12 +99,14 @@ class HostPolicyTests(unittest.TestCase):
     def test_modified_template_and_instance_are_rejected(self):
         self.vm.template = self.vm.mount / "template"
         self.vm.template.write_bytes(b"trusted template")
-        self.vm.instance_dir.mkdir()
+        self.vm.instance_dir.mkdir(mode=0o700)
         config = self.vm.instance_dir / "lima.yaml"
         config.write_bytes(b"generated config")
+        config.chmod(0o600)
         stamp = self.vm.mount / "instance.sha256"
         stamp.write_text(devctl.digest(self.vm.template.read_bytes()) + " " +
                          devctl.digest(config.read_bytes()))
+        stamp.chmod(0o600)
         self.assertTrue(self.vm.check_config())
         config.write_bytes(b"modified config")
         with self.assertRaisesRegex(devctl.HostError, "drift"):
@@ -173,6 +193,16 @@ class HostPolicyTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, b"")
+
+    def test_guest_command_uses_an_owner_only_creation_mask(self):
+        args = self.vm.agent_args(["/bin/bash", "-c", "umask"], "1001")
+        command_index = args.index("-c") + 1
+        shell_check = args[command_index].replace("/home/agent", '"$DEVCTL_TEST_HOME"')
+        env = {**os.environ, "DEVCTL_TEST_HOME": str(self.vm.mount)}
+        result = subprocess.run(["/bin/bash", "-c", 'umask 002; exec "$@"', "fixture",
+                                 "/bin/bash", "-c", shell_check, *args[command_index + 1:]],
+                                check=True, capture_output=True, text=True, env=env)
+        self.assertEqual(int(result.stdout.strip(), 8), 0o077)
 
     def test_default_make_entry_points_select_minimal_bootstrap(self):
         for target in ("bootstrap", "host", "brew", "sync"):

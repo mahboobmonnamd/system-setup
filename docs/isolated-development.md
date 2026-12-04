@@ -2,7 +2,7 @@
 
 ## Scope and acceptance contract
 
-The managed path targets an Apple Silicon Mac with hardware virtualization and a single human operator. The protected assets are the host home directory, Keychain, signing keys, browser sessions, personal documents, administrative control, and disk capacity. Treat repository code, dependencies, test suites and agent output as untrusted. The operator, pinned VM image, Lima, macOS, guest kernel and guest provisioning are trusted. A guest-kernel or hypervisor compromise is outside the guarantee.
+The managed path targets an Apple Silicon Mac with hardware virtualization and a single human operator. The protected assets are the host home directory, Keychain, signing keys, browser sessions, personal documents, administrative control, and disk capacity. Treat repository code, dependencies, test suites and agent output as untrusted. The operator, pinned VM image, Lima, macOS, guest kernel and guest provisioning are trusted. A guest-kernel or hypervisor compromise is outside the guarantee. Treat interactive terminal output as untrusted. Keep clipboard-read, automatic link opening and privileged terminal integrations disabled in any optional host terminal app.
 
 * H1. A fresh host bootstrap installs the minimum runtime, can run twice, and requires no global shell changes, SDKs, shared credentials, IDEs or background cloud sync. Historical profiles remain explicit.
 * H2. The managed instance, its downloaded base, build caches and Lima state share a fixed 48 GiB storage envelope. One running guest per Mac operator. Reserve capacity at startup and expose status and shutdown. A full guest or failed install must preserve older work.

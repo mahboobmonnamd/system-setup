@@ -50,6 +50,18 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn("User agent is not allowed to run sudo on", accept)
         self.assertIn("run_agent /usr/bin/sudo -n -- /usr/bin/true", accept)
 
+    def test_system_podman_socket_and_service_are_masked(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("systemctl mask --now podman.socket podman.service", provision)
+        self.assertIn("podman.socket podman.service", accept)
+        self.assertIn("== masked", accept)
+        self.assertIn("test ! -S /run/podman/podman.sock", accept)
+
+    def test_rootless_smoke_uses_digest_pinned_image(self):
+        accept = (VM / "accept.sh").read_text()
+        self.assertRegex(accept, r"docker\.io/library/busybox@sha256:[a-f0-9]{64}\b")
+
     def test_scripts_parse(self):
         for name in ("provision.sh", "accept.sh"):
             script = VM / name
