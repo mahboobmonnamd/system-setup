@@ -57,7 +57,7 @@ mkdir -p "$HOME/.config/zsh"
 if [[ ! -f "$HOME/.config/zsh/env.local.zsh" ]]; then
   cp "$REPO_ROOT/stow/zsh/.config/zsh/env.local.zsh.example" \
     "$HOME/.config/zsh/env.local.zsh"
-  info "Created ~/.config/zsh/env.local.zsh (edit for secrets / machine overrides)"
+  info "Created ~/.config/zsh/env.local.zsh (not automatically sourced)"
 fi
 make -C "$REPO_ROOT" stow
 # SSH Include ~/.ssh/config.local — create empty file so missing Include never fails
@@ -67,7 +67,7 @@ make -C "$REPO_ROOT" stow
 info "Herdr plugins (Ctrl-h/j/k/l ↔ nvim, same as vim-tmux-navigator)"
 make -C "$REPO_ROOT" herdr-plugins || true
 
-# Development runtimes and Docker are provisioned in the Linux guest.
+# Development runtimes and rootless Docker require guest provisioning.
 
 info "Neovim plugins (headless first run)"
 nvim --headless "+Lazy! sync" +qa || true
@@ -88,5 +88,5 @@ Done. Remaining (interactive, run yourself):
   make touchid                           # Touch ID for sudo
 ${CONTAINER_HINT}
   gh auth login                          # then optionally: gh extension install dlvhdr/gh-dash
-Open Ghostty — everything is themed and ready.
+Open cmux — Herdr is the primary multiplexer.\nStart isolated guest: bash scripts/devctl.sh up
 EOF
