@@ -136,6 +136,22 @@ Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for
 
 A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux make the selection itself, so Cmd+C copies without a prompt.
 
+## Worktree and storage discipline
+
+The Mac and Linux guest do not share source directories. Keep human-operated
+projects under ~/Developer on the Mac; the current guest task manager retains
+its existing storage root so upgrades do not orphan earlier tasks.
+
+Within an assigned checkout, prefer a single writer and create additional
+linked worktrees only for necessary parallel work. Use the visible worktrees/
+directory, excluded locally from Git, not agent-specific hidden directories.
+The installed agent instructions describe the safe removal checks. They are
+advisory: neither built-in agent worktree placement nor automatic retirement
+is enforced by the task manager. Do not enable unattended source deletion.
+
+Run `make health` on the Mac for a read-only disk and worktree inventory.
+Use `make guide` for the seven-day terminal exercises.
+
 ## Control and cleanup
 
 | Need | Command |
