@@ -51,6 +51,15 @@ class WorkspaceFixture(unittest.TestCase):
         return Path(self.cli("start", self.repo, task))
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_clean_accepts_a_task_whose_scratch_storage_was_never_created(self):
+        # Short task paths keep temporary files under the cache, so /tmp/aw-* may never exist.
+        self.start()
+        temporary = Path(self.cli("run", "task", "--", sys.executable, "-c",
+                                  "import tempfile; print(tempfile.gettempdir())"))
+        shutil.rmtree(temporary)
+        self.cli("finish", "task")
+        self.cli("clean", "--min-age-days", "0")
+
     def test_released_cleanup_preserves_git_and_all_checkout_data(self):
         checkout = self.start()
         self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), self.git(self.repo, "rev-parse", "HEAD"))

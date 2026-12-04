@@ -225,6 +225,8 @@ def require_no_scratch_worktree(root, name, *, any_repository=False):
         # Any repository can register a worktree here, and its records live elsewhere.
         # A linked worktree is marked by a .git file; ordinary clones (tool caches) use a directory.
         for base in scratch:
+            if not os.path.lexists(base):  # nothing there yet, so nothing to protect
+                continue
             for current, directories, files in os.walk(base, onerror=walk_failure):
                 if ".git" in files:
                     raise WorkspaceError("A linked worktree is in disposable storage; move or remove it "
