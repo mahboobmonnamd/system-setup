@@ -16,8 +16,11 @@ tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
 for f in base "$PROFILE" local; do
   [[ -f "$REPO_ROOT/brew/Brewfile.$f" ]] && cat "$REPO_ROOT/brew/Brewfile.$f" >> "$tmp"
 done
+for f in "$REPO_ROOT"/brew/optional/Brewfile.*; do
+  [[ ! -f "$f" ]] || cat "$f" >> "$tmp"
+done
 
-echo "Installed but NOT in Brewfile.{base,$PROFILE,local}:"
+echo "Installed but NOT in Brewfile.{base,$PROFILE,local} or optional manifests:"
 echo "(record one with:  make add NAME=<pkg> [TO=personal])"
 echo
 # `cleanup` without --force is a dry run: it only PRINTS what is untracked.
