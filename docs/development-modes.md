@@ -68,6 +68,26 @@ Because Codex's sandbox does not restrict reads, treat any network approval in C
 - Never add `docker`, `kubectl`, `helm`, `tofu`, `gh` or a shell to Claude Code's `excludedCommands`, and never allow the Docker socket. Each one hands the agent your full access.
 - Never use the broad-permission flags from the guest workflow on the host.
 
+## Disk use in native mode
+
+Only the guest has a fixed storage envelope. Native work grows the Mac's own volume, so reclaim it deliberately. Everything in the first table is regenerable: deleting it costs a rebuild or a download, never source.
+
+| What grows | Inspect | Reclaim |
+|---|---|---|
+| Homebrew downloads and old versions | `du -sh ~/Library/Caches/Homebrew` | `brew cleanup --prune=all` |
+| Xcode build output | `du -sh ~/Library/Developer/Xcode/DerivedData` | delete that folder with Xcode closed |
+| Simulators for removed runtimes | `xcrun simctl list devices unavailable` | `xcrun simctl delete unavailable` |
+| Unused runtime versions | `mise ls` | `mise prune` |
+| Python package cache | `uv cache dir` | `uv cache prune` |
+| Container images and build cache | `docker system df` (or `podman system df`) | `docker builder prune`, then `docker image prune`; add `--volumes` only after checking what the volumes hold |
+| Local Kubernetes clusters | `kind get clusters` | `kind delete cluster --name NAME` |
+
+These hold work, so never clear them by size, age or folder name:
+
+- Git worktrees made by agent apps, such as `~/.codex/worktrees` and `.claude/worktrees` inside projects. Each can carry commits, stashes or files that exist nowhere else. In each one check `git status` and `git log --branches --not --remotes`, then remove it through the app or with `git worktree remove`.
+- Container volumes, Xcode Archives (they hold the symbols for shipped builds), and anything under `~/Developer`.
+- The guest image under `~/.devbox`. Use `./scripts/devctl status` and `devctl backup`; never delete its files by hand.
+
 ## Tools kept for people
 
 `brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; the Docker CLI with Compose and Buildx; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; and OpenTofu. The dotfiles' `k` and `lzd` aliases work again. Terraform returns on the personal Mac only, because it is BUSL-1.1 rather than open source.

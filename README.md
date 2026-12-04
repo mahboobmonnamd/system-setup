@@ -123,7 +123,7 @@ Use one guest for repositories allowed to share data and credentials. Review cha
 
 Each task run is limited to 75% of guest memory and 8192 processes. Pane numbers (`Ctrl-a q`) work only in host Herdr. Once `make host-config` links them, the terminal settings deny guest reads of the Mac clipboard and ask before writes; run it before opening agent sessions.
 
-Rootless containers run outside the task scope: stop them with `podman stop`. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
+Rootless containers, and anything an agent starts with `systemd-run --user`, run outside the task scope, so `guest-workspace stop` does not end them and the 75% limit does not cover them: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 
 The VM has Git, C build tools, Python, and rootless Podman, for arm64 Linux only. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. It cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively, and build linux/amd64 images natively with `docker buildx` or on a remote runner. Keep signing in a human-approved release workflow.
 

@@ -458,6 +458,34 @@ class RetirementTests(WorkspaceFixture):
         subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
         self.assertTrue((self.checkout.parent / "cache/tmp/experiment/tracked").exists())
 
+    def test_cleanup_keeps_a_scratch_worktree_when_git_cannot_read_the_checkout(self):
+        worktree = self.checkout.parent / "cache/tmp/experiment"
+        self.g("worktree", "add", "-q", "-b", "side", str(worktree))
+        (self.checkout.parent / "released").touch()
+        # A damaged repository: every git command in the checkout now fails.
+        (self.checkout / ".git/HEAD").write_text("garbage\n")
+        result = subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
+        self.assertTrue((worktree / "tracked").exists())
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"disposable", result.stderr)
+
+    def test_list_shows_interrupted_removals_and_unmanaged_entries(self):
+        (self.root / ".removing-old-123").mkdir()
+        (self.root / "notes.txt").write_text("mine")
+        listing = self.cli("list")
+        self.assertIn(".removing-old-123\tinterrupted-removal", listing)
+        self.assertIn("notes.txt\tunmanaged", listing)
+
+    def test_cleanup_finishes_an_interrupted_removal_and_nothing_else(self):
+        leftover = self.root / ".removing-old-123"
+        (leftover / "checkout").mkdir(parents=True)
+        (leftover / "checkout/file").write_text("already verified on origin")
+        (self.root / "notes.txt").write_text("mine")
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse(leftover.exists())
+        self.assertTrue((self.root / "notes.txt").exists())
+        self.assertTrue((self.checkout / "tracked").exists())
+
     def test_export_refuses_a_repository_that_borrows_objects_from_outside(self):
         alternates = self.checkout / ".git/objects/info/alternates"
         alternates.parent.mkdir(parents=True, exist_ok=True)

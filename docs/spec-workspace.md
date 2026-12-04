@@ -14,7 +14,7 @@ must be on a local filesystem and controlled by the agent account.
 | `clean [--min-age-days DAYS]` | Remove disposable caches for released tasks at least seven days old by default. Zero is accepted for immediate cleanup. Skip leased tasks. Preserve every checkout. |
 | `list` | Report task IDs, lifecycle status (with `,running` while processes exist) and checkout paths. |
 | `stop TASK` | Stop every process in the task's systemd scopes: SIGTERM, then SIGKILL after ten seconds. |
-| `export TASK` | Stream a gzip tar of the checkout and any files beside it, without the cache, while holding the lease. Refused while processes run, or when a linked worktree, `core.worktree`, borrowed objects or the Git directory would fall outside the archive. `finish` and cleanup also refuse while a linked worktree sits in disposable storage. |
+| `export TASK` | Stream a gzip tar of the checkout and any files beside it, without the cache, while holding the lease. Refused while processes run, or when a linked worktree, `core.worktree`, borrowed objects or the Git directory would fall outside the archive. `finish` and cleanup also refuse while a linked worktree sits in disposable storage. Worktrees are found from Git's own records in `.git/worktrees`, not by running Git, so a damaged repository cannot hide one, and unreadable records refuse. |
 | `remove TASK [--discard-ignored] [--discard-reflog]` | Delete a released task only after fetching `origin` shows the checkout holds nothing unique. |
 
 Task directories have separate checkout, metadata and cache paths. A checkout
@@ -22,7 +22,11 @@ belongs exclusively to its task and has its own Git object database. Only
 `remove` deletes a checkout, under the checks below. Nothing deletes an
 interrupted checkout. Failed or interrupted provisioning leaves an
 incomplete reservation, which can be inspected with `list`. Inspect it and use
-a new task ID for a retry. Task commands fail when another managed command holds
+a new task ID for a retry. `list` also shows any entry in the managed root that
+is not a task, as `unmanaged`, and the directory an interrupted `remove` leaves,
+as `interrupted-removal`. Only `remove` creates that directory, after its checks
+pass, so `clean` finishes deleting it. Checkouts outside the managed root are not
+discovered; `devctl status` reports total guest disk use. Task commands fail when another managed command holds
 that task's lease. Operations on different tasks can proceed concurrently.
 
 Each scope is limited to 75% of guest memory and 8192 processes. When a task

@@ -18,6 +18,8 @@ import time
 
 DEFAULT_ROOT = Path.home() / ".local/share/agent-workspace"
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+# Only remove creates these, after verifying the task, so finishing one loses nothing.
+REMOVING = re.compile(r"\.removing-([A-Za-z0-9][A-Za-z0-9_.-]{0,79})-[0-9]+")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 CACHE_DIRS = {
     "XDG_CACHE_HOME": "xdg",
@@ -196,11 +198,21 @@ def start(args, root, root_fd):
 
 
 def registered_worktrees(checkout):
-    """Existing linked worktrees of a checkout; empty when Git cannot read it."""
-    listing = subprocess.run(["git", "-C", str(checkout), "worktree", "list", "--porcelain"],
-                             capture_output=True, text=True, errors="surrogateescape")
-    paths = [Path(line[len("worktree "):]).resolve()
-             for line in listing.stdout.splitlines() if line.startswith("worktree ")]
+    """Existing linked worktrees, read from Git's own records rather than by running Git,
+    so a damaged repository cannot hide one from cleanup. Unreadable records refuse."""
+    records = checkout / ".git" / "worktrees"
+    if not os.path.lexists(records):
+        return []
+    if records.is_symlink() or not records.is_dir():
+        raise WorkspaceError(f"Unreadable worktree records in {records}")
+    paths = []
+    try:
+        for record in records.iterdir():
+            # gitdir names the worktree's own .git file.
+            gitdir = (record / "gitdir").read_text(errors="surrogateescape").strip()
+            paths.append(Path(gitdir).parent.resolve())
+    except OSError as error:
+        raise WorkspaceError(f"Unreadable worktree records in {records}: {error}") from error
     return [path for path in paths if path.exists() and path != checkout.resolve()]
 
 
@@ -267,9 +279,14 @@ def task_names(root_fd):
 
 
 def list_tasks(root, root_fd):
+    # Entries that are not tasks are shown too, so nothing in the root uses space unseen.
+    for name in sorted(set(os.listdir(root_fd)) - set(task_names(root_fd))):
+        status = "interrupted-removal" if REMOVING.fullmatch(name) else "unmanaged"
+        print(name, status, root / name, sep="\t")
     for name in task_names(root_fd):
         info = entry(name, root_fd)
         if info is None or not stat.S_ISDIR(info.st_mode):
+            print(name, "unmanaged", root / name, sep="\t")
             continue
         try:
             with directory(name, root_fd) as task:
@@ -323,6 +340,17 @@ def clean(args, root, root_fd):
     if not shutil.rmtree.avoids_symlink_attacks:
         raise WorkspaceError("Symlink-resistant directory cleanup is unavailable")
     failed = False
+    for name in sorted(os.listdir(root_fd)):
+        leftover = REMOVING.fullmatch(name)
+        info = entry(name, root_fd) if leftover else None
+        if info is not None and stat.S_ISDIR(info.st_mode):
+            try:
+                discard_tree(name, root_fd)
+                discard_temporary(root, leftover.group(1))
+                print(name)
+            except OSError as error:
+                print(f"workspace: {name}: {error}", file=sys.stderr)
+                failed = True
     for name in task_names(root_fd):
         try:
             clean_task(name, root, root_fd, args.min_age_days * 86400)
