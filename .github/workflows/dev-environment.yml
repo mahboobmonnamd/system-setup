@@ -55,6 +55,9 @@ jobs:
           /usr/bin/xcode-select -p
           make bootstrap
           make bootstrap
+          test "$(scripts/devctl status)" = 'agent: not created'
+          make vm
+          make vm
           /opt/homebrew/bin/limactl --version
           status=$(scripts/devctl status)
           printf '%s\n' "$status"
