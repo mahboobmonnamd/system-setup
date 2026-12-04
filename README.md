@@ -44,12 +44,12 @@ Host additions are separate, explicit targets:
 
 | Command | Adds |
 |---|---|
-| `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools, OpenTofu. The Docker engine and CLIs come from the profile. |
+| `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools. The Docker engine and CLIs come from the profile. |
 | `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
 | `make host-config` | Links the tracked cmux and Herdr settings and the Ghostty-format terminal settings cmux reads, including its clipboard rules (existing files are renamed), and adds the [agent instructions](#agent-instructions). |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
-| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools. |
-| `make work` | Company laptop only. Nothing is active: Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
+| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools, plus OpenTofu. |
+| `make work` | Company laptop only. Terraform is installed; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
 
 Run only one of `make work` or `make personal` on a Mac. [Application decisions](docs/applications.md) records the business-use check and what was dropped.
 
