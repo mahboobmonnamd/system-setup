@@ -162,7 +162,7 @@ class ManagedVM:
                 try:
                     held.enter_context(self.flock("lifecycle.lock", fcntl.LOCK_EX, busy))
                 except HostError:
-                    pass
+                    self.lifecycle_busy = True
                 yield
             return
         if action not in {"up", "stop"}:
@@ -358,6 +358,8 @@ class ManagedVM:
             self.wait_for_sessions()
         print(f"{INSTANCE}: stopped")
 
+    lifecycle_busy = False
+
     def wait_for_sessions(self):
         """Disconnected clients exit shortly after the guest stops."""
         deadline = time.monotonic() + 30
@@ -367,7 +369,11 @@ class ManagedVM:
                     return
             except HostError:
                 if time.monotonic() >= deadline:
-                    raise
+                    if not self.lifecycle_busy:
+                        raise
+                    print(f"{INSTANCE}: stopped; another devctl operation is still exiting",
+                          file=sys.stderr)
+                    return
                 time.sleep(0.5)
 
     def stream_agent(self, args, uid, output, input_bytes):

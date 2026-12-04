@@ -90,6 +90,28 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn(("stop", "--force", "agent"), calls)
         self.assertEqual(calls[-1][:1], ("list",))
 
+    def test_force_stop_succeeds_while_a_hung_up_still_holds_the_session_lock(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        calls = []
+
+        def lima(*args, **kwargs):
+            calls.append(args)
+            if args[:1] == ("list",):
+                return subprocess.CompletedProcess(args, 0, b'{"name":"agent","status":"Stopped"}\n', b"")
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        clock = iter(range(0, 1000, 10))
+        out, err = io.StringIO(), io.StringIO()
+        with self.vm.lock("up"), patch.object(self.vm, "lima", side_effect=lima), \
+                patch.object(devctl.time, "monotonic", side_effect=lambda: next(clock)), \
+                patch.object(devctl.time, "sleep"), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            with self.vm.lock("stop", force=True):
+                self.vm.stop(force=True)
+        self.assertIn(("stop", "agent"), calls)
+        self.assertIn("stopped", out.getvalue())
+        self.assertIn("another devctl operation is still exiting", err.getvalue())
+
     def test_run_attaches_a_terminal_to_a_leased_task_only(self):
         parsed = devctl.parse_args(["run", "feature", "--", "claude", "--resume"])
         self.assertEqual((parsed.task, parsed.args), ("feature", ["claude", "--resume"]))
