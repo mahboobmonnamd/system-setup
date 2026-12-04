@@ -154,8 +154,11 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action in {"up", "configure"}, private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action not in {"up", "stop", "configure"}:
-            with self.flock("lock", fcntl.LOCK_SH, busy):
+        if action not in {"up", "stop", "configure", "backup"}:
+            with contextlib.ExitStack() as held:
+                # No new session may begin while a lifecycle change, even a forced one, runs.
+                with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
+                    held.enter_context(self.flock("lock", fcntl.LOCK_SH, busy))
                 yield
             return
         with self.flock("lifecycle.lock", fcntl.LOCK_EX, busy):
@@ -385,8 +388,10 @@ class ManagedVM:
         target = self.resource_profile(name)
         pending = self.pending_resource_profile()
         if pending:
-            if name != pending:
-                raise HostError(f"Finish the pending {pending} migration before selecting another profile.")
+            previous = self.read_resource_profile()
+            if name not in {pending, previous}:
+                raise HostError(f"Finish the pending migration with devctl configure {pending}, "
+                                f"or return to the previous profile with devctl configure {previous}.")
             self.check_layout()
             config = self.instance_dir / "lima.yaml"
             stamp = self.mount / "instance.sha256"
@@ -394,6 +399,7 @@ class ManagedVM:
                 raise HostError("Pending resource migration has incomplete instance state. Keep the image for recovery.")
             if self.state(skip_config_check=True) != "Stopped":
                 raise HostError("Stop the managed guest before resuming its resource migration.")
+            record(self.mount / "resources.pending", name)
             self.apply_resource_profile(name)
             return
 
@@ -414,10 +420,21 @@ class ManagedVM:
         record(self.mount / "resources.pending", name)
         self.apply_resource_profile(name)
 
+    def discard_unfinished_creation(self):
+        """A guest whose creation was interrupted never booted, so it holds no work."""
+        journal = self.mount / "creating"
+        if not owned_file(journal, optional=True, private=True):
+            return
+        if self.instance_dir.exists() and not owned_file(self.mount / "instance.sha256", optional=True):
+            print(f"{INSTANCE}: removing an interrupted first creation", file=sys.stderr)
+            self.lima("delete", "--force", INSTANCE)
+        journal.unlink()
+
     def create(self):
         template = self.template.read_bytes()
         profile_name = self.read_resource_profile()
         profile = self.resource_profile(profile_name)
+        record(self.mount / "creating", INSTANCE)
         self.lima(
             "create", "--tty=false", "--name", INSTANCE,
             "--cpus", str(profile["cpus"]), "--memory", str(profile["memory_gib"]),
@@ -427,6 +444,7 @@ class ManagedVM:
         owned_file(config)
         self.write_resource_profile(profile_name)
         self.record_instance_config()
+        (self.mount / "creating").unlink()
         self.check_config()
 
     def state(self, skip_config_check=False):
@@ -462,7 +480,8 @@ class ManagedVM:
         return {name: path.read_bytes() for name, path in ASSETS.items()}
 
     def provision_digest(self, assets):
-        return digest(json.dumps({name: digest(data) for name, data in assets.items()},
+        # Multiplexer settings only seed a new account; changing them must not block admission.
+        return digest(json.dumps({name: digest(data) for name, data in assets.items() if name != "herdr.toml"},
                                  sort_keys=True).encode("ascii"))
 
     def require_ready(self):
@@ -517,6 +536,7 @@ class ManagedVM:
             self.attach()
         self.prepare_layout(create=True)
         self.require_lima_version()
+        self.discard_unfinished_creation()
         state = self.state()
         if state != "Running":
             if mounted:
@@ -569,38 +589,77 @@ class ManagedVM:
             stdin=subprocess.DEVNULL, stdout=output,
         ).returncode
 
-    def archive(self, task, destination, uid):
-        """Copy one closed checkout to a new private host file without unpacking it."""
-        fd = os.open(destination, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    @contextlib.contextmanager
+    def new_private_file(self, destination):
+        """Write beside the destination and publish it only when complete. Never overwrite."""
+        if os.path.lexists(destination):
+            raise FileExistsError(f"Refusing to overwrite {destination}")
+        partial = destination.with_name(destination.name + ".partial")
+        fd = os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
         complete = False
         try:
             with os.fdopen(fd, "r+b") as output:
                 os.fchmod(output.fileno(), 0o600)
-                status = self.stream_agent(
-                    ["/usr/local/bin/guest-workspace", "export", task], uid, output)
-                if status:
-                    raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
+                yield output
                 output.flush()
                 os.fsync(output.fileno())
-                output.seek(0)
-                checksum = hashlib.sha256()
-                for block in iter(lambda: output.read(1 << 20), b""):
-                    checksum.update(block)
-                output.seek(0)
-                try:
-                    size = 0
-                    with gzip.GzipFile(fileobj=output, mode="rb") as stream:
-                        while block := stream.read(1 << 20):
-                            size += len(block)
-                except (OSError, EOFError, zlib.error) as exc:
-                    raise HostError("The received archive is damaged. No archive was kept.") from exc
-                if not size:
-                    raise HostError("The guest sent an empty archive. No archive was kept.")
+            if os.path.lexists(destination):
+                raise FileExistsError(f"Refusing to overwrite {destination}")
+            os.rename(partial, destination)
             complete = True
         finally:
             if not complete:
-                os.unlink(destination)
-        print(f"Archived {task} to {destination}\nSHA-256 {checksum.hexdigest()}")
+                os.unlink(partial)
+
+    @staticmethod
+    def file_checksum(stream):
+        stream.seek(0)
+        checksum = hashlib.sha256()
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            checksum.update(block)
+        return checksum.hexdigest()
+
+    def archive(self, task, destination, uid):
+        """Copy one closed task to a new private host file without unpacking it."""
+        with self.new_private_file(destination) as output:
+            status = self.stream_agent(["/usr/local/bin/guest-workspace", "export", task], uid, output)
+            if status:
+                raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
+            checksum = self.file_checksum(output)
+            output.seek(0)
+            try:
+                size = 0
+                with gzip.GzipFile(fileobj=output, mode="rb") as stream:
+                    while block := stream.read(1 << 20):
+                        size += len(block)
+            except (OSError, EOFError, zlib.error) as exc:
+                raise HostError("The received archive is damaged. No archive was kept.") from exc
+            if not size:
+                raise HostError("The guest sent an empty archive. No archive was kept.")
+        print(f"Archived {task} to {destination}\nSHA-256 {checksum}")
+
+    def backup(self, destination):
+        """Copy the detached disk image and read the copy back."""
+        owned_file(self.image, private=True)
+        with open(self.image, "rb") as source:
+            original = hashlib.sha256()
+            with self.new_private_file(destination) as output:
+                for block in iter(lambda: source.read(1 << 20), b""):
+                    original.update(block)
+                    output.write(block)
+                output.flush()
+                os.fsync(output.fileno())
+                if self.file_checksum(output) != original.hexdigest():
+                    raise HostError("The copy does not match the image. No backup was kept.")
+        print(f"Backed up the stopped guest to {destination}\nSHA-256 {original.hexdigest()}\n"
+              "The copy holds guest credentials. Keep it encrypted and private.")
+
+    def agent_uid(self):
+        result = self.lima(*self.admin_args("/usr/bin/id", "-u", "agent"), capture=True)
+        uid = result.stdout.strip()
+        if not re.fullmatch(rb"[1-9][0-9]*", uid):
+            raise HostError("The guest did not report a valid unprivileged UID for agent.")
+        return uid.decode("ascii")
 
     def agent_args(self, args, uid):
         return self.admin_args(
@@ -647,9 +706,11 @@ if os.path.isdir(root):
             if os.path.isdir(path) and not os.path.islink(path):
                 result = subprocess.run(
                     ["du", "-sx", "-B1", "-x", "--", path],
-                    check=True, capture_output=True, text=True,
+                    capture_output=True, text=True,
                 )
-                totals[kind] += int(result.stdout.split(None, 1)[0])
+                # Files vanish while builds run; count whatever du could total.
+                if result.stdout.split():
+                    totals[kind] += int(result.stdout.split(None, 1)[0])
 print(*map(int, subprocess.check_output(
     ["df", "-B1", "--output=size,used,avail", "/"], text=True
 ).split()[-3:]), totals["checkout"], totals["cache"])
@@ -699,6 +760,11 @@ print(*map(int, subprocess.check_output(
             else:
                 print(f"{INSTANCE}: stopped")
             return 0
+        if action == "backup":
+            if mounted:
+                raise HostError("Run devctl stop first; only a detached image can be copied.")
+            self.backup(destination)
+            return 0
         if action == "status":
             if not mounted:
                 state = "stopped (storage detached)" if self.image.is_file() else "not created"
@@ -730,6 +796,12 @@ print(*map(int, subprocess.check_output(
         if not mounted:
             raise HostError("Managed storage is detached. Run devctl up.")
         self.prepare_layout()
+        if action == "archive":
+            # Recovering work must not depend on provisioning being current.
+            if self.state() != "Running":
+                raise HostError("The managed guest is stopped. Run devctl up.")
+            self.archive(task, destination, self.agent_uid())
+            return 0
         uid = self.require_ready()
         if action == "shell":
             return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
@@ -738,9 +810,6 @@ print(*map(int, subprocess.check_output(
                                   uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
-        if action == "archive":
-            self.archive(task, destination, uid)
-            return 0
         return self.qualify()
 
 
@@ -760,6 +829,8 @@ def parse_args(argv):
                       help="end every open guest session, killing the guest if it does not shut down")
     run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]")
     run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
+    backup = subcommands.add_parser("backup")
+    backup.add_argument("destination", type=Path)
     archive = subcommands.add_parser("archive")
     archive.add_argument("task", type=task_name)
     archive.add_argument("destination", type=Path)

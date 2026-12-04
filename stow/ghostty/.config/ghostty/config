@@ -20,6 +20,10 @@ background-opacity = 0.95
 background-blur-radius = 20
 
 # --- Behavior ---------------------------------------------------------------
+# Guest and remote output is untrusted: it may not read the Mac clipboard, and
+# writing to it needs confirmation. cmux reads these settings too.
+clipboard-read = deny
+clipboard-write = ask
 # New windows/tabs open here. `inherit` (default) would reuse the parent's dir;
 # a fixed path makes every fresh window start in ~/Developer.
 working-directory = ~/Developer

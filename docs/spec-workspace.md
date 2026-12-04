@@ -14,16 +14,21 @@ must be on a local filesystem and controlled by the agent account.
 | `clean [--min-age-days DAYS]` | Remove disposable caches for released tasks at least seven days old by default. Zero is accepted for immediate cleanup. Skip leased tasks. Preserve every checkout. |
 | `list` | Report task IDs, lifecycle status (with `,running` while processes exist) and checkout paths. |
 | `stop TASK` | Stop every process in the task's systemd scopes: SIGTERM, then SIGKILL after ten seconds. |
-| `export TASK` | Stream a gzip tar of the whole checkout to stdout while holding the lease. Refused while processes run. |
+| `export TASK` | Stream a gzip tar of the checkout and any files beside it, without the cache, while holding the lease. Refused while processes run or when a linked worktree or `core.worktree` lies outside the task. |
 | `remove TASK [--discard-ignored] [--discard-reflog]` | Delete a released task only after fetching `origin` shows the checkout holds nothing unique. |
 
 Task directories have separate checkout, metadata and cache paths. A checkout
-belongs exclusively to its task and has its own Git object database. The
-manager never deletes checkouts, refs, stashes, ignored files, commits, source
-or an interrupted checkout. Failed or interrupted provisioning leaves an
+belongs exclusively to its task and has its own Git object database. Only
+`remove` deletes a checkout, under the checks below. Nothing deletes an
+interrupted checkout. Failed or interrupted provisioning leaves an
 incomplete reservation, which can be inspected with `list`. Inspect it and use
 a new task ID for a retry. Task commands fail when another managed command holds
 that task's lease. Operations on different tasks can proceed concurrently.
+
+Each scope is limited to 75% of guest memory and 8192 processes. When a task
+path would make Unix socket names too long, `TMPDIR` is a private
+`/tmp/aw-UID-HASH` directory that cleanup removes with the cache. Terminal
+interrupts are left to the command to handle.
 
 A managed command redirects `XDG_CACHE_HOME`, `TMPDIR`, `CARGO_TARGET_DIR`,
 `npm_config_cache`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`, `GOCACHE` and
@@ -49,8 +54,10 @@ disk limit is the overall storage boundary. A scheduled guest job may invoke
 
 Finish the task, then run `guest-workspace remove TASK`. It deletes the task
 only when all of these hold: `origin` is an HTTPS or SSH URL and can be fetched;
-the working tree has no modified, untracked or ignored files and no index
-entries marked assume-unchanged or skip-worktree; the stash is empty; every
+nothing sits beside the checkout except the cache; the working tree is the
+checkout itself, with no modified, untracked or ignored files, no nested
+repository, no unfinished rebase, merge or bisect, and no index entries marked
+assume-unchanged or skip-worktree; every ref names a commit; the stash is empty; every
 commit reachable from any ref or reflog is reachable from a branch just fetched
 from `origin`; every local tag exists there with the same object; and there are
 no submodule, LFS or linked-worktree directories. Otherwise it names the first
@@ -60,7 +67,8 @@ whose original branch was deleted count as unpublished.
 
 The check protects against forgetting, not against a hostile process in the same
 account, which can already delete or rewrite anything there. It cannot judge
-whether `origin` itself is backed up.
+whether `origin` itself is backed up, and it does not preserve loose objects
+that no ref or reflog names.
 
 When removal is refused and the work is still wanted, copy it out with
 `devctl archive TASK NEW-FILE.tar.gz`. The host file is created owner-only,

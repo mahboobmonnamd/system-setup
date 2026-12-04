@@ -5,6 +5,7 @@ import io
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 import tempfile
@@ -278,6 +279,98 @@ class HostPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(devctl.HostError, "archive"):
                     self.vm.archive("task", self.vm.mount / name, "1001")
                 self.assertFalse((self.vm.mount / name).exists())
+
+    def test_sessions_cannot_start_while_a_forced_stop_runs(self):
+        self.vm.root.mkdir(mode=0o700)
+        with self.vm.lock("stop", force=True):
+            with self.assertRaisesRegex(devctl.HostError, "active"):
+                with self.vm.lock("run"):
+                    pass
+
+    def test_multiplexer_settings_do_not_force_reprovisioning(self):
+        base = {"provision.sh": b"a", "herdr.toml": b"one"}
+        self.assertEqual(self.vm.provision_digest(base), self.vm.provision_digest({**base, "herdr.toml": b"two"}))
+        self.assertNotEqual(self.vm.provision_digest(base), self.vm.provision_digest({**base, "provision.sh": b"b"}))
+
+    def test_archive_works_on_a_running_guest_that_needs_reprovisioning(self):
+        with patch.object(self.vm, "mounted", return_value=True), patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_ready", side_effect=devctl.HostError("provision")), \
+                patch.object(self.vm, "archive") as archive, \
+                patch.object(self.vm, "agent_uid", return_value="1001"):
+            self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
+        archive.assert_called_once_with("task", Path("/x"), "1001")
+
+    def test_pending_migration_can_be_rolled_back_to_the_previous_profile(self):
+        self.vm.template = self.vm.mount / "template"
+        self.vm.template.write_bytes(b"trusted template")
+        self.vm.instance_dir.mkdir(mode=0o700)
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(b"standard config")
+        config.chmod(0o600)
+        self.vm.record_instance_config()
+        pending = self.vm.mount / "resources.pending"
+        pending.write_text("small\n")
+        pending.chmod(0o600)
+        with patch.object(self.vm, "state", return_value="Stopped"), patch.object(self.vm, "lima") as lima, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(devctl.HostError, "standard"):
+                self.vm.configure("large")
+            self.vm.configure("standard")
+        self.assertIn("4", lima.call_args.args)
+        self.assertFalse(pending.exists())
+        self.assertTrue(self.vm.check_config())
+
+    def test_interrupted_first_creation_is_discarded_only_before_first_boot(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        journal = self.vm.mount / "creating"
+        journal.write_text("agent\n")
+        journal.chmod(0o600)
+        with patch.object(self.vm, "lima") as lima, contextlib.redirect_stderr(io.StringIO()):
+            self.vm.discard_unfinished_creation()
+        lima.assert_called_once_with("delete", "--force", "agent")
+        self.assertFalse(journal.exists())
+        stamp = self.vm.mount / "instance.sha256"
+        stamp.write_text("sealed")
+        stamp.chmod(0o600)
+        journal.write_text("agent\n")
+        journal.chmod(0o600)
+        with patch.object(self.vm, "lima") as lima:
+            self.vm.discard_unfinished_creation()
+        lima.assert_not_called()
+        self.assertFalse(journal.exists())
+
+    def test_backup_copies_a_detached_image_privately_and_never_overwrites(self):
+        self.vm.root.mkdir(mode=0o700)
+        self.vm.image.write_bytes(b"synthetic image" * 1000)
+        self.vm.image.chmod(0o600)
+        destination = self.vm.mount / "copy.sparseimage"
+        with patch.object(self.vm, "mounted", return_value=True):
+            with self.assertRaisesRegex(devctl.HostError, "stop"):
+                self.vm.dispatch("backup", [], destination=destination)
+        with patch.object(self.vm, "mounted", return_value=False), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.vm.dispatch("backup", [], destination=destination)
+            with self.assertRaises(FileExistsError):
+                self.vm.dispatch("backup", [], destination=destination)
+        self.assertEqual(destination.read_bytes(), self.vm.image.read_bytes())
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertIn(devctl.digest(destination.read_bytes()), printed.getvalue())
+
+    def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
+        if not shutil.which("stow"):
+            self.skipTest("GNU stow is not installed")
+        home = Path(tempfile.mkdtemp(dir=self.vm.mount)).resolve()
+        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
+        subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True,
+                       env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True)
+        subprocess.run(["stow", f"--dir={ROOT / 'stow'}", f"--target={home}", "--simulate",
+                        "--restow", "cmux", "ghostty", "herdr"], check=True, env=env, capture_output=True)
+
+    def test_terminal_settings_do_not_let_guest_output_touch_the_clipboard_silently(self):
+        settings = (ROOT / "stow/ghostty/.config/ghostty/config").read_text()
+        self.assertIn("clipboard-read = deny", settings)
+        self.assertIn("clipboard-write = ask", settings)
 
     def test_lima_receives_an_allowlisted_environment(self):
         hostile = {

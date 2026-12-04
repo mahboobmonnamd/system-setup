@@ -16,7 +16,9 @@ link() {
     mv -n "$target" "$target.pre-setup.$stamp.bak"
     echo "Kept previous $target as $target.pre-setup.$stamp.bak"
   fi
-  ln -s "$source" "$target"
+  # A relative link is one GNU stow recognizes, so make dotfiles works afterwards.
+  ln -s "$(/usr/bin/python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], os.path.realpath(sys.argv[2])))' \
+    "$source" "$(dirname "$target")")" "$target"
 }
 
 link cmux .config/cmux/cmux.json

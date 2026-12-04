@@ -125,7 +125,8 @@ fetch_pinned() {
 
 # Install the published, checksum-verified standalone CLIs as root-owned files.
 fetch_pinned "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset" \
-  "$codex_sha" "$scratch/$codex_asset" /nonexistent
+  "$codex_sha" "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
+install -D -m 0644 "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
 tar -C "$scratch" -xzf "$scratch/$codex_asset" --no-same-owner --no-same-permissions \
   codex-aarch64-unknown-linux-musl
 fetch_pinned "https://downloads.claude.ai/claude-code-releases/$claude_version/linux-arm64/claude" \
@@ -178,7 +179,10 @@ fi'
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
 printf '%s (Claude Code)\n' "$claude_version" > /var/lib/devbox/claude.version
-as_agent /usr/local/bin/codex sandbox -- /usr/bin/true
+# Probe with an empty Codex home so agent-edited settings cannot block provisioning.
+probe_home=$(as_agent mktemp -d)
+as_agent CODEX_HOME="$probe_home" /usr/local/bin/codex sandbox -- /usr/bin/true
+as_agent rm -rf -- "$probe_home"
 as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
 
@@ -198,8 +202,8 @@ ExecStart=/usr/local/bin/guest-workspace clean
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=-/home/agent/.local/share/agent-workspace
-PrivateTmp=true
+# /tmp holds the short temporary directories of long-named tasks.
+ReadWritePaths=-/home/agent/.local/share/agent-workspace /tmp
 UNIT
 cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
 [Unit]
@@ -239,8 +243,9 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-systemctl start devbox-workspace-clean.service
-systemctl start devbox-image-prune.service
+# Damaged agent data must not block admission; the timers will retry.
+systemctl start devbox-workspace-clean.service || echo "warning: workspace cleanup reported errors" >&2
+systemctl start devbox-image-prune.service || echo "warning: image pruning reported errors" >&2
 systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 
 nft -s list table inet devbox > /var/lib/devbox/firewall.nft.new

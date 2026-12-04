@@ -40,7 +40,10 @@ sudo -n systemctl is-active --quiet devbox-image-prune.timer
 # A task process runs in its own scope, so it can be listed and stopped.
 run_agent systemd-run --user --scope --quiet --collect -- true
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
-run_agent codex sandbox -- /usr/bin/true
+probe_home=$(run_agent mktemp -d)
+sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
+  XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
+run_agent rm -rf -- "$probe_home"
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
 run_agent cc --version

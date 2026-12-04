@@ -1,6 +1,8 @@
 import io
 import os
 from pathlib import Path
+import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -16,6 +18,8 @@ class WorkspaceFixture(unittest.TestCase):
     env = None
 
     def setUp(self):
+        # Never reach a real systemd user manager from the developer or CI account.
+        self.env = {**os.environ, "XDG_RUNTIME_DIR": "/nonexistent"}
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
@@ -150,6 +154,45 @@ class WorkspaceTests(WorkspaceFixture):
         self.cli("clean", "--min-age-days", "0")
         self.assertTrue(cache.is_symlink())
         self.assertEqual(list(outside.iterdir()), [outside / "keep"])
+
+    def test_interrupt_reaches_the_command_and_lets_it_clean_up(self):
+        self.start()
+        ready, cleaned = self.base / "ready", self.base / "cleaned"
+        script = ("import pathlib, sys, time\n"
+                  "try:\n    pathlib.Path(sys.argv[1]).touch(); time.sleep(10)\n"
+                  "except KeyboardInterrupt:\n    time.sleep(0.6); pathlib.Path(sys.argv[2]).touch(); sys.exit(7)\n")
+        process = subprocess.Popen(self.command("run", "task", "--", sys.executable, "-c", script, ready, cleaned),
+                                   env=self.env, start_new_session=True, stderr=subprocess.PIPE)
+        for _ in range(200):
+            if ready.exists():
+                break
+            time.sleep(0.02)
+        time.sleep(0.1)
+        os.killpg(process.pid, signal.SIGINT)
+        _, errors = process.communicate(timeout=10)
+        self.assertEqual(process.returncode, 7, errors)
+        self.assertTrue(cleaned.exists())
+
+    def test_long_task_names_keep_a_temporary_directory_short_enough_for_sockets(self):
+        task = "t" * 60
+        self.cli("start", self.repo, task)
+        temporary = Path(self.cli("run", task, "--", sys.executable, "-c",
+                                  "import os; print(os.environ['TMPDIR'])"))
+        self.addCleanup(shutil.rmtree, temporary, True)
+        self.assertLessEqual(len(str(temporary)), 60)
+        self.assertEqual(temporary.stat().st_mode & 0o777, 0o700)
+        self.cli("finish", task)
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse(temporary.exists())
+
+    def test_one_damaged_task_does_not_hide_the_others(self):
+        checkout = self.start()
+        self.start("damaged")
+        active = checkout.parents[1] / "damaged/active"
+        active.unlink()
+        active.symlink_to("/dev/null")
+        self.assertIn("invalid", self.cli("list"))
+        self.assertIn("task\tactive", self.cli("list"))
 
     def test_branch_ref_and_command_exit_status(self):
         self.git(self.repo, "branch", "topic")
@@ -350,6 +393,55 @@ class RetirementTests(WorkspaceFixture):
         self.refused("HTTPS")
         self.g("remote", "set-url", "origin", "https://127.0.0.1:1/gone.git")
         self.refused("fetch")
+
+    def test_nested_repositories_and_files_beside_the_checkout_block_removal(self):
+        nested = self.checkout / "vendor"
+        subprocess.run(["git", "init", "-q", nested], check=True, env=self.env)
+        subprocess.run(["git", "-C", nested, "commit", "-qm", "only here", "--allow-empty"],
+                       check=True, env=self.env)
+        self.g("add", "vendor")
+        self.g("commit", "-qm", "gitlink")
+        self.g("push", "-q", "origin", "main")
+        self.cli("finish", "task")
+        self.refused("nested repository", "--discard-ignored", "--discard-reflog")
+        shutil.rmtree(nested)
+        self.g("rm", "-q", "--cached", "vendor")
+        self.g("commit", "-qm", "drop gitlink")
+        self.g("push", "-q", "origin", "main")
+        notes = self.checkout.parent / "notes.md"
+        notes.write_text("only copy")
+        self.refused("beside the checkout", "--discard-reflog")
+        notes.unlink()
+        self.cli("remove", "task", "--discard-reflog")
+
+    def test_redirected_worktree_hidden_refs_and_interrupted_operations_block_removal(self):
+        self.cli("finish", "task")
+        elsewhere = self.base / "elsewhere"
+        shutil.copytree(self.checkout, elsewhere, ignore=shutil.ignore_patterns(".git"))
+        self.g("config", "core.worktree", str(elsewhere))
+        self.refused("core.worktree")
+        self.g("config", "--unset", "core.worktree")
+        blob = self.g("hash-object", "-w", str(self.base / "repository/tracked"))
+        self.g("update-ref", "refs/wip/snapshot", blob)
+        self.refused("refs/wip/snapshot")
+        self.g("update-ref", "-d", "refs/wip/snapshot")
+        (self.checkout / ".git/rebase-merge").mkdir()
+        self.refused("in progress")
+
+    def test_export_includes_files_beside_the_checkout_but_not_caches(self):
+        (self.checkout.parent / "notes.md").write_text("beside")
+        self.cli("run", "task", "--", "sh", "-c", 'echo junk > "$XDG_CACHE_HOME/junk"')
+        data = subprocess.run(self.command("export", "task"), capture_output=True, check=True, env=self.env).stdout
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            names = archive.getnames()
+        self.assertIn("notes.md", names)
+        self.assertFalse([name for name in names if name.startswith("cache")])
+
+    def test_export_refuses_when_a_linked_worktree_lives_outside_the_task(self):
+        self.g("worktree", "add", "-q", "-b", "side", str(self.base / "outside-worktree"))
+        result = subprocess.run(self.command("export", "task"), capture_output=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(b"linked worktree", result.stderr)
 
     def test_export_streams_the_whole_checkout_including_local_only_files(self):
         (self.checkout / "keep.private").write_text("ignored")

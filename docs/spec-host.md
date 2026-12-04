@@ -2,7 +2,7 @@
 
 The supported host is native Apple Silicon macOS with Virtualization.framework
 and Lima 2.3 or later. The minimal bootstrap installs only Xcode Command Line
-Tools, native Homebrew and its Lima formula and dependencies. On first installation,
+Tools, native Homebrew, Lima, Herdr, cmux and their dependencies. On first installation,
 bootstrap downloads the upstream Homebrew installer at a fixed commit and checks
 its SHA-256 before execution. Running regular
 host bootstrap targets does not change the login shell, stow dotfiles, configure
@@ -19,6 +19,7 @@ available on the backing volume, reserving the full image budget, 1 GiB
 for disk-image overhead, and 16 GiB of host headroom. Already allocated image
 blocks do not count toward the reservation because APFS copy-on-write and
 snapshots can retain overwritten blocks. External host writes and OS virtual
+memory growth can still consume that reserve after startup.
 
 Resources are selected from three bounded presets, stored in a private profile
 record inside the managed image: `small` (2 CPUs, 6 GiB RAM, 30 GiB disk),
@@ -66,6 +67,13 @@ have only its own group, a locked password, and an explicit SSH login denial.
 Admission requires sudo's explicit policy denial as well as a failed attempt to
 run a harmless command through sudo as the agent. `status` reports the managed
 state without attaching storage or starting the VM. `stop` stops and detaches managed storage.
+
+`backup FILE` copies the detached image to a new owner-only file and reads the
+copy back. Interrupted first creation is discarded on the next `up`, because
+that instance never booted. A pending resource migration can be resumed or
+returned to the previous profile. No session starts while a lifecycle change
+holds its lock. `archive` needs only a running, verified instance, so work can
+be recovered when provisioning is stale or failing.
 
 `run TASK -- COMMAND [ARG ...]` attaches the terminal to one leased task
 command. `archive TASK FILE` streams a closed checkout into a new host file.

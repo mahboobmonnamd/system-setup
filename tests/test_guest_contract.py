@@ -67,13 +67,20 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn("codex_version=0.174.0", provision)
         self.assertIn("codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f", provision)
 
+    def test_claude_code_and_herdr_are_pinned_and_updates_disabled(self):
+        provision = (VM / "provision.sh").read_text()
+        self.assertRegex(provision, r"claude_version=\d+\.\d+\.\d+\nclaude_sha=[0-9a-f]{64}\n")
+        self.assertRegex(provision, r"herdr_version=\d+\.\d+\.\d+\nherdr_sha=[0-9a-f]{64}\n")
+        for setting in ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "/etc/claude-code/managed-settings.json"):
+            self.assertIn(setting, provision)
+
     def test_codex_sandbox_uses_packaged_apparmor_profile(self):
         provision = (VM / "provision.sh").read_text()
         accept = (VM / "accept.sh").read_text()
         self.assertIn("/usr/share/apparmor/extra-profiles/bwrap-userns-restrict", provision)
         self.assertIn("apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict", provision)
-        self.assertIn("as_agent /usr/local/bin/codex sandbox -- /usr/bin/true", provision)
-        self.assertIn("run_agent codex sandbox -- /usr/bin/true", accept)
+        self.assertIn("/usr/local/bin/codex sandbox -- /usr/bin/true", provision)
+        self.assertIn("codex sandbox -- /usr/bin/true", accept)
         self.assertIn("apparmor_restrict_unprivileged_userns) == 1", accept)
 
     def test_scripts_parse(self):

@@ -4,10 +4,12 @@
 import argparse
 from contextlib import contextmanager
 import fcntl
+import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -104,8 +106,9 @@ def mark(name, task):
 
 def user_manager():
     """True when this account has a systemd user manager that can own task scopes."""
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    return bool(runtime and os.path.exists(os.path.join(runtime, "systemd/private"))
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    os.environ["XDG_RUNTIME_DIR"] = runtime
+    return bool(os.path.exists(os.path.join(runtime, "systemd/private"))
                 and shutil.which("systemd-run") and shutil.which("systemctl"))
 
 
@@ -141,6 +144,36 @@ def mkdir(name, parent):
         os.mkdir(name, 0o700, dir_fd=parent)
     except FileExistsError:
         pass
+
+
+def short_temporary(root, name):
+    key = hashlib.sha256(os.fsencode(root / name)).hexdigest()[:16]
+    return Path(f"/tmp/aw-{os.getuid()}-{key}")
+
+
+def temporary_directory(root, name, cache):
+    """Unix socket paths are limited to about 107 bytes, so long task paths use /tmp."""
+    if len(str(cache / "tmp")) <= 70:
+        return cache / "tmp"
+    path = short_temporary(root, name)
+    try:
+        path.mkdir(mode=0o700)
+    except FileExistsError:
+        pass
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise WorkspaceError(f"Unsafe temporary directory: {path}")
+    return path
+
+
+def discard_temporary(root, name):
+    path = short_temporary(root, name)
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid():
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def start(args, root, root_fd):
@@ -182,12 +215,23 @@ def run(args, root, task, lock):
                 mkdir(child, cache_fd)
                 with directory(child, cache_fd):
                     env[variable] = str(cache / child)
+            env["TMPDIR"] = str(temporary_directory(root, args.task, cache))
             if user_manager():
                 # A scope tracks every descendant, including daemons that drop the lease.
                 command = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
                            "--property=TimeoutStopSec=10",
+                           # One task cannot take all guest memory or process slots.
+                           "--property=MemoryMax=75%", "--property=TasksMax=8192",
                            f"--unit=agent-task:{args.task}:{os.getpid()}.scope", "--", *command]
-            result = subprocess.run(command, cwd=checkout, env=env, pass_fds=(lock,))
+            # Terminal interrupts go to the whole process group. Wait for the command to
+            # handle them; a caught handler is reset to the default in the child.
+            previous = {number: signal.signal(number, lambda *_: None)
+                        for number in (signal.SIGINT, signal.SIGQUIT)}
+            try:
+                result = subprocess.run(command, cwd=checkout, env=env, pass_fds=(lock,))
+            finally:
+                for number, handler in previous.items():
+                    signal.signal(number, handler)
     return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
 
@@ -209,15 +253,18 @@ def list_tasks(root, root_fd):
         info = entry(name, root_fd)
         if info is None or not stat.S_ISDIR(info.st_mode):
             continue
-        with directory(name, root_fd) as task:
-            status = "incomplete"
-            if marker("released", task):
-                status = "released"
-            elif marker("active", task):
-                status = "active"
+        try:
+            with directory(name, root_fd) as task:
+                status = "incomplete"
+                if marker("released", task):
+                    status = "released"
+                elif marker("active", task):
+                    status = "active"
             if scopes(name):
                 status += ",running"
-            print(name, status, root / name / "checkout", sep="\t")
+        except (OSError, WorkspaceError):
+            status = "invalid"
+        print(name, status, root / name / "checkout", sep="\t")
     return 0
 
 
@@ -232,7 +279,7 @@ def make_cache_writable(name, parent):
                     make_cache_writable(child.name, cache)
 
 
-def clean_task(name, root_fd, retention):
+def clean_task(name, root, root_fd, retention):
     info = entry(name, root_fd)
     if info is None or not stat.S_ISDIR(info.st_mode):
         return
@@ -249,16 +296,17 @@ def clean_task(name, root_fd, retention):
             except PermissionError:
                 make_cache_writable("cache", task)
                 shutil.rmtree("cache", dir_fd=task)
+            discard_temporary(root, name)
             print(name)
 
 
-def clean(args, root_fd):
+def clean(args, root, root_fd):
     if not shutil.rmtree.avoids_symlink_attacks:
         raise WorkspaceError("Symlink-resistant directory cleanup is unavailable")
     failed = False
     for name in task_names(root_fd):
         try:
-            clean_task(name, root_fd, args.min_age_days * 86400)
+            clean_task(name, root, root_fd, args.min_age_days * 86400)
         except TaskBusy:
             continue
         except (OSError, WorkspaceError) as error:
@@ -288,6 +336,28 @@ def unrecoverable(checkout, discard_ignored, discard_reflog):
         path = checkout / ".git" / name
         if path.exists() and any(path.iterdir()):
             return f"the checkout holds {reason} that this command cannot verify"
+    config = git_output(checkout, "config", "--local", "--list", "--name-only").lower().splitlines()
+    if "core.worktree" in config:
+        return "core.worktree redirects Git away from this directory"
+    top = git_output(checkout, "rev-parse", "--show-toplevel").rstrip("\n")
+    if not os.path.samefile(top, checkout):
+        return "Git reports a different working tree"
+    for name in ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
+                 "REVERT_HEAD", "MERGE_AUTOSTASH", "BISECT_LOG", "sequencer"):
+        if os.path.lexists(checkout / ".git" / name):
+            return f"a Git operation is in progress ({name})"
+    for current, directories, files in os.walk(checkout, onerror=walk_failure):
+        if Path(current) != checkout and (".git" in directories or ".git" in files):
+            return f"a nested repository exists at {Path(current).relative_to(checkout)}"
+        if ".git" in directories:
+            directories.remove(".git")
+    if any(line.startswith("160000 ") for line in git_output(checkout, "ls-files", "--stage").splitlines()):
+        return "the index records a nested repository or submodule"
+    for line in git_output(checkout, "for-each-ref",
+                           "--format=%(objecttype)\t%(*objecttype)\t%(refname)").splitlines():
+        kind, target, ref = line.split("\t", 2)
+        if kind != "commit" and not (kind == "tag" and target == "commit"):
+            return f"ref {ref} holds a {target or kind} that cannot be verified on origin"
     if any(line[:1].islower() or line.startswith("S ")
            for line in git_output(checkout, "ls-files", "-v").splitlines()):
         return "files are hidden from status by assume-unchanged or skip-worktree"
@@ -320,12 +390,19 @@ def unrecoverable(checkout, discard_ignored, discard_reflog):
     return None
 
 
+def walk_failure(error):
+    raise error
+
+
 def remove(args, root, root_fd, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
     if not marker("released", task):
         raise WorkspaceError(f"Release the task first: guest-workspace finish {args.task}")
     require_idle(args.task)
+    beside = sorted(set(os.listdir(task)) - {"checkout", "cache", "lease", "active", "released"})
+    if beside:
+        raise WorkspaceError(f"Kept {args.task}: files exist beside the checkout ({', '.join(beside[:5])})")
     with directory("checkout", task):
         reason = unrecoverable(root / args.task / "checkout", args.discard_ignored, args.discard_reflog)
     if reason:
@@ -336,6 +413,7 @@ def remove(args, root, root_fd, task):
     discarded = f".removing-{args.task}-{os.getpid()}"
     os.rename(args.task, discarded, src_dir_fd=root_fd, dst_dir_fd=root_fd)
     discard_tree(discarded, root_fd)
+    discard_temporary(root, args.task)
     return 0
 
 
@@ -353,8 +431,21 @@ def export(args, root, task):
     require_idle(args.task)
     if sys.stdout.isatty():
         raise WorkspaceError("Redirect the archive to a file")
+    base = root / args.task
     with directory("checkout", task):
-        return subprocess.run(["tar", "-C", str(root / args.task), "-czf", "-", "checkout"]).returncode
+        # A damaged repository must still be exportable, so only positive findings refuse.
+        listing = subprocess.run(["git", "-C", str(base / "checkout"), "worktree", "list", "--porcelain"],
+                                 capture_output=True, text=True, errors="surrogateescape")
+        for line in listing.stdout.splitlines():
+            if line.startswith("worktree "):
+                path = Path(line[len("worktree "):])
+                if path.exists() and not path.resolve().is_relative_to(base.resolve()):
+                    raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
+        if subprocess.run(["git", "-C", str(base / "checkout"), "config", "--local", "core.worktree"],
+                          capture_output=True).returncode == 0:
+            raise WorkspaceError("core.worktree points the repository elsewhere; archive that tree first")
+    entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
+    return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
 
 
 def parse_args():
@@ -394,7 +485,7 @@ def main():
             if args.action == "list":
                 return list_tasks(root, root_fd)
             if args.action == "clean":
-                return clean(args, root_fd)
+                return clean(args, root, root_fd)
             if args.action == "stop":
                 with directory(args.task, root_fd):
                     return stop(args)
