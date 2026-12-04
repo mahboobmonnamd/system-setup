@@ -194,3 +194,13 @@ obsync() {
     return 1
   fi
 }
+
+# Run the managed VM controller from any Mac directory; never shadow system tools.
+devctl() {
+  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  if [[ ! -x "$setup/scripts/devctl" ]]; then
+    print -u2 "devctl not found in $setup/scripts; set SYSTEM_SETUP in env.local.zsh"
+    return 1
+  fi
+  "$setup/scripts/devctl" "$@"
+}
