@@ -5,6 +5,7 @@ import argparse
 import base64
 import contextlib
 import fcntl
+import gzip
 import hashlib
 import json
 import os
@@ -17,6 +18,8 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
+import zlib
 
 
 REPO = Path(__file__).resolve().parents[1]
@@ -30,6 +33,7 @@ RESOURCE_PROFILES = {
     "large": {"cpus": 6, "memory_gib": 12, "disk_gib": 40},
 }
 PROVISION_TIMEOUT = 15 * 60
+FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 HDIUTIL = "/usr/bin/hdiutil"
@@ -37,6 +41,7 @@ ASSETS = {
     "workspace.py": REPO / "scripts/workspace.py",
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
+    "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
 }
 
 # This script is trusted host input. It runs under the managed guest administrator.
@@ -133,18 +138,34 @@ class ManagedVM:
         return self.lima_home / INSTANCE
 
     @contextlib.contextmanager
-    def lock(self, action):
-        owned_directory(self.root, create=action in {"up", "configure"}, private=True)
-        fd = os.open(self.root / "lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    def flock(self, name, mode, message):
+        fd = os.open(self.root / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            mode = fcntl.LOCK_EX if action in {"up", "stop", "configure"} else fcntl.LOCK_SH
             try:
                 fcntl.flock(fd, mode | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise HostError("A managed lifecycle operation or guest command is active.") from exc
-            yield
+                raise HostError(message) from exc
+            yield fd
         finally:
             os.close(fd)
+
+    @contextlib.contextmanager
+    def lock(self, action, force=False):
+        """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
+        owned_directory(self.root, create=action in {"up", "configure"}, private=True)
+        busy = "A managed lifecycle operation or guest command is active."
+        if action not in {"up", "stop", "configure"}:
+            with self.flock("lock", fcntl.LOCK_SH, busy):
+                yield
+            return
+        with self.flock("lifecycle.lock", fcntl.LOCK_EX, busy):
+            if force:
+                yield
+                return
+            if action == "stop":
+                busy += " Close guest sessions, or end them all with devctl stop --force."
+            with self.flock("lock", fcntl.LOCK_EX, busy):
+                yield
 
     def require_headroom(self):
         available = shutil.disk_usage(self.root).free
@@ -508,24 +529,85 @@ class ManagedVM:
         self.provision()
         print(f"{INSTANCE}: running and ready")
 
-    def stop(self):
+    def stop(self, force=False):
         if os.path.lexists(self.lima_home):
             self.prepare_layout()
-            # An interrupted migration must still allow detaching for a cold backup.
-            state = self.state(skip_config_check=self.pending_resource_profile() is not None)
+            # An interrupted migration must still allow detaching for a cold backup,
+            # and a forced stop must work even when the instance no longer verifies.
+            unchecked = self.instance_dir.exists() and (force or self.pending_resource_profile() is not None)
+            state = self.state(skip_config_check=unchecked)
             if state not in {"Stopped", "Not created"}:
-                self.lima("stop", INSTANCE)
-                if self.state(skip_config_check=self.pending_resource_profile() is not None) != "Stopped":
+                try:
+                    self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    if not force:
+                        raise
+                    self.lima("stop", "--force", INSTANCE)
+                if self.state(skip_config_check=unchecked) != "Stopped":
                     raise HostError("Lima did not report a stopped guest. Storage remains attached.")
+        if force:
+            self.wait_for_sessions()
         self.disk_image("detach", str(self.mount))
         print(f"{INSTANCE}: stopped")
+
+    def wait_for_sessions(self):
+        """Disconnected clients hold the mount until they exit."""
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with self.flock("lock", fcntl.LOCK_EX, "Guest sessions are still closing."):
+                    return
+            except HostError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.5)
+
+    def stream_agent(self, args, uid, output):
+        """Run a guest command with its binary stdout written to a host file."""
+        return subprocess.run(
+            [LIMACTL, *self.agent_args(args, uid)], cwd=self.mount, env=self.lima_environment(),
+            stdin=subprocess.DEVNULL, stdout=output,
+        ).returncode
+
+    def archive(self, task, destination, uid):
+        """Copy one closed checkout to a new private host file without unpacking it."""
+        fd = os.open(destination, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        complete = False
+        try:
+            with os.fdopen(fd, "r+b") as output:
+                os.fchmod(output.fileno(), 0o600)
+                status = self.stream_agent(
+                    ["/usr/local/bin/guest-workspace", "export", task], uid, output)
+                if status:
+                    raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
+                output.flush()
+                os.fsync(output.fileno())
+                output.seek(0)
+                checksum = hashlib.sha256()
+                for block in iter(lambda: output.read(1 << 20), b""):
+                    checksum.update(block)
+                output.seek(0)
+                try:
+                    size = 0
+                    with gzip.GzipFile(fileobj=output, mode="rb") as stream:
+                        while block := stream.read(1 << 20):
+                            size += len(block)
+                except (OSError, EOFError, zlib.error) as exc:
+                    raise HostError("The received archive is damaged. No archive was kept.") from exc
+                if not size:
+                    raise HostError("The guest sent an empty archive. No archive was kept.")
+            complete = True
+        finally:
+            if not complete:
+                os.unlink(destination)
+        print(f"Archived {task} to {destination}\nSHA-256 {checksum.hexdigest()}")
 
     def agent_args(self, args, uid):
         return self.admin_args(
             "/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
             "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/bin/bash",
             f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
-            "PATH=/usr/local/bin:/usr/bin:/bin",
+            "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
             "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
         )
 
@@ -599,7 +681,7 @@ print(*map(int, subprocess.check_output(
         sys.stdout.buffer.write(result.stdout)
         return 0
 
-    def dispatch(self, action, args, profile=None):
+    def dispatch(self, action, args, profile=None, task=None, force=False, destination=None):
         mounted = self.mounted()
         if action == "up":
             self.up(mounted)
@@ -613,7 +695,7 @@ print(*map(int, subprocess.check_output(
             return 0
         if action == "stop":
             if mounted:
-                self.stop()
+                self.stop(force=force)
             else:
                 print(f"{INSTANCE}: stopped")
             return 0
@@ -651,16 +733,36 @@ print(*map(int, subprocess.check_output(
         uid = self.require_ready()
         if action == "shell":
             return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
+        if action == "run":
+            return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
+                                  uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
+        if action == "archive":
+            self.archive(task, destination, uid)
+            return 0
         return self.qualify()
+
+
+def task_name(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value):
+        raise argparse.ArgumentTypeError("expected a guest task ID")
+    return value
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     subcommands = parser.add_subparsers(dest="action", required=True)
-    for command in ("up", "status", "shell", "stop", "qualify"):
+    for command in ("up", "status", "shell", "qualify"):
         subcommands.add_parser(command)
+    stop = subcommands.add_parser("stop")
+    stop.add_argument("--force", action="store_true",
+                      help="end every open guest session, killing the guest if it does not shut down")
+    run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]")
+    run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
+    archive = subcommands.add_parser("archive")
+    archive.add_argument("task", type=task_name)
+    archive.add_argument("destination", type=Path)
     configure = subcommands.add_parser("configure")
     configure.add_argument("profile", choices=sorted(RESOURCE_PROFILES))
     execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]")
@@ -670,6 +772,14 @@ def parse_args(argv):
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")
         parsed.args = parsed.args[1:]
+    if parsed.action == "run":
+        if len(parsed.args) < 3 or parsed.args[1] != "--" or not parsed.args[2]:
+            run.error("expected TASK -- COMMAND [ARG ...]")
+        try:
+            parsed.task = task_name(parsed.args[0])
+        except argparse.ArgumentTypeError as exc:
+            run.error(str(exc))
+        parsed.args = parsed.args[2:]
     return parsed
 
 
@@ -685,8 +795,13 @@ def main(argv):
             print(f"{INSTANCE}: not created")
             return 0
         raise HostError("Managed storage does not exist. Run devctl up.")
-    with vm.lock(parsed.action):
-        return vm.dispatch(parsed.action, getattr(parsed, "args", []), getattr(parsed, "profile", None))
+    force = getattr(parsed, "force", False)
+    destination = getattr(parsed, "destination", None)
+    if destination is not None:
+        destination = destination.expanduser().absolute()
+    with vm.lock(parsed.action, force=force):
+        return vm.dispatch(parsed.action, getattr(parsed, "args", []), getattr(parsed, "profile", None),
+                           task=getattr(parsed, "task", None), force=force, destination=destination)
 
 
 if __name__ == "__main__":

@@ -6,8 +6,8 @@ Tools, native Homebrew and its Lima formula and dependencies. On first installat
 bootstrap downloads the upstream Homebrew installer at a fixed commit and checks
 its SHA-256 before execution. Running regular
 host bootstrap targets does not change the login shell, stow dotfiles, configure
-accounts, set up global credentials, or enable scheduled jobs. Legacy setup is
-available only through explicitly named legacy entry points.
+accounts, set up global credentials, or enable scheduled jobs. Host settings,
+dotfiles and applications are separate opt-in targets.
 
 The managed Lima home holds exactly one instance named `agent`. An APFS
 sparseimage with a 48 GiB virtual capacity contains its disks, logs, caches,
@@ -66,6 +66,14 @@ have only its own group, a locked password, and an explicit SSH login denial.
 Admission requires sudo's explicit policy denial as well as a failed attempt to
 run a harmless command through sudo as the agent. `status` reports the managed
 state without attaching storage or starting the VM. `stop` stops and detaches managed storage.
+
+`run TASK -- COMMAND [ARG ...]` attaches the terminal to one leased task
+command. `archive TASK FILE` streams a closed checkout into a new host file.
+`stop` refuses while sessions are open; `stop --force` does not wait for them,
+falls back to Lima's forced stop when a graceful one fails, ignores
+configuration drift for the shutdown only, and detaches after clients exit. It
+still excludes a concurrent `up` or `configure`. Work running in a detached
+guest multiplexer holds no host lock, so an ordinary `stop` ends it.
 
 `shell` opens an interactive terminal as the unprivileged Linux `agent` user.
 `exec -- COMMAND [ARG ...]` runs an exact argument vector as the same user

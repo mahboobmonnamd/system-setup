@@ -1,47 +1,12 @@
-# Historical host profile
+# Host terminal dotfiles
 
-The following instructions opt into the previous full-access host configuration. For a reset or an autonomous development session, use the [managed workstation guide](README.md).
+Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-# system-setup
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only cmux, Herdr and the Ghostty theme and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The tmux, Kubernetes and Docker keybindings below apply only if you add those tools.
 
-Terminal-first macOS setup. Every config is small, commented, and understood —
-nothing inherited blindly. Theme: **Catppuccin Latte (light)** across every tool.
+**Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
-## How it works
-
-- **`brew bundle`** — `brew/Brewfile.base` (+ profile file) declares every
-  package/app. `make legacy-brew` makes the machine match the files.
-- **`stow`** — each folder under `stow/` mirrors `$HOME`. `make stow` symlinks
-  its contents into place; live configs and the repo are the same files.
-
-```sh
-make legacy-bootstrap   # fresh Mac: CLT, Homebrew, packages, dotfiles, runtimes
-make legacy-brew        # install packages   (PROFILE=work on the work machine)
-make stow        # link dotfiles into $HOME
-make legacy-sync        # brew + stow
-make add NAME=fd              # install a formula AND append to Brewfile.base
-make add NAME=discord TO=personal   # or TO=work / TO=local
-make add NAME=SomeApp CASK=1 TO=personal   # force cask when name is ambiguous
-```
-
-**Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave
-exactly as on any machine — pasted snippets and agent-run commands stay safe).
-Modern tools are used via their own names: `rg`, `fd`, `bat`, `eza`, `dust`,
-`duf`, `sd`, `btop`.
-
-## New machine bootstrap
-
-```sh
-git clone <this-repo> ~/Developer/system-setup && cd ~/Developer/system-setup
-make legacy-bootstrap                          # or: ./scripts/bootstrap.sh --legacy
-                                        # PROFILE=work make legacy-bootstrap  on work
-./scripts/git_setup.sh --all            # ssh keys + git identities (interactive)
-cp brew/Brewfile.local.example brew/Brewfile.local   # optional: add your mas apps
-```
-
-`make legacy-bootstrap` / `scripts/bootstrap.sh` handles: Xcode CLT, Homebrew, all
-packages, dotfiles, node/go via mise, rust via rustup, docker CLI plugins,
-nvim plugins, atuin import. Idempotent — rerun anytime.
+The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy-*` targets) was removed. It remains readable at commit `debe085e348bda5540ac1e51e15078b4f7a739a7`.
 
 ## Daily drivers
 
@@ -77,7 +42,7 @@ The shell also *trains* you: type a command that has an alias and
 ## Obsidian (personal)
 
 Your notes vault is **`~/Documents/Brain`** — a private git repo, kept outside
-this tree. The app is installed via `cask "obsidian"` in `Brewfile.personal`.
+this tree. The app is installed by `make apps`.
 
 After `make stow`:
 
@@ -92,23 +57,6 @@ Turn on hourly backup with `make obsidian-sync-install`. How to use the vault
 day to day (templates, Claude vs Bob) lives in the vault’s `GUIDE.md`. Short
 cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
-## Power tools (own names, no shadowing)
-
-| Tool | Use |
-|---|---|
-| `xh` | HTTP client, httpie syntax: `xh :3000/api`, `xh POST url k=v` |
-| `fx` | interactive JSON explorer: `curl ... \| fx` (jq for scripting) |
-| `glow README.md` | render markdown in the terminal |
-| `difft a b` | structural diff that understands syntax (difftastic) |
-| `hyperfine 'cmd'` | benchmark a command properly |
-| `watchexec -e go -- go test ./...` | rerun on file change |
-| `tokei` | code statistics by language |
-| `procs` / `gping` | modern process viewer / ping with a graph |
-| `git absorb` | auto-target fixup commits to the right commit |
-| `just` | per-project command runner (justfile) |
-
-After `gh auth login`, install the PR dashboard: `gh extension install dlvhdr/gh-dash`, then `gh dash`.
-
 ## Ghostty (terminal)
 
 Config: `stow/ghostty/.config/ghostty/config`. JetBrains Mono Nerd Font,
@@ -121,19 +69,7 @@ jumps between past prompts (shell integration). cmux also reads this file for
 
 **cmux** is the terminal (libghostty: agent tabs, notifications, sidebar).
 **Herdr** is the multiplexer (persistent agent panes, blocked/working/idle).
-Install: `brew install --cask cmux` and `brew install herdr`, then `make stow`.
-After Ghostty config edits that affect cmux chrome: **Cmd+Shift+,** or
-`cmux reload-config`.
-
-| Layer | Tool | Config |
-|---|---|---|
-| Terminal | cmux (or Ghostty) | `stow/cmux` · theme from `stow/ghostty` |
-| Multiplexer | Herdr | `stow/herdr` — prefix **Ctrl-a** (same as tmux) |
-
-After install: open cmux → `cmux hooks setup` for agents on PATH. Right
-sidebar: **Opt+Cmd+B**. Launch Herdr with `hr` / `herdr`, or **Cmd+Shift+H**
-in cmux (custom action). Then `make herdr-plugins` once (Ctrl-h/j/k/l ↔ nvim).
-Reload Herdr keys after edits: `hrr`.
+`make bootstrap` installs both and `make host-config` links their settings. For agent work run Herdr **inside** the guest (see the [daily workflow](README.md#daily-use)); the host Herdr is for human terminal sessions.
 
 Theme: **Catppuccin Latte**, peach active-pane border (`#fe640b`), bottom
 tab bar so `Ctrl-a` shows a **PREFIX** hint. Keys match tmux (diffs called
@@ -148,7 +84,6 @@ out below and in `docs/guide/herdr.html` / `tmux.html`):
 | `Ctrl-a c` / `1..9` | new tab / switch tab (not panes) |
 | `Ctrl-a \|` / `Ctrl-a -` | split right / down |
 | `Ctrl-a h/j/k/l` | focus pane |
-| `Ctrl-h/j/k/l` | panes ↔ nvim (same as tmux) |
 | `Ctrl-a q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-a 1..9`) |
 | `Ctrl-a H/J/K/L` | resize pane |
 | `Ctrl-a T` | goto picker (sesh-like) |
@@ -275,10 +210,9 @@ own copies for debugging/linting.)
 
 Set Finicky as the default browser (System Settings > Desktop & Dock). It then
 routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
-The starter sends everything to **Browserino** (the per-click picker). Browserino
-is personal-only (`Brewfile.personal`, trusted via Brewfile for Homebrew 6). On a
-work machine without Browserino, set `defaultBrowser` to `"Safari"` (or your work
-browser) so links still open. Add private-domain rules locally; keep them out of
+The starter sends everything to **Browserino** (the per-click picker). Neither app is in a
+maintained manifest; set `defaultBrowser` to `"Safari"` or your browser if you
+opt in to Finicky without Browserino. Add private-domain rules locally; keep them out of
 the public repo.
 
 ## Machine-specific packages
@@ -286,52 +220,18 @@ the public repo.
 `brew/Brewfile.local` (gitignored) holds entries that shouldn't be public —
 mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
 `Brewfile.local.example` to `Brewfile.local`, uncomment the apps you want, and
-`make legacy-brew` installs them after base + profile.
-
-## Runtimes — mise
-
-One tool for node/go/python versions. Per-project: drop a `.mise.toml` or
-`.nvmrc` and mise auto-switches. `mise ls` shows installed. Rust via rustup;
-python packaging via uv.
+`make shell-tools` installs them after `Brewfile.shell`.
 
 ## Containers & k8s
 
-**License policy:** `Brewfile.base` contains only open-source / free-for-
-commercial-use tools (shared with the work machine). Container **VMs** are
-profile-specific:
-
-| Profile | VM | Why |
-|---------|----|-----|
-| **personal** | **OrbStack** (`Brewfile.personal`) | PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md) authorized Platform Runtime |
-| **work** | **Colima** (`Brewfile.work`) | MIT open-source alternative for enterprise-safe machines |
-
-Docker CLI + compose + buildx stay in base (Apache-2.0). Do **not** add Docker
-Desktop or Rancher Desktop.
-
-```sh
-# personal (PDP)
-open -a OrbStack                # or: orbctl start
-docker ps                       # docker CLI talks to OrbStack; lazydocker for the TUI
-
-# work (OSS alternative)
-colima start                    # start the VM (add --kubernetes for k3s)
-docker ps                       # docker CLI talks to colima
-
-kind create cluster             # local k8s in docker
-k9s                             # cluster TUI — the lazygit of k8s (vim keys,
-                                #   logs, exec, port-forward; `:pods`, `?` help)
-k <anything>                    # kubecolor-wrapped kubectl with completions
-kubectx / kubens                # switch cluster / namespace
-stern <pod-prefix>              # tail logs across pods
-kubectl krew install <plugin>   # plugin manager (e.g. tree, neat, ctx)
-```
+Development containers run rootless in the guest. For the human-operated infrastructure role, `make platform` installs OrbStack under PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md). Never expose its engine socket to a guest or agent.
 
 ## Mac-level setup
 
 Deliberately minimal: Spotlight stays as the launcher.
 
-- **Loop** — open-source window snapping (halves/thirds via keyboard);
-  grant Accessibility permission on first launch
+- **Loop** (commented in `Brewfile.apps`) — window snapping; needs
+  Accessibility permission
 - `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
   vim), tap-to-click, three-finger drag, Finder path/status bars + list view,
   Dock autohide, screenshots to ~/Screenshots. Run it yourself; log out/in after.
@@ -340,8 +240,8 @@ Deliberately minimal: Spotlight stays as the launcher.
 ## Repo layout
 
 ```
-Makefile            brew / stow / sync / add / guide entry points
-brew/               Brewfile.base + Brewfile.{personal,work}
+Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
+brew/               Brewfile.{host,shell,apps,platform}
 stow/               one package per tool: zsh, starship, ghostty, cmux,
                     herdr, git, lazygit, tmux, nvim, atuin, ssh
 docs/guide/         HTML muscle-memory cheatsheets (make guide)

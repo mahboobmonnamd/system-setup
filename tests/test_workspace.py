@@ -1,7 +1,9 @@
+import io
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -10,7 +12,9 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "workspace.py"
 
 
-class WorkspaceTests(unittest.TestCase):
+class WorkspaceFixture(unittest.TestCase):
+    env = None
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -35,13 +39,14 @@ class WorkspaceTests(unittest.TestCase):
         return [sys.executable, SCRIPT, "--root", self.root, *args]
 
     def cli(self, *args, success=True):
-        result = subprocess.run(self.command(*args), capture_output=True, text=True)
+        result = subprocess.run(self.command(*args), capture_output=True, text=True, env=self.env)
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stdout.strip()
 
     def start(self, task="task"):
         return Path(self.cli("start", self.repo, task))
 
+class WorkspaceTests(WorkspaceFixture):
     def test_released_cleanup_preserves_git_and_all_checkout_data(self):
         checkout = self.start()
         self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), self.git(self.repo, "rev-parse", "HEAD"))
@@ -213,6 +218,146 @@ subprocess.run(["git", "diff", "--check"], check=True)
         self.assertIn('return "parallel-b"', (checkout_b / "src/message.py").read_text())
         self.assertEqual((self.repo / "tracked").read_text(), "baseline")
         self.assertIn('return "baseline"', (self.repo / "src/message.py").read_text())
+
+
+class ProcessControlTests(WorkspaceFixture):
+    """Fake systemd user manager: records scope launches and tracks unit state files."""
+
+    def setUp(self):
+        super().setUp()
+        self.units = self.base / "units"
+        self.units.mkdir()
+        runtime = self.base / "runtime"
+        (runtime / "systemd").mkdir(parents=True)
+        (runtime / "systemd/private").touch()
+        tools = self.base / "tools"
+        tools.mkdir()
+        self.log = self.base / "systemd.log"
+        helpers = {
+            "systemd-run": (
+                'echo "$*" >> "$FAKE_LOG"\n'
+                'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
+            ),
+            "systemctl": (
+                'echo "$*" >> "$FAKE_LOG"\n'
+                'case "$2" in\n'
+                'list-units) for a in "$@"; do pattern=$a; done\n'
+                '  for u in "$FAKE_UNITS"/*; do n=${u##*/}; case "$n" in $pattern) echo "$n loaded active running x";; esac; done ;;\n'
+                'stop) shift 2; for n in "$@"; do rm -f "$FAKE_UNITS/$n"; done ;;\n'
+                'esac'
+            ),
+        }
+        for name, body in helpers.items():
+            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
+            (tools / name).chmod(0o700)
+        self.env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime), "FAKE_LOG": str(self.log),
+                    "FAKE_UNITS": str(self.units), "PATH": f"{tools}:{os.environ['PATH']}"}
+
+    def test_run_places_the_command_in_a_named_task_scope(self):
+        self.start()
+        self.assertEqual(self.cli("run", "task", "--", "echo", "inside"), "inside")
+        launch = self.log.read_text()
+        self.assertIn("--user --scope", launch)
+        self.assertRegex(launch, r"--unit=agent-task:task:\d+\.scope")
+
+    def test_leftover_processes_block_finish_until_the_task_is_stopped(self):
+        self.start()
+        (self.units / "agent-task:task:41.scope").touch()
+        (self.units / "agent-task:task-other:42.scope").touch()
+        self.cli("finish", "task", success=False)
+        self.assertIn("running", self.cli("list"))
+        self.cli("stop", "task")
+        self.assertEqual([unit.name for unit in self.units.iterdir()], ["agent-task:task-other:42.scope"])
+        self.cli("finish", "task")
+
+
+class RetirementTests(WorkspaceFixture):
+    URL = "https://example.invalid/owner/repo.git"
+
+    def setUp(self):
+        super().setUp()
+        self.remote = self.base / "remote.git"
+        subprocess.run(["git", "clone", "--quiet", "--bare", self.repo, self.remote], check=True)
+        config = self.base / "gitconfig"
+        config.write_text(f'[url "{self.remote}"]\n\tinsteadOf = {self.URL}\n'
+                          "[user]\n\tname = Test\n\temail = test@example.invalid\n")
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+        self.checkout = Path(self.cli("start", self.URL, "task"))
+
+    def g(self, *args):
+        return subprocess.check_output(["git", "-C", self.checkout, *args], text=True,
+                                       env=self.env, stderr=subprocess.PIPE).strip()
+
+    def refused(self, reason, *flags):
+        result = subprocess.run(self.command("remove", "task", *flags), capture_output=True,
+                                text=True, env=self.env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(reason, result.stderr)
+        self.assertTrue(self.checkout.exists())
+
+    def test_only_a_released_fully_published_checkout_is_removed(self):
+        self.refused("finish")
+        self.cli("finish", "task")
+        self.cli("remove", "task")
+        self.assertFalse(self.checkout.parent.exists())
+
+    def test_every_kind_of_local_only_work_blocks_removal(self):
+        self.cli("finish", "task")
+        (self.checkout / "new").write_text("untracked")
+        self.refused("uncommitted or untracked")
+        (self.checkout / "new").unlink()
+        (self.checkout / "secret.private").write_text("ignored")
+        self.refused("ignored files")
+        (self.checkout / "secret.private").unlink()
+        (self.checkout / "tracked").write_text("stash me")
+        self.g("stash")
+        self.refused("stash")
+        self.g("stash", "drop")
+        self.g("switch", "-qc", "local-only")
+        self.g("commit", "-qm", "local", "--allow-empty")
+        self.g("switch", "-q", "main")
+        self.refused("not on origin")
+        self.g("push", "-q", "origin", "local-only")
+        self.g("tag", "keep-me")
+        self.refused("tag")
+        self.g("tag", "-d", "keep-me")
+        self.g("update-index", "--assume-unchanged", "tracked")
+        (self.checkout / "tracked").write_text("hidden edit")
+        self.refused("hidden from status")
+
+    def test_deleted_remote_branch_and_reflog_only_commits_are_detected(self):
+        self.g("switch", "-qc", "topic")
+        self.g("commit", "-qm", "topic", "--allow-empty")
+        self.g("push", "-q", "origin", "topic")
+        self.cli("finish", "task")
+        subprocess.run(["git", "-C", self.remote, "branch", "-qD", "topic"], check=True)
+        self.refused("not on origin")
+        self.g("switch", "-q", "main")
+        self.g("branch", "-qD", "topic")
+        self.refused("reflog")
+        self.cli("remove", "task", "--discard-reflog")
+        self.assertFalse(self.checkout.exists())
+
+    def test_ignored_files_need_an_explicit_flag(self):
+        (self.checkout / "build.private").write_text("ignored")
+        self.cli("finish", "task")
+        self.cli("remove", "task", "--discard-ignored")
+        self.assertFalse(self.checkout.exists())
+
+    def test_local_path_origins_and_unreachable_origins_are_refused(self):
+        self.cli("finish", "task")
+        self.g("remote", "set-url", "origin", str(self.remote))
+        self.refused("HTTPS")
+        self.g("remote", "set-url", "origin", "https://127.0.0.1:1/gone.git")
+        self.refused("fetch")
+
+    def test_export_streams_the_whole_checkout_including_local_only_files(self):
+        (self.checkout / "keep.private").write_text("ignored")
+        data = subprocess.run(self.command("export", "task"), capture_output=True, check=True, env=self.env).stdout
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            names = archive.getnames()
+        self.assertIn("checkout/keep.private", names)
+        self.assertIn("checkout/.git/HEAD", names)
 
 
 if __name__ == "__main__":

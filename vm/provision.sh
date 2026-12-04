@@ -23,6 +23,10 @@ apt_options=(-o DPkg::Lock::Timeout=120 -o Acquire::Retries=3)
 codex_version=0.174.0
 codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
 codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
+claude_version=2.1.332
+claude_sha=50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0
+herdr_version=0.9.5
+herdr_sha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -81,7 +85,7 @@ apt-get "${apt_options[@]}" update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
   apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates crun curl dbus-user-session \
   fuse-overlayfs git iproute2 jq libcap2-bin openssh-client podman python3 python3-venv ripgrep \
-  slirp4netns uidmap
+  slirp4netns socat uidmap
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -105,18 +109,39 @@ if [[ -f /usr/bin/ping ]]; then
   fi
 fi
 
-# Install the published, checksum-verified standalone CLI as a root-owned file.
-curl --fail --silent --show-error --location --retry 3 \
-  --connect-timeout 10 --max-time 180 --proto '=https' --proto-redir '=https' \
-  --output "$scratch/$codex_asset" \
-  "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset"
-(
-  cd "$scratch"
-  printf '%s  %s\n' "$codex_sha" "$codex_asset" | sha256sum --check --status
-  tar -xzf "$codex_asset" --no-same-owner --no-same-permissions codex-aarch64-unknown-linux-musl
-)
+# Download a published release asset and refuse anything but the reviewed bytes.
+# A matching root-owned install is reused so reprovisioning stays quick.
+fetch_pinned() {
+  local url=$1 sha=$2 output=$3 installed=$4
+  if [[ -f $installed ]] && printf '%s  %s\n' "$sha" "$installed" | sha256sum --check --status; then
+    install -m 0600 "$installed" "$output"
+    return
+  fi
+  curl --fail --silent --show-error --location --retry 3 \
+    --connect-timeout 10 --max-time 420 --proto '=https' --proto-redir '=https' \
+    --output "$output" "$url"
+  printf '%s  %s\n' "$sha" "$output" | sha256sum --check --status
+}
+
+# Install the published, checksum-verified standalone CLIs as root-owned files.
+fetch_pinned "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset" \
+  "$codex_sha" "$scratch/$codex_asset" /nonexistent
+tar -C "$scratch" -xzf "$scratch/$codex_asset" --no-same-owner --no-same-permissions \
+  codex-aarch64-unknown-linux-musl
+fetch_pinned "https://downloads.claude.ai/claude-code-releases/$claude_version/linux-arm64/claude" \
+  "$claude_sha" "$scratch/claude" /usr/local/bin/claude
+fetch_pinned "https://github.com/herdrdev/herdr/releases/download/v$herdr_version/herdr-linux-aarch64" \
+  "$herdr_sha" "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$scratch/codex-aarch64-unknown-linux-musl" /usr/local/bin/codex
+install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
+install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
+# The pinned binary is root-owned; stop Claude Code installing its own copies.
+install -d -o root -g root -m 0755 /etc/claude-code /usr/local/share/devbox
+printf '{\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
+  > "$scratch/managed-settings.json"
+install -o root -g root -m 0644 "$scratch/managed-settings.json" /etc/claude-code/managed-settings.json
+install -o root -g root -m 0644 "$assets/herdr.toml" /usr/local/share/devbox/herdr.toml
 
 if ! id agent >/dev/null 2>&1; then
   useradd --create-home --user-group --shell /bin/bash agent
@@ -143,7 +168,16 @@ as_agent() {
   runuser -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
+# Seed the multiplexer keys once, writing as the agent inside its own home.
+# shellcheck disable=SC2016
+as_agent bash -ec 'if [[ ! -e $HOME/.config/herdr/config.toml ]]; then
+  install -d -m 0700 "$HOME/.config" "$HOME/.config/herdr"
+  install -m 0600 /usr/local/share/devbox/herdr.toml "$HOME/.config/herdr/config.toml"
+fi'
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
+[[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
+[[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
+printf '%s (Claude Code)\n' "$claude_version" > /var/lib/devbox/claude.version
 as_agent /usr/local/bin/codex sandbox -- /usr/bin/true
 as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]]
@@ -178,9 +212,36 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 UNIT
+# Only dangling images older than a week: tagged images and volumes may be wanted.
+cat > /etc/systemd/system/devbox-image-prune.service <<UNIT
+[Unit]
+Description=Prune old dangling agent container images
+Requires=nftables.service $agent_service
+After=nftables.service $agent_service
+
+[Service]
+Type=oneshot
+User=agent
+Group=agent
+Environment=HOME=/home/agent
+Environment=XDG_RUNTIME_DIR=/run/user/$agent_uid
+ExecStart=/usr/bin/podman image prune --force --filter until=168h
+UNIT
+cat > /etc/systemd/system/devbox-image-prune.timer <<'UNIT'
+[Unit]
+Description=Prune old dangling agent container images weekly
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
 systemctl daemon-reload
 systemctl start devbox-workspace-clean.service
-systemctl enable --now devbox-workspace-clean.timer
+systemctl start devbox-image-prune.service
+systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 
 nft -s list table inet devbox > /var/lib/devbox/firewall.nft.new
 test -s /var/lib/devbox/firewall.nft.new

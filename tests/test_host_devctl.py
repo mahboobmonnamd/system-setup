@@ -1,8 +1,10 @@
 import contextlib
+import gzip
 import importlib.machinery
 import io
 import importlib.util
 import os
+import re
 import subprocess
 from pathlib import Path
 import tempfile
@@ -197,6 +199,85 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn("resource migration to small is incomplete", output.getvalue())
         disk_image.assert_called_once_with("detach", str(self.vm.mount))
         self.assertTrue(pending.exists())
+
+    def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
+        self.vm.root.mkdir(mode=0o700)
+        with self.vm.lock("shell"):
+            with self.assertRaisesRegex(devctl.HostError, "stop --force"):
+                with self.vm.lock("stop"):
+                    pass
+            with self.vm.lock("stop", force=True):
+                with self.assertRaisesRegex(devctl.HostError, "active"):
+                    with self.vm.lock("up"):
+                        pass
+        with self.vm.lock("up"):
+            with self.assertRaisesRegex(devctl.HostError, "active"):
+                with self.vm.lock("stop", force=True):
+                    pass
+        self.assertTrue(devctl.parse_args(["stop", "--force"]).force)
+        self.assertFalse(devctl.parse_args(["stop"]).force)
+
+    def test_force_stop_kills_an_unresponsive_guest_even_with_drifted_config(self):
+        self.vm.root.mkdir(mode=0o700)
+        self.vm.instance_dir.mkdir(mode=0o700)
+        states = iter(["Running", "Stopped"])
+        calls = []
+
+        def lima(*args, **kwargs):
+            calls.append(args)
+            if args[:1] == ("list",):
+                return subprocess.CompletedProcess(args, 0, b'{"name":"agent","status":"%s"}\n'
+                                                   % next(states).encode(), b"")
+            if args == ("stop", "agent"):
+                raise subprocess.CalledProcessError(1, ["limactl", "stop"])
+            return subprocess.CompletedProcess(args, 0, b"", b"")
+
+        with patch.object(self.vm, "prepare_layout"), patch.object(self.vm, "lima", side_effect=lima), \
+                patch.object(self.vm, "disk_image") as disk_image, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.vm.lock("stop", force=True):
+                self.vm.stop(force=True)
+        self.assertIn(("stop", "--force", "agent"), calls)
+        disk_image.assert_called_once_with("detach", str(self.vm.mount))
+
+    def test_run_attaches_a_terminal_to_a_leased_task_only(self):
+        parsed = devctl.parse_args(["run", "feature", "--", "claude", "--resume"])
+        self.assertEqual((parsed.task, parsed.args), ("feature", ["claude", "--resume"]))
+        for bad in (["run", "../x", "--", "true"], ["run", "feature", "true"], ["run", "feature", "--"]):
+            with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                devctl.parse_args(bad)
+        with patch.object(self.vm, "mounted", return_value=True), patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "run_agent", return_value=7) as run_agent:
+            self.assertEqual(self.vm.dispatch("run", ["claude"], task="feature"), 7)
+        run_agent.assert_called_once_with(
+            ["/usr/local/bin/guest-workspace", "run", "feature", "--", "claude"], "1001", interactive=True)
+
+    def test_archive_writes_a_private_verified_file_and_never_overwrites(self):
+        destination = self.vm.mount / "task.tar.gz"
+        payload = gzip.compress(b"synthetic checkout")
+
+        def stream(data, status):
+            def run(args, uid, output):
+                output.write(data)
+                return status
+            return run
+
+        with patch.object(self.vm, "stream_agent", side_effect=stream(payload, 0)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.vm.archive("task", destination, "1001")
+        self.assertEqual(destination.read_bytes(), payload)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        self.assertIn(devctl.digest(payload), printed.getvalue())
+        with self.assertRaises(FileExistsError):
+            self.vm.archive("task", destination, "1001")
+        self.assertEqual(destination.read_bytes(), payload)
+        for name, data, status in (("failed", payload, 1), ("truncated", payload[:-6], 0), ("empty", b"", 0)):
+            with self.subTest(name=name), patch.object(self.vm, "stream_agent", side_effect=stream(data, status)):
+                with self.assertRaisesRegex(devctl.HostError, "archive"):
+                    self.vm.archive("task", self.vm.mount / name, "1001")
+                self.assertFalse((self.vm.mount / name).exists())
 
     def test_lima_receives_an_allowlisted_environment(self):
         hostile = {
@@ -396,6 +477,34 @@ class HostPolicyTests(unittest.TestCase):
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
         self.assertEqual([line for line in manifest if line and not line.startswith("#")],
                          ['brew "lima"', 'brew "herdr"', 'cask "cmux"'])
+
+    def test_maintained_manifests_carry_no_host_coding_agents(self):
+        banned = {"antigravity", "antigravity-cli", "claude", "claude-code", "codex", "cursor",
+                  "opencode", "opencode-desktop", "openclaw", "warp", "terax", "chatgpt",
+                  "ollama-app", "grok-build-app"}
+        manifests = sorted((ROOT / "brew").glob("Brewfile.*"))
+        self.assertEqual([path.name for path in manifests if path.name != "Brewfile.local"],
+                         ["Brewfile.apps", "Brewfile.host", "Brewfile.local.example",
+                          "Brewfile.platform", "Brewfile.shell"])
+        for path in manifests:
+            if path.name == "Brewfile.local":
+                continue
+            names = set(re.findall(r'^(?:brew|cask) "([^"]+)"', path.read_text(), re.M))
+            self.assertFalse(names & banned, path.name)
+
+    def test_host_config_links_settings_and_keeps_existing_files(self):
+        home = Path(tempfile.mkdtemp(dir=self.vm.mount))
+        existing = home / ".config/herdr/config.toml"
+        existing.parent.mkdir(parents=True)
+        existing.write_text("previous")
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+        for _ in range(2):
+            subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True, env=env,
+                           capture_output=True)
+        self.assertTrue(existing.samefile(ROOT / "stow/herdr/.config/herdr/config.toml"))
+        backups = list(existing.parent.glob("config.toml.pre-setup.*.bak"))
+        self.assertEqual([backup.read_text() for backup in backups], ["previous"])
+        self.assertTrue((home / ".config/cmux/cmux.json").is_symlink())
 
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

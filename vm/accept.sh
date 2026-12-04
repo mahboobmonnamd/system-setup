@@ -31,6 +31,14 @@ for unit in podman.socket podman.service; do
 done
 sudo -n test ! -S /run/podman/podman.sock
 [[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
+[[ $(run_agent claude --version) == "$(cat /var/lib/devbox/claude.version)" ]]
+[[ $(stat -c '%u:%a' /usr/local/bin/{claude,codex,herdr,guest-workspace} | sort -u) == 0:755 ]]
+[[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
+run_agent test ! -w /etc/claude-code
+run_agent herdr --version
+sudo -n systemctl is-active --quiet devbox-image-prune.timer
+# A task process runs in its own scope, so it can be listed and stopped.
+run_agent systemd-run --user --scope --quiet --collect -- true
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
 run_agent codex sandbox -- /usr/bin/true
 run_agent guest-workspace --help >/dev/null

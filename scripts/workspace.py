@@ -29,6 +29,12 @@ CACHE_DIRS = {
 }
 
 
+GIT_LOCATION_VARIABLES = (
+    "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_NAMESPACE",
+)
+
+
 class WorkspaceError(Exception):
     pass
 
@@ -96,6 +102,40 @@ def mark(name, task):
     os.close(os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=task))
 
 
+def user_manager():
+    """True when this account has a systemd user manager that can own task scopes."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    return bool(runtime and os.path.exists(os.path.join(runtime, "systemd/private"))
+                and shutil.which("systemd-run") and shutil.which("systemctl"))
+
+
+def scopes(name="*"):
+    """Names of live task scopes. ':' cannot occur in a task ID, so patterns cannot overlap."""
+    if not user_manager():
+        return []
+    result = subprocess.run(
+        ["systemctl", "--user", "list-units", "--type=scope", "--state=running",
+         "--no-legend", "--plain", f"agent-task:{name}:*.scope"],
+        capture_output=True, text=True,
+    )
+    if result.returncode:
+        raise WorkspaceError("Could not query running task processes")
+    return [line.split()[0] for line in result.stdout.splitlines() if line.strip()]
+
+
+def require_idle(name):
+    if scopes(name):
+        raise TaskBusy(f"Task {name} still has running processes; run: guest-workspace stop {name}")
+
+
+def stop(args):
+    units = scopes(args.task)
+    if units and subprocess.run(["systemctl", "--user", "stop", *units]).returncode:
+        raise WorkspaceError(f"Could not stop the processes of {args.task}")
+    require_idle(args.task)
+    return 0
+
+
 def mkdir(name, parent):
     try:
         os.mkdir(name, 0o700, dir_fd=parent)
@@ -112,8 +152,7 @@ def start(args, root, root_fd):
             git += ["--branch", args.ref]
         git += ["--", args.repo, str(checkout)]
         env = os.environ.copy()
-        for name in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY",
-                     "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_INDEX_FILE", "GIT_NAMESPACE"):
+        for name in GIT_LOCATION_VARIABLES:
             env.pop(name, None)
         result = subprocess.run(git, stdout=sys.stderr, env=env, pass_fds=(lock,))
         if result.returncode:
@@ -143,6 +182,11 @@ def run(args, root, task, lock):
                 mkdir(child, cache_fd)
                 with directory(child, cache_fd):
                     env[variable] = str(cache / child)
+            if user_manager():
+                # A scope tracks every descendant, including daemons that drop the lease.
+                command = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
+                           "--property=TimeoutStopSec=10",
+                           f"--unit=agent-task:{args.task}:{os.getpid()}.scope", "--", *command]
             result = subprocess.run(command, cwd=checkout, env=env, pass_fds=(lock,))
     return result.returncode if result.returncode >= 0 else 128 - result.returncode
 
@@ -150,6 +194,7 @@ def run(args, root, task, lock):
 def finish(args, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
+    require_idle(args.task)
     if not marker("released", task):
         mark("released", task)
     return 0
@@ -170,6 +215,8 @@ def list_tasks(root, root_fd):
                 status = "released"
             elif marker("active", task):
                 status = "active"
+            if scopes(name):
+                status += ",running"
             print(name, status, root / name / "checkout", sep="\t")
     return 0
 
@@ -191,7 +238,7 @@ def clean_task(name, root_fd, retention):
         return
     with directory(name, root_fd) as task, lease(task, name):
         released = marker("released", task)
-        if not marker("active", task) or not released:
+        if not marker("active", task) or not released or scopes(name):
             return
         cache = entry("cache", task)
         if cache is None or not stat.S_ISDIR(cache.st_mode):
@@ -220,6 +267,96 @@ def clean(args, root_fd):
     return int(failed)
 
 
+def git_output(checkout, *args, failure=None):
+    env = {key: value for key, value in os.environ.items() if key not in GIT_LOCATION_VARIABLES}
+    result = subprocess.run(["git", "-C", str(checkout), *args], env=env, stdout=subprocess.PIPE)
+    if result.returncode:
+        raise WorkspaceError(failure or f"git {args[0]} failed; the checkout was kept")
+    return result.stdout.decode(errors="surrogateescape")
+
+
+def unrecoverable(checkout, discard_ignored, discard_reflog):
+    """Return the first reason why deleting this checkout could lose work, else None."""
+    if not (checkout / ".git").is_dir() or (checkout / ".git").is_symlink():
+        return "the checkout has no ordinary Git directory"
+    origin = git_output(checkout, "config", "--get", "remote.origin.url",
+                        failure="no origin remote is configured").strip()
+    if not origin.startswith(("https://", "ssh://")):
+        return "origin is not an HTTPS or SSH URL, so nothing proves a durable copy exists"
+    for name, reason in (("modules", "submodule repositories"), ("lfs", "Git LFS objects"),
+                         ("worktrees", "linked worktrees")):
+        path = checkout / ".git" / name
+        if path.exists() and any(path.iterdir()):
+            return f"the checkout holds {reason} that this command cannot verify"
+    if any(line[:1].islower() or line.startswith("S ")
+           for line in git_output(checkout, "ls-files", "-v").splitlines()):
+        return "files are hidden from status by assume-unchanged or skip-worktree"
+    status = git_output(checkout, "status", "--porcelain", "--untracked-files=all",
+                        "--ignored=matching", "--ignore-submodules=none").splitlines()
+    if any(not line.startswith("!!") for line in status):
+        return "there are uncommitted or untracked files"
+    if status and not discard_ignored:
+        shown = ", ".join(line[3:] for line in status[:5])
+        return f"ignored files exist ({shown}); review them, then pass --discard-ignored"
+    if git_output(checkout, "stash", "list").strip():
+        return "the stash is not empty"
+    git_output(checkout, "fetch", "--quiet", "--prune", "--no-tags", "origin",
+               "+refs/heads/*:refs/remotes/origin/*",
+               failure="could not fetch origin to confirm what it holds")
+    if git_output(checkout, "rev-list", "--max-count=1", "HEAD", "--all", "--not",
+                  "--remotes=origin").strip():
+        return "commits are not on origin (compare git log --all --not --remotes=origin)"
+    published = dict(reversed(line.split("\t", 1)) for line in git_output(
+        checkout, "ls-remote", "--tags", "--refs", "origin",
+        failure="could not fetch origin tags").splitlines())
+    for line in git_output(checkout, "for-each-ref", "--format=%(objectname)\t%(refname)",
+                           "refs/tags").splitlines():
+        value, ref = line.split("\t", 1)
+        if published.get(ref) != value:
+            return f"tag {ref} is not on origin"
+    if not discard_reflog and git_output(
+            checkout, "rev-list", "--max-count=1", "--reflog", "--not", "--remotes=origin").strip():
+        return "the reflog holds commits that origin lacks; review git reflog, then pass --discard-reflog"
+    return None
+
+
+def remove(args, root, root_fd, task):
+    if not marker("active", task):
+        raise WorkspaceError(f"Task {args.task} is incomplete")
+    if not marker("released", task):
+        raise WorkspaceError(f"Release the task first: guest-workspace finish {args.task}")
+    require_idle(args.task)
+    with directory("checkout", task):
+        reason = unrecoverable(root / args.task / "checkout", args.discard_ignored, args.discard_reflog)
+    if reason:
+        raise WorkspaceError(f"Kept {args.task}: {reason}")
+    if not shutil.rmtree.avoids_symlink_attacks:
+        raise WorkspaceError("Symlink-resistant directory cleanup is unavailable")
+    # Rename first so an interrupted deletion can never look like an intact task.
+    discarded = f".removing-{args.task}-{os.getpid()}"
+    os.rename(args.task, discarded, src_dir_fd=root_fd, dst_dir_fd=root_fd)
+    discard_tree(discarded, root_fd)
+    return 0
+
+
+def discard_tree(name, parent):
+    try:
+        shutil.rmtree(name, dir_fd=parent)
+    except PermissionError:
+        make_cache_writable(name, parent)
+        shutil.rmtree(name, dir_fd=parent)
+
+
+def export(args, root, task):
+    if not marker("active", task):
+        raise WorkspaceError(f"Task {args.task} is incomplete")
+    require_idle(args.task)
+    if sys.stdout.isatty():
+        raise WorkspaceError("Redirect the archive to a file")
+    with directory("checkout", task):
+        return subprocess.run(["tar", "-C", str(root / args.task), "-czf", "-", "checkout"]).returncode
+
+
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
@@ -236,6 +373,12 @@ def parse_args():
     clean_parser = commands.add_parser("clean")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     commands.add_parser("list")
+    for action in ("stop", "export"):
+        commands.add_parser(action).add_argument("task", type=task_id)
+    remove_parser = commands.add_parser("remove")
+    remove_parser.add_argument("task", type=task_id)
+    remove_parser.add_argument("--discard-ignored", action="store_true")
+    remove_parser.add_argument("--discard-reflog", action="store_true")
     return parser.parse_args()
 
 
@@ -252,9 +395,16 @@ def main():
                 return list_tasks(root, root_fd)
             if args.action == "clean":
                 return clean(args, root_fd)
+            if args.action == "stop":
+                with directory(args.task, root_fd):
+                    return stop(args)
             with directory(args.task, root_fd) as task, lease(task, args.task) as lock:
                 if args.action == "run":
                     return run(args, root, task, lock)
+                if args.action == "remove":
+                    return remove(args, root, root_fd, task)
+                if args.action == "export":
+                    return export(args, root, task)
                 return finish(args, task)
     except (OSError, WorkspaceError) as error:
         print(f"workspace: {error}", file=sys.stderr)

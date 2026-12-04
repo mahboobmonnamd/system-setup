@@ -1,6 +1,6 @@
 # Development workstation
 
-Keep personal applications, credentials and signing on macOS. Run coding agents, builds and project dependencies as an unprivileged Linux user in one bounded Lima VM. The default host uses Terminal, Xcode Command Line Tools, native Homebrew and Lima. The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the available small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
+Keep personal applications, credentials and signing on macOS. Run coding agents, builds and project dependencies as an unprivileged Linux user in one bounded Lima VM. The default host uses Xcode Command Line Tools, native Homebrew, Lima, cmux and Herdr. The guest carries Claude Code, Codex and Herdr. The standard VM uses four CPUs, 8 GiB RAM and a 30 GiB root disk; the available small and large presets are bounded by six CPUs, 12 GiB RAM and a 40 GiB root disk. Startup requires 65 GiB of available host storage.
 
 **Before erasing a Mac**, complete the [backup and recovery checklist](docs/reset.md) and review the [acceptance evidence](docs/validation.md).
 
@@ -18,36 +18,93 @@ make bootstrap
 ./scripts/devctl shell
 ```
 
-`make bootstrap` can be rerun. The Ubuntu image and Codex binary are pinned by digest. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
+`make bootstrap` can be rerun. The Ubuntu image and the Claude Code, Codex and Herdr binaries are pinned by digest; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
 
 Choose `small`, `standard` or `large` with `./scripts/devctl configure PROFILE`. Run it before first boot to set the initial resources, or stop the guest first to migrate its CPU and memory settings. Disk growth is capped at 40 GiB inside the fixed 48 GiB image; Lima does not safely shrink a primary disk. Back up the stopped image before selecting a preset that grows it. The 65 GiB host free-space check remains the same for each profile.
 
+Optional host additions are separate, explicit targets:
+
+| Command | Adds |
+|---|---|
+| `make host-config` | Links the tracked cmux, Herdr and Ghostty-theme settings. Existing files are renamed. |
+| `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](DOTFILES.md). |
+| `make apps` | Bitwarden, Brave and Obsidian. |
+| `make platform` | OrbStack and backup/secret tools for the personal infrastructure role. |
+
+[Application decisions](docs/applications.md) records what was dropped and why.
+
 ## Daily use
 
-Inside the **guest**, create a task from an HTTPS repository and start the agent in its checkout. Use a new task name each time.
+Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
+
+```sh
+./scripts/devctl shell
+```
+
+```sh
+herdr --session work
+```
+
+In each Herdr pane (prefix `Ctrl-a`) give an agent its own task checkout. Use a new task name each time.
 
 ```sh
 guest-workspace start https://github.com/OWNER/REPO.git feature-one
-guest-workspace run feature-one -- git switch -c feature-one
-guest-workspace run feature-one -- codex
-guest-workspace run feature-one -- git status --short
-guest-workspace list
 ```
-
-For an unattended task, open a leased shell with `guest-workspace run feature-one -- bash`. Inside it, the following command lets Codex edit the checkout and use the task cache without requesting interactive approval. Supply a concrete task in the quoted argument. Exit the leased shell before finishing the task.
 
 ```sh
-codex -a never exec --sandbox workspace-write --add-dir "$(dirname "$XDG_CACHE_HOME")" \
-  'Run the project tests, fix the failing case, and report the changes.'
+guest-workspace run feature-one -- bash
 ```
 
-Use one guest for repositories allowed to share data and credentials. Enroll a dedicated model-provider project/account with usage controls inside the guest. Run `codex login --device-auth` with the dedicated account, or provide its scoped API key through `codex login --with-api-key` on standard input. Verify with `codex login status`. Avoid pasting secrets into shell commands or copying a personal CLI credentials directory. Run version control through HTTPS. For private source, issue an expiring fine-grained token limited to the selected repository, with Contents read for clone or Contents write for a task branch. Enter it at Git's password prompt. Avoid `credential.helper store`, tokens in remotes and organization-wide access. Review changes through GitHub from the trusted account. Branch protection, independent review and deployment approval are server-side settings. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+Inside that leased shell, create a branch and start either agent with broad permissions. The VM is the security boundary, so both may run without approval prompts:
 
-The default host bundle installs cmux and Herdr alongside Lima. Start cmux and use one Herdr session per task. In each pane run `./scripts/devctl shell` for an interactive guest, then use `guest-workspace run feature-one -- codex`. For a batch command use `./scripts/devctl exec -- COMMAND ARG...`; stdin and stdout support binary transfers. The VM has Git, C build tools, Python, and rootless Podman. For a project using Rust, Go or Node, use its reviewed, versioned toolchain/container in the guest. Native Xcode/macOS tests need a separate Mac or a macOS CI runner. Keep signing in a human-approved release workflow.
+```sh
+claude --dangerously-skip-permissions
+```
 
-Stop foreground and background jobs, push or recover valuable output, then run `guest-workspace finish feature-one`. The guest timer reclaims released task caches after seven days. Use `guest-workspace clean --min-age-days 0` to reclaim released caches immediately. Each checkout keeps its own Git database, reflogs, stash, ignored and untracked files. Follow the [retirement procedure](docs/spec-workspace.md#retiring-a-checkout) to reclaim source storage after verifying recovery. Task clones cost more space than linked worktrees but can be archived independently. For a long-running service or container, stop it before finishing the task. Check rootless container storage with `podman system df`; remove named disposable images/containers after review. Persistent volumes can contain unique data.
+```sh
+codex --dangerously-bypass-approvals-and-sandbox
+```
 
-Exit the guest and run `./scripts/devctl stop` to shut down and detach its disk. `./scripts/devctl status` reports lifecycle state, selected resources and visible storage use while attached. Retry interrupted package provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
+Those flags give the agent everything the guest `agent` account can reach: every task checkout, the enrolled provider and Git credentials, and public HTTPS. Omit them for a repository you trust less; `codex --sandbox workspace-write --add-dir "$(dirname "$XDG_CACHE_HOME")"` still works.
+
+A single agent can also be started straight from a host tab, without guest Herdr. It stops if that terminal is closed.
+
+```sh
+./scripts/devctl run feature-one -- claude
+```
+
+For batch commands use `./scripts/devctl exec -- COMMAND ARG...`; stdin and stdout carry binary data unchanged.
+
+## Accounts inside the guest
+
+Enroll dedicated, revocable credentials after `qualify` passes. Never copy a host credentials directory into the guest.
+
+- Claude Code: run `claude auth login`, open the printed URL on the Mac and paste the code back. For an API-billed project export a scoped `ANTHROPIC_API_KEY` instead.
+- Codex: `codex login --device-auth`, or pipe a scoped key to `codex login --with-api-key`. Verify with `codex login status`.
+- Git: set `git config --global user.name` and `user.email` in the guest. Use HTTPS with an expiring fine-grained token limited to the selected repository (Contents read to clone, write to push a task branch), entered at Git's password prompt. Avoid `credential.helper store`, tokens in remote URLs and organization-wide access. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+
+Use one guest for repositories allowed to share data and credentials. Review changes from the trusted account; branch protection, independent review and deployment approval are server-side settings.
+
+## Control and cleanup
+
+| Need | Command |
+|---|---|
+| What exists and what is running | `guest-workspace list` (guest) |
+| Disk use, resources, state | `./scripts/devctl status` |
+| Kill every process of one task | `guest-workspace stop TASK` |
+| Kill everything, including open sessions | `./scripts/devctl stop --force` |
+| Release a finished task | `guest-workspace finish TASK` |
+| Reclaim released build caches now | `guest-workspace clean --min-age-days 0` (otherwise daily, after seven days) |
+| Delete a released checkout that is fully on `origin` | `guest-workspace remove TASK` |
+| Copy a closed checkout to the Mac | `./scripts/devctl archive TASK NEW-FILE.tar.gz` |
+
+`remove` fetches `origin` and refuses when anything could be lost: uncommitted, untracked or ignored files, stashes, unpushed commits or tags, reflog-only commits, hidden index flags, submodules, LFS objects or linked worktrees. The message names the first reason. `--discard-ignored` and `--discard-reflog` each waive one check after you have looked. See [retiring a checkout](docs/spec-workspace.md#retiring-a-checkout).
+
+Rootless containers run outside the task scope: stop them with `podman stop`. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
+
+The VM has Git, C build tools, Python, and rootless Podman. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. Native Xcode and macOS tests need a separate Mac or a macOS CI runner; keep signing in a human-approved release workflow.
+
+`./scripts/devctl stop` shuts down and detaches the disk, ending anything still running in guest Herdr. Retry interrupted provisioning with `./scripts/devctl up`. Stop and back up the disk before changing image templates. The [reset runbook](docs/reset.md) covers low-space recovery.
 
 ## Design and operating records
 
@@ -55,4 +112,4 @@ Exit the guest and run `./scripts/devctl stop` to shut down and detach its disk.
 - [Architecture decision and alternative designs](docs/isolated-development.md)
 - [Host resource and admission contract](docs/spec-host.md), [guest security contract](vm/SPEC.md), and [workspace lifecycle](docs/spec-workspace.md)
 - [Validation results and outstanding gates](docs/validation.md)
-- [Historical host profiles and dotfiles](LEGACY.md). These opt-in profiles install broader applications and host integrations.
+- [Application decisions](docs/applications.md) and [host dotfiles](DOTFILES.md)
