@@ -629,7 +629,9 @@ class HostPolicyTests(unittest.TestCase):
         self.assertFalse(work & {'cask "orbstack"', 'cask "docker"', 'cask "docker-desktop"',
                                  'cask "tailscale-app"', 'cask "discord"', 'cask "google-drive"',
                                  'cask "brave-browser"', 'brew "hashicorp/tap/terraform"'})
-        self.assertIn('brew "podman"', work)
+        # Podman runs a VM, so a company laptop gets it only after IT approves one.
+        self.assertNotIn('brew "podman"', work)
+        self.assertRegex((ROOT / "brew/Brewfile.work").read_text(), r'(?m)^# brew "podman"')
         self.assertIn('brew "docker"', work)
         self.assertIn('cask "orbstack"', active("Brewfile.personal"))
         for profile in ("work", "personal"):

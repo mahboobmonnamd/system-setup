@@ -11,7 +11,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, Ghostty, one font |
 | `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, terraform; others commented |
-| `Brewfile.work` | never | `make work` | podman, podman-desktop; others commented until approved |
+| `Brewfile.work` | never | `make work` | nothing active; Podman and the other applications stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
 `make check PROFILE=work` or `PROFILE=personal` lists installed packages that the chosen machine's manifests do not track.
@@ -30,7 +30,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | OpenTofu | Free | MPL-2.0 | `make dev` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
 | Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | personal only; use OpenTofu or the company's choice | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
-| Podman, Podman Desktop | Free | Apache-2.0 (Podman also includes GPL parts) | installed | [licence](https://github.com/podman-desktop/podman-desktop/blob/main/LICENSE) |
+| Podman, Podman Desktop | Free | Apache-2.0 (Podman also includes GPL parts); runs a Linux VM, so it needs the same approval as Lima | commented until IT allows local VMs | [licence](https://github.com/podman-desktop/podman-desktop/blob/main/LICENSE) |
 | Rancher Desktop | Free | Apache-2.0 | commented alternative | [licence](https://github.com/rancher-sandbox/rancher-desktop/blob/main/LICENSE) |
 | OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
 | Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | excluded | [licence](https://docs.docker.com/subscription/desktop-license/) |

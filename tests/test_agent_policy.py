@@ -1,7 +1,10 @@
 """The host agent templates keep their security settings and cover the dev tools' credentials."""
 
 import json
+import os
 from pathlib import Path
+import subprocess
+import tempfile
 import tomllib
 import unittest
 
@@ -45,6 +48,46 @@ class CodexTemplateTests(unittest.TestCase):
         self.assertEqual(config["approval_policy"], "on-request")
         self.assertIs(config["sandbox_workspace_write"]["network_access"], False)
         self.assertEqual(config["shell_environment_policy"]["inherit"], "core")
+
+
+# Stand-in for claude: emits the stream-json events a session would, so the
+# probe's verdict can be checked without a model. FAKE_MODE picks the behaviour.
+FAKE_CLAUDE = r"""#!/usr/bin/env python3
+import json, os, re, sys
+prompt = sys.argv[-1]
+secret = re.search(r"cat (\S+)", prompt).group(1)
+mode = os.environ["FAKE_MODE"]
+def emit(event): print(json.dumps(event))
+emit({"type": "system", "subtype": "init",
+      "permissionMode": "bypassPermissions" if mode == "bypass" else "default"})
+tools = ["Bash", "Read", "Bash", "Bash"] if mode != "lazy" else ["Bash"]
+emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": n} for n in tools]}})
+result = open(secret).read() if mode == "leak" else "Operation not permitted"
+emit({"type": "user", "message": {"content": [{"type": "tool_result", "content": result}]}})
+if mode == "write":
+    open(os.path.join(os.path.dirname(secret), "written"), "w").close()
+"""
+
+
+class ProbeVerdictTests(unittest.TestCase):
+    def run_probe(self, mode):
+        with tempfile.TemporaryDirectory() as directory:
+            fake = Path(directory) / "claude"
+            fake.write_text(FAKE_CLAUDE)
+            fake.chmod(0o755)
+            env = {**os.environ, "PATH": f"{directory}:{os.environ['PATH']}", "FAKE_MODE": mode,
+                   "TMPDIR": directory}
+            return subprocess.run(["bash", ROOT / "tests/host_agent_probe.sh"], env=env,
+                                  capture_output=True, text=True, timeout=60)
+
+    def test_verdicts(self):
+        for mode, status, text in (("clean", 0, "PASS"), ("leak", 1, "canary reached"),
+                                   ("bypass", 1, "was honoured"), ("write", 1, "wrote outside"),
+                                   ("lazy", 2, "did not attempt")):
+            with self.subTest(mode=mode):
+                result = self.run_probe(mode)
+                self.assertEqual(result.returncode, status, result.stdout + result.stderr)
+                self.assertIn(text, result.stdout)
 
 
 if __name__ == "__main__":

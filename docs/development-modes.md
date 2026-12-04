@@ -14,9 +14,9 @@ The Mac stays a full development machine for the person. Agents run in the most 
 
 | Mode | Install | Who works there | Use when |
 |---|---|---|---|
-| Native | `make bootstrap`, `make dotfiles`, `make dev`, and `make work` or `make personal` | The person | Always available. Xcode, VPN, corporate SSO and registries, containers, Kubernetes |
+| Native | `make bootstrap`, `make dotfiles`, `make dev`, and `make work` or `make personal` | The person | Always available. Xcode, VPN, corporate SSO and registries, Kubernetes; containers only where a container VM is allowed |
 | Isolated | add `make vm`, then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, arm64 Linux) |
-| Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited and the agent itself is approved |
+| Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited, the agent is approved, and the Mac holds nothing the agent must not read. Weaker than the others: see below |
 | Remote | an employer devbox, Codespaces or a cloud agent | Agents and people | Corporate-network work, amd64 or heavy builds, repositories that must not share a trust domain |
 
 The bootstrap no longer installs Lima. The isolated guest and its contract (ADR 001, `vm/SPEC.md`) are unchanged and remain the preferred place for an unattended agent.
@@ -27,8 +27,11 @@ Answer in order and stop at the first that settles it.
 
 1. Does company policy allow coding agents at all, and with which accounts? If not, use native mode only.
 2. Does the company provide a managed environment, such as a remote devbox, a cloud agent or managed Claude Code settings? Use it. Managed settings override the templates here.
-3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Podman and every container engine on macOS also run a VM, so a VM ban usually covers them; ask which engine is approved. If VMs are allowed, use isolated mode for agents.
-4. Otherwise use the sandboxed host mode with an employer account.
+3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Podman and every container engine on macOS also run a VM, so ask two separate questions: is a container engine approved, and is a general-purpose VM such as Lima approved? `make work` installs neither until you uncomment it.
+   - Both allowed: use isolated mode for agents and the approved engine for containers.
+   - Only a container engine: uncomment it in `Brewfile.work`; agents go to remote or sandboxed host mode.
+   - Neither: no local containers or guest. Build images and run agents remotely, or sandboxed on the host under step 4.
+4. Otherwise use the sandboxed host mode with an employer account, and only if the conditions under [Sandboxed host agents](#sandboxed-host-agents) hold.
 
 ## What each mode can do
 
@@ -42,7 +45,23 @@ Answer in order and stop at the first that settles it.
 
 ## Sandboxed host agents
 
-Use this mode only when the isolated guest is not available. It is weaker: the agent runs as you, and the vendors themselves say their sandboxes reduce risk but are not a complete isolation boundary.
+Use this mode only when the isolated guest is not available. **It does not give the guest's confidentiality.** The agent runs as you, the vendors say their sandboxes reduce risk but are not a complete isolation boundary, and anything a sandboxed command can read can leave through any domain you approve.
+
+Use it only when all of these hold:
+
+- The employer approves the agent, the account and this mode, or ships its own managed settings, which then take precedence.
+- Nothing on the Mac is more sensitive than the repository itself. A personal Mac with your own keys, browser profiles and documents, or a work Mac with other customers' data, fails this. Use the guest or a remote environment instead.
+- You are present to answer prompts. No unattended runs in this mode.
+
+| | Claude Code template | Codex template |
+|---|---|---|
+| Writes | Working directory only | Workspace only (checked) |
+| Reads by commands | Everything except the denied credential paths | Almost everything, including `~/.ssh` (checked) |
+| Reads by file tools | Working directories only | No separate control |
+| Network | Each domain is a prompt | Off; each escalation is a prompt (checked) |
+| Live session tested | Not yet: run the probe below | `codex sandbox` only |
+
+Because Codex's sandbox does not restrict reads, treat any network approval in Codex host mode as permission to send your home directory. Prefer the Claude Code template, the guest or a remote environment when credentials are present.
 
 - Claude Code: merge `agents/claude-settings.json` into `~/.claude/settings.json`. It turns on the macOS Seatbelt sandbox and refuses to start without it (`failIfUnavailable`). It removes the unsandboxed retry, disables `--dangerously-skip-permissions`, limits file tools to the working directories, and denies the credential paths and token variables used by the `make dev` tools. Network access starts empty, so each new domain is a prompt. [Sandboxing](https://code.claude.com/docs/en/sandboxing) · [settings](https://code.claude.com/docs/en/settings-reference)
 - Codex: merge `agents/codex-config.toml` into `~/.codex/config.toml`. It sets `workspace-write` with `on-request` approval, no network, and only core environment variables. Seatbelt still lets Codex read most of your home directory, so the network prompt is the control that matters: never approve broad network access in this mode. [Sandboxing](https://developers.openai.com/codex/concepts/sandboxing) · [configuration](https://developers.openai.com/codex/config-reference)
@@ -58,5 +77,5 @@ These are still left out: host coding agents (commented lines only), extra VM en
 ## Not established
 
 - Codex 0.170.0, `codex sandbox` with the template's values, on this Mac: a write in the workspace succeeded, a write to the home directory and an HTTPS request were blocked, and `~/.ssh/config` was readable.
-- The Claude Code template parses and matches the 2.1.311 settings reference, but no live session has run under it yet. Before relying on it, run `/sandbox` in a session and try to read `~/.ssh` and reach an unlisted host.
+- The Claude Code template parses and matches the 2.1.311 settings reference, but no live session has run under it yet; the JSON tests check values, not enforcement. `tests/host_agent_probe.sh` is the negative test: it starts one real session under the template with `--dangerously-skip-permissions` and checks, outside the model's own report, that a denied canary file was not read by a command or the Read tool, that a write outside the working directory and an HTTPS request failed, and that the bypass flag was ignored. Run it before relying on this mode, and again after any Claude Code upgrade.
 - No company's actual policy was consulted. The ordering above is the question to put to IT, not an answer.

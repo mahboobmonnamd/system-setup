@@ -2,8 +2,12 @@
 # open-source licence. A licence is not your employer's approval: confirm
 # against company policy. docs/applications.md records the check.
 # Never give a guest or agent the container engine socket.
-brew "podman"              # container engine: podman machine init && podman machine start
-cask "podman-desktop"
+
+# Every container engine on macOS runs a Linux VM, Podman included. Uncomment
+# one only after IT confirms local VMs are allowed; the Docker CLI from
+# make dev then talks to it. Without approval, build containers remotely.
+# brew "podman"            # podman machine init && podman machine start
+# cask "podman-desktop"
 
 # Uncomment only what your company approves. No ban on business use was found;
 # docs/applications.md gives the conditions.
