@@ -103,3 +103,7 @@ eval "$(starship init zsh)"                    # the prompt — keep last
 # --- Machine-local overrides (gitignored — secrets live here) --------------
 # Seeded by `make stow` from env.local.zsh.example if missing.
 [[ -f "$HOME/.config/zsh/env.local.zsh" ]] && source "$HOME/.config/zsh/env.local.zsh"
+
+# Tool-installed command shims
+export PATH="$HOME/.kimi-code/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
