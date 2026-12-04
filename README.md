@@ -1,5 +1,14 @@
 # system-setup
 
+> **Draft migration:** autonomous agents move to an isolated Linux VM. See [agent security and reset checklist](docs/agent-security.md). The host bootstrap no longer installs language runtimes or imports shell history. The legacy workflow descriptions below require reconciliation before merge; do not use them to launch host agents.
+
+```sh
+bash scripts/devctl.sh up
+bash scripts/devctl.sh shell
+bash scripts/devctl.sh status
+```
+
+
 Terminal-first macOS setup. Every config is small, commented, and understood —
 nothing inherited blindly. Theme: **Catppuccin Latte (light)** across every tool.
 
