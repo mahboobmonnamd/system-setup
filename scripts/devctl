@@ -362,6 +362,29 @@ class ManagedVM:
         except (HostError, OSError):
             print("Provisioning log unavailable. Try devctl logs.", file=sys.stderr)
 
+    def sync_clock(self):
+        """Correct large VZ clock drift from the trusted Mac, without network changes."""
+        try:
+            before = time.time()
+            result = self.lima(*self.admin_args("/usr/bin/date", "+%s"),
+                               capture=True, capture_stderr=True, timeout=15)
+            after = time.time()
+            guest = int(result.stdout.strip())
+            if before - 30 <= guest <= after + 30:
+                return
+            print(f"{INSTANCE}: correcting guest clock drift ({int(guest - after)} seconds)",
+                  file=sys.stderr)
+            self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/date",
+                                       "--set", f"@{int(time.time())}"),
+                      capture=True, capture_stderr=True, timeout=15)
+            before = time.time()
+            result = self.lima(*self.admin_args("/usr/bin/date", "+%s"),
+                               capture=True, capture_stderr=True, timeout=15)
+            if not before - 30 <= int(result.stdout.strip()) <= time.time() + 30:
+                raise HostError("Guest clock still differs from Mac; check Mac automatic date and time.")
+        except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Could not synchronize guest clock; check Mac automatic date and time, then retry devctl up.") from None
+
     def provision(self):
         assets = self.provision_assets()
         stamp = self.root / "provision.sha256"
@@ -420,6 +443,7 @@ class ManagedVM:
             self.lima("start", "--tty=false", INSTANCE)
             if self.state() != "Running":
                 raise HostError("Lima did not report a running guest after startup.")
+        self.sync_clock()
         self.provision()
         print(f"{INSTANCE}: running and ready")
 
@@ -668,6 +692,7 @@ print(*map(int, subprocess.check_output(
         if action == "credentials":
             return self.run_agent(["/usr/bin/git", "credential-cache", f"--socket=/run/user/{uid}/devbox-git.sock", "exit"], uid)
         if action in {"shell", "run"}:
+            self.sync_clock()
             self.prepare_credentials(uid)
         if action == "shell":
             return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
