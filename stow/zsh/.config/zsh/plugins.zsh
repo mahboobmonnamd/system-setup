@@ -1,3 +1,10 @@
+# Linux uses distribution packages; never download plugins on shell startup.
+if [[ $OSTYPE == linux* ]]; then
+  [[ ! -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] || source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+  # Highlighting is loaded at the end of .zshrc on Linux.
+  return 0
+fi
+
 # Plugins, loaded by zinit. Each `zinit light <repo>` pulls a GitHub repo the
 # first time (cached after that) and sources it.
 
@@ -7,7 +14,6 @@ source "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/zinit/zinit.zsh"
 
 # Fish-style suggestions: as you type, the rest of a past command appears in
 # grey. Press the right arrow (→) to accept it.
-ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#74798b,italic'
 zinit light zsh-users/zsh-autosuggestions
 
 # Extra completion definitions for many CLI tools.
