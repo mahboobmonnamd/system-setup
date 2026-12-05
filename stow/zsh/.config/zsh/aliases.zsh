@@ -97,6 +97,7 @@ alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
 # Isolated guest shortcuts (run from plain cmux, not host Herdr).
 alias devshell='devctl shell'
 alias devstatus='devctl status'
+alias devlist='LIMA_HOME="$HOME/.devbox/lima" limactl list'
 alias devup='devctl up'
 alias devqualify='devctl qualify'
 alias functionconfig='$EDITOR ~/.config/zsh/functions.zsh'
