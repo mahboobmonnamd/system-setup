@@ -40,7 +40,7 @@
   const results = document.querySelector("#search-results");
   const status = document.querySelector("#search-status");
   document.addEventListener("keydown", event => {
-    if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey ||
+    if (event.code !== "KeyK" || !event.altKey || event.metaKey || event.ctrlKey || event.shiftKey ||
         (event.target instanceof Element && event.target.matches("input,textarea,[contenteditable=true]"))) return;
     event.preventDefault();
     if (search) search.focus();
