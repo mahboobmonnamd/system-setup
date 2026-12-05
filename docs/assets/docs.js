@@ -107,7 +107,7 @@
   }
 
   if (!navigator.clipboard) return;
-  document.querySelectorAll(".command-row > code").forEach(code => {
+  document.querySelectorAll(".command-reference td:nth-child(2) > code").forEach(code => {
     const wrapper = document.createElement("span");
     wrapper.className = "command-value";
     const button = document.createElement("button");
