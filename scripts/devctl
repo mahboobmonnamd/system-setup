@@ -4,6 +4,8 @@
 import argparse
 import base64
 import contextlib
+import ctypes
+import getpass
 import fcntl
 import gzip
 import hashlib
@@ -83,6 +85,59 @@ printf '%s\n' "$uid"
 
 class HostError(Exception):
     pass
+
+
+KEYCHAIN_SERVICE = b"system-setup.linux-github"
+KEYCHAIN_ACCOUNT = b"agent"
+CACHE_TIMEOUT = 28800
+
+
+def keychain_token(replacement=None):
+    """Use Security.framework directly: secrets never appear in process arguments."""
+    security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
+    core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    pointer = ctypes.c_void_p
+    uint = ctypes.c_uint32
+    security.SecKeychainFindGenericPassword.argtypes = [
+        pointer, uint, ctypes.c_char_p, uint, ctypes.c_char_p,
+        ctypes.POINTER(uint), ctypes.POINTER(pointer), ctypes.POINTER(pointer)]
+    security.SecKeychainAddGenericPassword.argtypes = [
+        pointer, uint, ctypes.c_char_p, uint, ctypes.c_char_p, uint, pointer, ctypes.POINTER(pointer)]
+    security.SecKeychainItemModifyAttributesAndData.argtypes = [pointer, pointer, uint, pointer]
+    security.SecKeychainItemFreeContent.argtypes = [pointer, pointer]
+    core.CFRelease.argtypes = [pointer]
+    size, data, item = uint(), pointer(), pointer()
+    args = (None, len(KEYCHAIN_SERVICE), KEYCHAIN_SERVICE, len(KEYCHAIN_ACCOUNT), KEYCHAIN_ACCOUNT)
+    status = security.SecKeychainFindGenericPassword(*args, ctypes.byref(size),
+                                                     ctypes.byref(data), ctypes.byref(item))
+    try:
+        if status not in (0, -25300):
+            raise HostError(f"Keychain access failed (OSStatus {status})")
+        if replacement is None:
+            return ctypes.string_at(data, size.value) if status == 0 else None
+        buffer = ctypes.create_string_buffer(replacement)
+        if status == 0:
+            status = security.SecKeychainItemModifyAttributesAndData(item, None, len(replacement), buffer)
+        else:
+            status = security.SecKeychainAddGenericPassword(*args, len(replacement), buffer, None)
+        if status:
+            raise HostError(f"Keychain update failed (OSStatus {status})")
+    finally:
+        if data:
+            security.SecKeychainItemFreeContent(None, data)
+        if item:
+            core.CFRelease(item)
+
+
+def setup_credentials():
+    if not sys.stdin.isatty():
+        raise HostError("Credential setup requires an interactive terminal.")
+    username = input("GitHub username: ").strip()
+    token = getpass.getpass("Fine-grained GitHub token: ").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+        raise HostError("Expected a GitHub username and fine-grained PAT.")
+    keychain_token(f"protocol=https\\nhost=github.com\\nusername={username}\\npassword={token}\\n\\n".encode())
+    print("Saved dedicated guest credential in Mac Keychain. Enter devshell to provision it.")
 
 
 def owned_directory(path, create=False, private=False):
@@ -543,6 +598,27 @@ print(*map(int, subprocess.check_output(
             print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
                   "use it. See docs/reset.md before deleting it.")
 
+    def prepare_credentials(self, uid):
+        payload = keychain_token()
+        if payload is None:
+            print("No guest GitHub token configured; use devctl credentials setup when needed.", file=sys.stderr)
+            return
+        socket = f"/run/user/{uid}/devbox-git.sock"
+        # Explicit socket is independent of task-specific XDG_CACHE_HOME.
+        helper = f"cache --timeout={CACHE_TIMEOUT} --socket={socket}"
+        commands = [
+            ["/usr/bin/git", "config", "--global", "--replace-all", "credential.https://github.com.helper", ""],
+            ["/usr/bin/git", "config", "--global", "--add", "credential.https://github.com.helper", helper],
+            ["/usr/bin/git", "config", "--global", "credential.https://github.com.useHttpPath", "false"],
+            ["/usr/bin/git", "credential-cache", f"--socket={socket}", f"--timeout={CACHE_TIMEOUT}", "store"],
+        ]
+        try:
+            for command in commands:
+                self.lima(*self.agent_args(command, uid), capture=True, capture_stderr=True,
+                          input_bytes=payload if command[-1] == "store" else None, timeout=30)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Guest GitHub credential provisioning failed; no shell opened.") from None
+
     def dispatch(self, action, args, task=None, force=False, destination=None):
         if action == "up":
             self.up()
@@ -563,6 +639,10 @@ print(*map(int, subprocess.check_output(
             self.archive(task, destination, self.agent_uid())
             return 0
         uid = self.require_ready()
+        if action == "credentials":
+            return self.run_agent(["/usr/bin/git", "credential-cache", f"--socket=/run/user/{uid}/devbox-git.sock", "exit"], uid)
+        if action in {"shell", "run"}:
+            self.prepare_credentials(uid)
         if action == "shell":
             return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
         if action == "run":
@@ -596,6 +676,8 @@ def parse_args(argv):
                           ("shell", "open a shell as the unprivileged guest user"),
                           ("qualify", "run the guest security checks")):
         subcommands.add_parser(command, help=text)
+    credentials = subcommands.add_parser("credentials", help="save a guest token or clear its guest cache")
+    credentials.add_argument("operation", choices=("setup", "clear"))
     stop = subcommands.add_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
@@ -631,6 +713,9 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
+    if parsed.action == "credentials" and parsed.operation == "setup":
+        setup_credentials()
+        return 0
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
