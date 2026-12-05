@@ -56,7 +56,7 @@
         </header>
 
         <section>
-          <h2>First setup after a Mac reset</h2>
+          <h2 id="first-setup-after-a-mac-reset">First setup after a Mac reset</h2>
           <p>The Mac is the trusted human environment; the isolated Linux guest has separate credentials. Do not sign coding agents into the Mac merely to configure Git.</p>
           <ol class="flows">
             <li><strong>Mac SSH:</strong> from the setup checkout run <code>make stow PACKAGES=ssh</code> then <code>./scripts/git_setup.sh personal</code>. Use a passphrase. Add only the public key at <a href="https://github.com/settings/ssh/new">GitHub SSH keys</a> as both Authentication and Signing. Verify with <code>ssh -T git@github.com</code>; a successful GitHub greeting still exits with status 1.</li>
@@ -71,7 +71,7 @@
         </section>
 
         <section>
-          <h2>Built-in help</h2>
+          <h2 id="built-in-help">Built-in help</h2>
           <div class="toolbar">
             <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
@@ -89,7 +89,7 @@
         </section>
 
         <section>
-          <h2>Start with these 5</h2>
+          <h2 id="start-with-these-5">Start with these 5</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Command</th><th>Action</th></tr>
@@ -105,7 +105,7 @@
         </section>
 
         <section>
-          <h2>Next: clone patterns</h2>
+          <h2 id="next-clone-patterns">Next: clone patterns</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Remote URL</th><th>Identity</th></tr>
@@ -120,7 +120,7 @@
         </section>
 
         <section>
-          <h2>Commands &amp; safety</h2>
+          <h2 id="commands--safety">Commands &amp; safety</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Command / fact</th><th>What</th></tr>
@@ -139,7 +139,7 @@
         </section>
 
         <section>
-          <h2>Common flows</h2>
+          <h2 id="common-flows">Common flows</h2>
           <ol class="flows">
             <li>
               <strong>Clone as the right person</strong>
@@ -157,7 +157,7 @@
         </section>
 
         <section>
-          <h2>Reach for this instead</h2>
+          <h2 id="reach-for-this-instead">Reach for this instead</h2>
           <ul class="instead">
             <li><span class="old">One global user.email forever</span><span class="arrow">→</span><span class="new">clone URL picks identity</span></li>
             <li><span class="old">Guess which key ssh uses</span><span class="arrow">→</span><span class="new">core.sshCommand per identity</span></li>
@@ -166,7 +166,7 @@
         </section>
 
         <section>
-          <h2>Drills</h2>
+          <h2 id="drills">Drills</h2>
           <ul class="drills">
             <li>In this repo, run <code>git whoami</code> and <code>git config --get user.signingkey</code>. <span class="hint">Both should resolve via includeIf + identity file.</span></li>
             <li>Read <code>git remote -v</code> and say which identity rule matched — out loud. <span class="hint">If none match, commits fail by design.</span></li>
