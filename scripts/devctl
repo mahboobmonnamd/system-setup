@@ -290,6 +290,60 @@ class ManagedVM:
             with self.flock("lock", fcntl.LOCK_EX, busy):
                 yield
 
+    def report_blocking_sessions(self):
+        """Show host lock holders without printing command arguments or secrets."""
+        try:
+            result = subprocess.run(
+                ["/usr/sbin/lsof", "-Fpc", str(self.root / "lock"),
+                 str(self.root / "lifecycle.lock")],
+                capture_output=True, text=True, timeout=5,
+            )
+            pids = sorted({line[1:] for line in result.stdout.splitlines()
+                           if re.fullmatch(r"p[1-9][0-9]*", line)})
+            for pid in pids:
+                if int(pid) == os.getpid():
+                    continue
+                info = subprocess.run(
+                    ["/bin/ps", "-p", pid, "-o", "pid=,tty=,etime=,comm="],
+                    capture_output=True, text=True, timeout=5,
+                )
+                safe = "".join(ch for ch in info.stdout if ch.isprintable() or ch == "\n")
+                if safe.strip():
+                    print(f"  Active host process: {safe.strip()}", file=sys.stderr)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    def enter_shell(self):
+        """Reuse a ready guest under shared locks; otherwise start it exclusively."""
+        owned_directory(self.root, create=True, private=True)
+        # Never upgrade a shared flock in place: release both before requesting
+        # exclusive locks, then recheck admission after startup under shared locks.
+        with self.lock("shell"):
+            if self.instance_dir.exists():
+                self.prepare_layout()
+                try:
+                    self.require_ready()
+                except HostError:
+                    pass
+                else:
+                    return self.dispatch("shell", [])
+        try:
+            with self.lock("up"):
+                self.up()
+        except HostError as exc:
+            if "operation or guest command is active" in str(exc):
+                self.report_blocking_sessions()
+                raise HostError(
+                    "Guest startup or update is blocked by an active session or lifecycle operation. "
+                    "Close existing devshell sessions or let the operation finish, then retry. "
+                    "No sessions were terminated."
+                ) from exc
+            raise
+        # If another operation intervenes, dispatch rechecks readiness and fails
+        # closed rather than admitting into a stopped or outdated guest.
+        with self.lock("shell"):
+            return self.dispatch("shell", [])
+
     def require_headroom(self):
         available = shutil.disk_usage(self.root).free
         if available < MINIMUM_FREE_GIB * GIB:
@@ -774,7 +828,7 @@ def parse_args(argv):
     for command, text in (("up", "create, start and provision the guest"),
                           ("status", "show guest state and disk use"),
                           ("logs", "show the last 80 provisioning log lines"),
-                          ("shell", "open a shell as the unprivileged guest user"),
+                          ("shell", "start or update if needed, then open an unprivileged guest shell"),
                           ("qualify", "run the guest security checks")):
         subcommands.add_parser(command, help=text)
     credentials = subcommands.add_parser("credentials", help="save a guest token or clear its guest cache")
@@ -821,6 +875,8 @@ def main(argv):
     if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
         setup_credentials(parsed.owner, parsed.operation)
         return 0
+    if parsed.action == "shell":
+        return vm.enter_shell()
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
