@@ -63,6 +63,21 @@ class PagesTests(unittest.TestCase):
         for needle in ("devctl status", "ha name", "ws list", "clipboard"):
             self.assertTrue(any(needle in entry["text"].lower() for entry in entries), needle)
 
+    def test_plain_command_reference_links_are_relative_to_the_published_site(self):
+        docs = ROOT / "docs"
+        text = (docs / "commands.md").read_text()
+        links = re.findall(r"\[[^\]]+\]\(([^)]+)\)", text)
+        self.assertGreater(len(links), 15)
+        for link in links:
+            path, _, fragment = link.partition("#")
+            target = (docs / path).resolve()
+            self.assertTrue(target.is_relative_to(docs), link)
+            if target.is_dir():
+                target /= "index.html"
+            self.assertTrue(target.is_file(), link)
+            if fragment:
+                self.assertIn(fragment, Page(target).ids)
+
     def test_rendered_articles_match_their_sources(self):
         rendered = 0
         for page in (ROOT / "docs").glob("*.html"):
