@@ -116,6 +116,17 @@ class WorkspaceTests(WorkspaceFixture):
         self.cli("export", "task", success=False)
         self.cli("export-all", success=False)
 
+    def test_archives_refuse_nested_repo_with_external_git_directory(self):
+        checkout = self.start()
+        nested = checkout / "nested"
+        nested.mkdir()
+        (nested / ".git").write_text(f"gitdir: {self.repo / '.git'}\n")
+        for args in (("export", "task"), ("export-all",)):
+            result = subprocess.run(self.command(*args), env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Nested Git checkout", result.stderr)
+            self.assertFalse(result.stdout)
+
     def test_restore_rejects_invalid_archive_members_and_checksums(self):
         def make_tar(entries):
             result = io.BytesIO()

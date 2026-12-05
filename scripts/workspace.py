@@ -513,6 +513,15 @@ def walk_failure(error):
     raise error
 
 
+def require_no_nested_git(checkout):
+    for root, dirs, files in os.walk(checkout, onerror=walk_failure):
+        if Path(root) == checkout:
+            if ".git" in dirs:
+                dirs.remove(".git")
+        elif ".git" in dirs or ".git" in files:
+            raise WorkspaceError(f"Nested Git checkout must be backed up separately: {root}")
+
+
 def export(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
@@ -526,7 +535,8 @@ def export(args, root, task):
         if os.path.lexists(checkout / ".git") and ((checkout / ".git").is_symlink() or not (checkout / ".git").is_dir()):
             raise WorkspaceError("The Git directory is stored elsewhere; copy it out of the guest by hand")
         require_no_scratch_worktree(root, args.task)
-        for path in registered_worktrees(checkout):
+        require_no_nested_git(checkout)
+        for path in registered_worktrees(checkout, include_missing=True):
             if not path.is_relative_to(base.resolve()):
                 raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
         gitdir = checkout / ".git"
@@ -600,11 +610,7 @@ def export_all(root, root_fd):
         for repo in repositories:
             if not repo.is_dir() or repo.is_symlink():
                 raise WorkspaceError("Invalid repository entry in managed root")
-            nested = next((Path(current) / ".git" for current, dirs, files in
-                           os.walk(repo, onerror=walk_failure)
-                           if Path(current) != repo and ".git" in dirs + files), None)
-            if nested:
-                raise WorkspaceError(f"Nested Git checkout must be backed up separately: {nested}")
+            require_no_nested_git(repo)
             common = (repo / git_checked(["-C", str(repo), "rev-parse", "--git-common-dir"],
                                          capture=True)).resolve()
             allowed = {(root / ".repositories" / repo.name / ".git")} if repo.parent == root / ".repositories" else (
