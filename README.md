@@ -129,7 +129,7 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Isolated Linux agents (optional)
 
-Requires permission to run VMs, Rosetta and at least 40 GiB free. Guest allocation: 4 CPUs, 8 GiB RAM, 30 GiB disk. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
@@ -260,7 +260,7 @@ ws start nerik feature-one
 ws run feature-one -- claude
 ```
 
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring). On the Mac, the [desktop monitor](desktop/macos/README.md) is an optional menu-bar widget for the same figures.
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 
@@ -270,6 +270,27 @@ module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: t
 ```
 
 No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](docs/agent-workflow.md).
+
+### Paste Mac screenshots into Linux agents
+
+Normal text paste remains Cmd+V. cmux may paste a Mac-local `/var/folders/...` image path that Linux cannot read. For screenshots, copy the image on Mac, open a separate plain Mac terminal tab and run:
+
+```sh
+image_path=$(devctl paste-image) && printf '%s' "$image_path" | pbcopy
+```
+
+Return to the desired Claude or Codex prompt and press Cmd+V. Submit the prompt with your question. The pasted path now refers to a real PNG inside Linux. It is not necessarily displayed as an inline image token by the agent.
+
+Optional keyboard shortcut: in macOS Shortcuts, create a shortcut named "Paste image into Linux", add Run Shell Script with the following command, and assign Cmd+Shift+V if available:
+
+```sh
+image_path=$("$HOME/Developer/system-setup/scripts/devctl" paste-image) &&
+  printf '%s' "$image_path" | /usr/bin/pbcopy
+```
+
+Adjust the checkout path if necessary. Invoke the shortcut, wait for it to finish, then press Cmd+V in the intended agent pane. This deliberately replaces the Mac clipboard image with the guest pathname only after successful transfer; it does not type into or submit a prompt automatically. If the shortcut conflicts with an existing app shortcut, pick another key combination. Do not run it from Linux.
+
+This is a two-step fallback, not one-action paste. The command transfers only an explicitly requested PNG (up to 20 MiB) into a private temporary guest directory outside repositories. It requires a running, admitted guest. No guest-to-host clipboard reads, shared mounts or continuous synchronization are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; do not rely on this as guaranteed deletion. Verify on your own Mac with a recognizable screenshot and ask the agent to describe it; a visible pathname alone does not prove the image was read.
 
 ## 6. Verify the restored setup
 
@@ -284,7 +305,7 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 
 | Command (Mac) | Purpose |
 |---|---|
-| `devshell` | Start/update or reuse VM and enter Linux |
+| `devshell` | Enter Linux; reuse an admitted running guest or start a stopped one |
 | `devstatus` | VM readiness and storage |
 | `devctl logs` | Recent provisioning diagnostics |
 | `devqualify` | Security and tool smoke checks |
@@ -292,8 +313,8 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
 
-After pulling reviewed changes run `make host-config`, reload Zsh and enter `devshell` to apply provisioning changes. Configuration changes currently trigger full provisioning; unchanged ready guests reconnect directly. Do not discard dirty files or delete VM state to fix an installation error. Keep backups and consult [reset and recovery](docs/reset.md).
+After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and apply guest changes explicitly with `devctl up` during idle maintenance. See [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
 
 ## References
 
-[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md)
+[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md) · [Optional MCP tools](docs/mcp.md)

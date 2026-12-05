@@ -533,6 +533,10 @@ fi'
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2
+# Offer the status line that records Claude limits for ws top, once, as the agent.
+as_agent /usr/bin/python3 -I /usr/local/lib/devbox/devmon.py configure-statusline \
+  --once --command '/usr/local/bin/ws statusline' >/dev/null ||
+  echo "warning: could not configure the Claude Code status line" >&2
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
@@ -589,7 +593,8 @@ User=agent
 Group=agent
 Environment=HOME=/home/agent
 Environment=XDG_RUNTIME_DIR=/run/user/$agent_uid
-ExecStart=/usr/bin/podman image prune --force --filter until=168h
+ExecStart=/usr/bin/flock --shared --nonblock --conflict-exit-code 75 /var/lib/devbox /usr/bin/podman image prune --force --filter until=168h
+SuccessExitStatus=75
 UNIT
 cat > /etc/systemd/system/devbox-image-prune.timer <<'UNIT'
 [Unit]
@@ -603,13 +608,11 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-# Damaged agent data must not block admission; the timers will retry.
-systemctl start devbox-workspace-clean.service || echo "warning: workspace cleanup reported errors" >&2
-systemctl start devbox-image-prune.service || echo "warning: image pruning reported errors" >&2
-systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 
 nft -s list table inet devbox > /var/lib/devbox/firewall.nft.new
 test -s /var/lib/devbox/firewall.nft.new
 mv -fT /var/lib/devbox/firewall.nft.new /var/lib/devbox/firewall.nft
+# Background cleanup must not run inside provisioning's maintenance gate.
+systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 printf 'codex-cli %s\n' "$codex_version" > /var/lib/devbox/ready.new
 mv -fT /var/lib/devbox/ready.new /var/lib/devbox/ready

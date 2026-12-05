@@ -74,7 +74,7 @@ class HostPolicyTests(unittest.TestCase):
                 patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=7) as dispatch:
             self.assertEqual(self.vm.enter_shell(), 7)
         up.assert_not_called()
-        dispatch.assert_called_once_with("shell", [])
+        dispatch.assert_called_once_with("shell", [], admitted_uid="1001")
 
     def test_devshell_creates_guest_before_admission(self):
         with patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
@@ -82,17 +82,18 @@ class HostPolicyTests(unittest.TestCase):
         up.assert_called_once_with()
         dispatch.assert_called_once_with("shell", [])
 
-    def test_devshell_updates_outdated_guest_when_idle(self):
+    def test_devshell_requires_explicit_maintenance_when_running(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        with patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
-                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
-            self.assertEqual(self.vm.enter_shell(), 0)
-        up.assert_called_once_with()
-        dispatch.assert_called_once_with("shell", [])
+        with patch.object(self.vm, "require_ready", side_effect=devctl.HostError("security update pending")), \
+                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch") as dispatch:
+            with self.assertRaisesRegex(devctl.HostError, "security update pending"):
+                self.vm.enter_shell()
+            up.assert_not_called()
+            dispatch.assert_not_called()
 
     def test_devshell_never_updates_over_active_session(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
+        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", side_effect=devctl.GuestNotRunning("stopped")), \
                 patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch") as dispatch, \
                 patch.object(self.vm, "report_blocking_sessions") as report:
             with self.assertRaisesRegex(devctl.HostError, "No sessions were terminated"):
@@ -219,28 +220,30 @@ class HostPolicyTests(unittest.TestCase):
             self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
         archive.assert_called_once_with("task", Path("/x"), "1001")
 
-    def test_interrupted_first_creation_is_discarded_only_while_journalled(self):
+    def test_interrupted_creation_preserves_existing_instance(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         with patch.object(self.vm, "lima") as lima:
-            self.vm.discard_unfinished_creation()
+            self.vm.check_unfinished_creation()
         lima.assert_not_called()
         journal = self.vm.root / "creating"
         journal.write_text("agent\n")
         journal.chmod(0o600)
-        with patch.object(self.vm, "lima") as lima, contextlib.redirect_stderr(io.StringIO()):
-            self.vm.discard_unfinished_creation()
-        lima.assert_called_once_with("delete", "--force", "agent")
-        self.assertFalse(journal.exists())
+        with patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "nothing was deleted"):
+                self.vm.check_unfinished_creation()
+        lima.assert_not_called()
+        self.assertTrue(journal.exists())
 
     def test_creation_stays_journalled_until_lima_finishes(self):
         failure = subprocess.CalledProcessError(1, ["limactl", "create"])
         with patch.object(self.vm, "lima", side_effect=failure), \
                 self.assertRaises(subprocess.CalledProcessError):
-            self.vm.create()
+            self.vm.create({"cpus": 5, "memory": 12, "disk": 90})
         self.assertTrue((self.vm.root / "creating").exists())
         with patch.object(self.vm, "lima") as lima:
-            self.vm.create()
-        self.assertEqual(lima.call_args.args, ("create", "--tty=false", "--name", "agent", "-"))
+            self.vm.create({"cpus": 5, "memory": 12, "disk": 90})
+        self.assertEqual(lima.call_args.args, ("create", "--tty=false", "--name", "agent",
+                                              "--cpus=5", "--memory=12", "--disk=90", "-"))
         self.assertEqual(lima.call_args.kwargs["input_bytes"], (ROOT / "vm/lima.yaml").read_bytes())
         self.assertFalse((self.vm.root / "creating").exists())
 
@@ -253,13 +256,67 @@ class HostPolicyTests(unittest.TestCase):
                         pass
         self.vm.root.chmod(0o700)
 
-    def test_start_needs_room_for_the_whole_guest(self):
+    def test_host_reserves_space_in_addition_to_disk_growth(self):
         with patch.object(devctl.shutil, "disk_usage") as disk_usage:
-            disk_usage.return_value.free = devctl.MINIMUM_FREE_GIB * devctl.GIB - 1
-            with self.assertRaisesRegex(devctl.HostError, "40 GiB"):
-                self.vm.require_headroom()
+            requested = 90 * devctl.GIB
+            disk_usage.return_value.free = requested + devctl.HOST_DISK_RESERVE_GIB * devctl.GIB - 1
+            with self.assertRaisesRegex(devctl.HostError, "110 GiB"):
+                self.vm.require_headroom(requested)
             disk_usage.return_value.free += 1
-            self.vm.require_headroom()
+            self.vm.require_headroom(requested)
+
+    def test_legacy_instance_is_not_admitted_with_new_template(self):
+        self.vm.require_template()
+        changed = self.scratch / "new-lima.yaml"
+        changed.write_bytes(self.vm.template.read_bytes() + b"\n# changed")
+        self.vm.template = changed
+        with self.assertRaisesRegex(devctl.HostError, "template changed"):
+            self.vm.require_template()
+        self.assertFalse((self.vm.root / "lima-template.sha256").exists())
+
+    def test_hardware_recommendation_for_24_gib_mac_and_one_tb_ssd(self):
+        from types import SimpleNamespace
+        disk = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(10, 24 * devctl.GIB, disk),
+                         {"cpus": 5, "memory": 12, "disk": 90})
+        disk.free = 77 * devctl.GIB
+        self.assertEqual(self.vm.recommended_size(8, 16 * devctl.GIB, disk),
+                         {"cpus": 4, "memory": 8, "disk": 50})
+
+    def test_resize_refuses_running_vm_without_touching_limactl(self):
+        with patch.object(self.vm, "instance_info", return_value={"status": "Running"}), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "requires a stopped guest"):
+                self.vm.resize({"memory": 12}, False)
+        lima.assert_not_called()
+
+    def test_running_guest_overrides_are_never_applied_by_up(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(devctl.os, "access", return_value=True), patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "only for first creation"):
+                self.vm.up({"memory": 12})
+        lima.assert_not_called()
+
+    def test_explicit_resize_edits_only_selected_fields_and_never_starts(self):
+        before = {"status": "Stopped", "cpus": 4, "memory": 8 * devctl.GIB, "disk": 30 * devctl.GIB}
+        after = {**before, "memory": 12 * devctl.GIB, "disk": 90 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", side_effect=[before, after]), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, None)), \
+                patch.object(self.vm, "require_lima_version"), \
+                patch.object(self.vm, "require_headroom") as space, patch.object(self.vm, "lima") as lima:
+            self.vm.resize({"memory": 12, "disk": 90}, False)
+        lima.assert_called_once_with("edit", "--tty=false", "--start=false", "--memory=12", "--disk=90", "agent")
+        space.assert_called_once_with(60 * devctl.GIB)
+
+    def test_resize_refuses_disk_shrink_and_host_oversubscription(self):
+        instance = {"status": "Stopped", "cpus": 4, "memory": 8 * devctl.GIB, "disk": 90 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", return_value=instance), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, None)), \
+                patch.object(self.vm, "lima") as lima:
+            for overrides, message in (({"disk": 80}, "shrink"), ({"memory": 24}, "RAM"), ({"cpus": 10}, "CPU")):
+                with self.subTest(overrides=overrides), self.assertRaisesRegex(devctl.HostError, message):
+                    self.vm.resize(overrides, False)
+        lima.assert_not_called()
 
     def test_an_earlier_disk_image_is_reported_and_left_alone(self):
         self.vm.earlier_image.write_bytes(b"earlier guest")
@@ -285,6 +342,56 @@ class HostPolicyTests(unittest.TestCase):
         for action in ("shell", "exec", "qualify", "archive"):
             with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):
                 self.vm.dispatch(action, [])
+
+    def test_monitor_reconnect_selects_herdr_only_after_admission(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
+                patch.object(self.vm, "up") as up:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        dispatch.assert_called_once_with("reconnect", ["herdr"], admitted_uid="1001")
+        up.assert_not_called()
+        with patch.object(self.vm, "require_ready", side_effect=devctl.GuestNotRunning("stopped")), \
+                patch.object(self.vm, "up") as up:
+            with self.assertRaisesRegex(devctl.HostError, "stopped"):
+                self.vm.enter_shell(reconnect=True, choose_herdr=True)
+        up.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("zsh") and shutil.which("jq"), "zsh and jq required")
+    def test_herdr_picker_attaches_but_does_not_stop_or_open_unreachable_server(self):
+        bin_dir = self.scratch / "herdr-fixture"
+        bin_dir.mkdir()
+        herdr = bin_dir / "herdr"
+        herdr.write_text(
+            '#!/bin/sh\nif [ "$1" = session ]; then printf "%s\\n" "$FIXTURE"; '
+            'else printf "herdr %s\\n" "$*"; fi\n')
+        herdr.chmod(0o700)
+        picker = bin_dir / "fzf"
+        picker.write_text(
+            '#!/bin/sh\nfor arg in "$@"; do case "$arg" in *"session stop"*) exit 99;; esac; done\n'
+            "head -n 1\n")
+        picker.chmod(0o700)
+        source = ROOT / "stow/zsh/.config/zsh/functions.zsh"
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
+        env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session live")
+        env["HERDR_SESSION"] = "inherited"
+        env["FIXTURE"] = '{"sessions":[{"name":"default","running":true,"default":true}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session default")
+        env["FIXTURE"] = '{"sessions":[{"name":"lost","running":false,"connection_error":"offline"}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unreachable", result.stderr)
+        self.assertFalse(result.stdout)
+        for fixture in ('{"sessions":[]}', '{"sessions":[{"name":"sleeping","running":false}]}'):
+            env["FIXTURE"] = fixture
+            result = subprocess.run(args, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(result.stdout)
+
 
     def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
         if not shutil.which("stow"):
@@ -337,6 +444,80 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "malformed"):
                 self.vm.storage_status("1001")
 
+    def test_compatible_changes_reconnect_but_security_changes_cannot(self):
+        assets = self.vm.provision_assets()
+        stamp = self.vm.root / "provision.sha256"
+        original = self.vm.provision_digest(assets) + " " + self.vm.security_digest(assets)
+        devctl.record(stamp, original)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "ready_in_guest", return_value="1001") as admitted, \
+                patch.object(self.vm, "provision_assets", return_value=assets), \
+                contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+            assets["workspace.py"] += b"\n# compatible"
+            self.assertEqual(self.vm.require_ready(allow_pending=True), "1001")
+            self.assertIn("Compatible guest update pending", diagnostics.getvalue())
+            admitted.assert_called_once()
+            assets["provision.sh"] += b"\n# critical"
+            with self.assertRaisesRegex(devctl.HostError, "security or infrastructure"):
+                self.vm.require_ready(allow_pending=True)
+            admitted.assert_called_once()
+            self.assertEqual(stamp.read_text().strip(), original)
+
+    def test_compatible_refresh_does_not_execute_full_provisioning(self):
+        assets = self.vm.provision_assets()
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, self.vm.provision_digest(assets) + " " + self.vm.security_digest(assets))
+        assets["workspace.py"] += b"\n# compatible"
+        with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "ready_in_guest", return_value="1001"), \
+                patch.object(self.vm, "require_guest_idle"), patch.object(self.vm, "lima") as lima:
+            self.vm.provision()
+        script = lima.call_args.kwargs["input_bytes"]
+        self.assertIn(b"flock -nx 7", script)
+        self.assertIn(b"/usr/local/bin/guest-workspace", script)
+        self.assertNotIn(b'provision.sh"', script)
+        self.assertEqual(stamp.read_text().strip().split()[0], self.vm.provision_digest(assets))
+
+    def test_workload_racing_the_first_probe_preserves_old_stamp(self):
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "old")
+        refusal = subprocess.CalledProcessError(75, ["limactl", "shell"])
+        with patch.object(self.vm, "require_guest_idle"), patch.object(self.vm, "lima", side_effect=refusal):
+            with self.assertRaisesRegex(devctl.HostError, "no changes applied"):
+                self.vm.provision()
+        self.assertEqual(stamp.read_text().strip(), "old")
+
+    def test_cli_help_has_workflow_and_subcommand_description(self):
+        for args, expected in ((["help"], "Typical workflow:"), (["help", "reconnect"], "never")):
+            with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaises(SystemExit) as exit_code:
+                    devctl.parse_args(args)
+                self.assertEqual(exit_code.exception.code, 0)
+                if args[-1] == "reconnect":
+                    expected = "without updating"
+                self.assertIn(expected, output.getvalue())
+
+    def test_busy_guest_keeps_existing_stamp_and_refuses_provision(self):
+        stamp = self.vm.root / "provision.sha256"
+        stamp.write_text("previous")
+        stamp.chmod(0o600)
+        with patch.object(self.vm, "provision_assets", return_value={"provision.sh": b"new"}), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.provision()
+            lima.assert_not_called()
+        self.assertEqual(stamp.read_text(), "previous")
+
+    def test_busy_guest_refuses_ordinary_stop(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.stop()
+            lima.assert_not_called()
+
     def test_failed_provision_cannot_admit_agent(self):
         with patch.object(self.vm, "state", return_value="Running"):
             with self.assertRaisesRegex(devctl.HostError, "provision"):
@@ -345,6 +526,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_provision_does_not_publish_before_guest_health_succeeds(self):
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "lima"), \
                 patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("late failure")):
             with self.assertRaisesRegex(devctl.HostError, "late failure"):
@@ -358,6 +540,7 @@ class HostPolicyTests(unittest.TestCase):
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "report_provision_failure"), \
                 patch.object(self.vm, "lima", side_effect=failure) as lima:
             with self.assertRaisesRegex(devctl.HostError, "timed out"):
@@ -585,6 +768,61 @@ class HostPolicyTests(unittest.TestCase):
                 self.assertEqual(override.read_text(), setting + "\n")
                 if status:
                     self.assertIn(str(override), result.stderr)
+
+    def test_clipboard_image_uses_binary_guest_input_and_validated_path(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        data = devctl.PNG_HEADER + b"fixture"
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        with self.vm.lock("shell"), self.vm.lock("paste-image"), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(devctl, "clipboard_png", return_value=data), \
+                patch.object(self.vm, "lima", return_value=subprocess.CompletedProcess([], 0, path + b"\n")) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(self.vm.dispatch("paste-image", []), 0)
+            self.assertEqual(lima.call_args.kwargs["input_bytes"], data)
+            self.assertEqual(printed.getvalue().strip(), path.decode())
+            lima.return_value.stdout = b"/etc/passwd"
+            with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
+                self.vm.dispatch("paste-image", [])
+
+    def test_clipboard_receiver_writes_private_unique_images_and_rejects_non_images(self):
+        import sys
+        # Use a fixture-specific directory instead of the real user's /tmp inbox.
+        receiver = devctl.CLIP_RECEIVER.replace('Path("/tmp")', f'Path({str(self.scratch)!r})')
+        import struct
+        import zlib
+        def chunk(kind, payload):
+            return (struct.pack(">I", len(payload)) + kind + payload
+                    + struct.pack(">I", zlib.crc32(kind + payload)))
+        data = (devctl.PNG_HEADER + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\0" * 4)) + chunk(b"IEND", b""))
+        def receive(payload):
+            return subprocess.run([sys.executable, "-I", "-c", receiver], input=payload,
+                                  capture_output=True)
+        first = receive(data)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        path = Path(first.stdout.decode().strip())
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertNotEqual(receive(data).stdout, first.stdout)
+        self.assertNotEqual(receive(b"text").returncode, 0)
+        self.assertNotEqual(receive(data[:-1]).returncode, 0)
+        invalid = (devctl.PNG_HEADER + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", b"not a zlib stream") + chunk(b"IEND", b""))
+        self.assertNotEqual(receive(invalid).returncode, 0)
+        self.assertNotEqual(receive(data + b"a" * devctl.MAX_CLIP_IMAGE).returncode, 0)
+        self.assertEqual(len(list(path.parent.iterdir())), 2)
+        os.utime(path, (1, 1))
+        self.assertEqual(receive(data).returncode, 0)
+        self.assertFalse(path.exists())
+
+    def test_clipboard_host_rejects_non_png(self):
+        with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, b"dGV4dA==", b"")):
+            with self.assertRaisesRegex(devctl.HostError, "Expected a PNG"):
+                devctl.clipboard_png()
 
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

@@ -13,7 +13,10 @@ DOCK_AUTOHIDE=${DOCK_AUTOHIDE:-false}
 CURATED_DOCK=${CURATED_DOCK:-0}
 HOT_CORNERS=${HOT_CORNERS:-0}
 SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-clipboard}
-[[ $DOCK_SIZE =~ ^[0-9]+$ ]] && (( DOCK_SIZE >= 16 && DOCK_SIZE <= 128 )) || { echo "DOCK_SIZE must be 16–128" >&2; exit 2; }
+if ! [[ $DOCK_SIZE =~ ^[0-9]+$ ]] || (( DOCK_SIZE < 16 || DOCK_SIZE > 128 )); then
+  echo "DOCK_SIZE must be 16–128" >&2
+  exit 2
+fi
 case "$DOCK_POSITION" in bottom|left|right) ;; *) echo "Invalid DOCK_POSITION" >&2; exit 2;; esac
 case "$DOCK_AUTOHIDE" in true|false) ;; *) echo "DOCK_AUTOHIDE must be true or false" >&2; exit 2;; esac
 case "$CURATED_DOCK:$HOT_CORNERS" in 0:0|0:1|1:0|1:1) ;; *) echo "CURATED_DOCK and HOT_CORNERS must be 0 or 1" >&2; exit 2;; esac

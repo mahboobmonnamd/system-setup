@@ -24,7 +24,8 @@ devshell
 Inside Linux:
 
 ```sh
-ws --help
+ws help
+ws help run
 ws list
 ```
 
@@ -85,11 +86,33 @@ See [AI toolkit](ai-toolkit.md). Install tools once in an ordinary guest shell, 
 |---|---|
 | `ws list` | Show tasks, states and checkout paths |
 | `ws stop feature-one` | Stop the task's leased processes; save work first |
+| `ws reopen feature-one` | Reactivate a released checkout without changing source |
 | `ws finish feature-one` | Release an idle task and declare its build cache disposable |
 | `ws clean` | Remove eligible released caches after seven days |
 | `ws clean --min-age-days 0` | Remove eligible released caches immediately |
 
-Finish and clean preserve source checkouts. Review, push and back up unpublished work before deleting any checkout yourself. Rootless containers and separate systemd user scopes are outside the task limits and must be stopped separately. All tasks share the fixed VM capacity.
+Finish and clean preserve source checkouts. Do not use finish to pause a conversation. Detach Herdr to keep the process alive; exit an agent to stop execution, then use its native resume command in the same checkout. If already released, use ws reopen first.
+
+### Session recovery
+
+Use `ws sessions` for registered projects, task checkouts, named Herdr servers, reported agent pane IDs and saved conversations that explicitly record a managed checkout path. `hr` picks a Herdr session, `hl` lists servers and `ha NAME` attaches. Running describes the server, not whether a client is attached. Missing or unrecognized provider metadata is not evidence that a conversation has stopped; use the provider's native picker from the original checkout.
+
+- **Keeping processes alive:** start the leased command in guest Herdr, then detach Herdr. After closing cmux, reconnecting, or restarting the **Mac app**, use the same named guest Herdr server. Host reboot or VM restart cannot be relied on to preserve processes.
+- **Recovering saved work:** after a VM restart, attach Herdr to restore the layout. Check that the effective guest Herdr configuration has `[session] resume_agents_on_restore = false` before restarting the server. Provisioning only seeds a missing user config; it does not overwrite existing preferences. Run `ws reopen TASK` if released, then `ws run TASK -- claude --resume [ID]` or `ws run TASK -- codex resume [ID]` (omit the ID for the native picker). Do not type the bracketed placeholders. No helper automatically resumes execution or submits a prompt.
+- **Failed creation:** an incomplete task name remains reserved. Inspect it for files and branch/worktree metadata; use a new name to keep working. Do not remove the incomplete directory or prune records before backing up anything worth keeping.
+
+### Updates and maintenance
+
+| Change | Action |
+|---|---|
+| Mac app or menu-bar app | Update only that app, then relaunch it. No guest command. |
+| Mac shell/configuration | `make host-config stow`; open a new Mac shell or reload the relevant app configuration. |
+| Documentation | Pull the change. No host or guest update is needed. |
+| Compatible guest workspace, monitor or shell assets | Reconnect with `devshell` or `devctl reconnect`. Check `devctl status`; when idle, run `devctl up` for a file-only refresh. Existing shells may need a fresh shell. |
+| Guest pinned Claude/Codex/Herdr, credential helper or security/infrastructure | Run `devctl up` during idle maintenance; these are full provisioning changes. An old stamp with unclassifiable changes also requires maintenance. |
+| Lima creation template | Back up and plan a separate migration. Provisioning does not re-create or silently change an existing instance's template. |
+
+Ordinary stop, archive-all and disruptive updates refuse busy guests. Close active host clients and gracefully exit agents, Herdr servers and background workloads first. Host and guest locks block managed starts; the process probe catches unmanaged work already running. A start that bypasses managed admission (for example a directly scheduled user service) can still race the probe. Do not initiate such work during maintenance. A refusal does not terminate anything. Treat `devctl stop --force` as an emergency action, not an update step. If provisioning is interrupted, inspect `devctl logs`, resolve the error and retry `devctl up` when idle. Never create a ready stamp manually.
 
 ### Live resource monitoring
 
@@ -100,6 +123,8 @@ ws top              # live; q quits, r remeasures disk
 ws top --once       # one report, also used when output is not a terminal
 ws top --interval 10 --no-storage
 ```
+
+Meters turn yellow when use reaches 80% or a limit has 20% left, and red at 95% or 5% left; set `NO_COLOR` for plain text. Containers are named by `podman ps`, which `ws top` runs only while containers are running; Podman may maintain its own runtime files when asked.
 
 `ws top` is read-only. It takes no lease and creates nothing; use the commands above to stop or finish tasks.
 
@@ -123,30 +148,40 @@ Containers and your other processes are listed separately under OUTSIDE TASK LEA
 | Codex | From its session files, as of the last turn | From its session files |
 | Claude Code | Only through its status line, set up below; Pro and Max plans, after a session's first reply | From its session transcripts |
 
-To record Claude limits, add this to `~/.claude/settings.json` inside Linux:
+Provisioning adds the status line that records Claude limits to the guest's `~/.claude/settings.json`, if it has none. It does this once: delete the entry and it stays deleted. The entry is:
 
 ```json
 { "statusLine": { "type": "command", "command": "ws statusline" } }
 ```
 
-If you already have a status line script, pass it the same input too: `input=$(cat); printf '%s' "$input" | ws statusline --quiet` followed by your own command reading `$input`. Only the percentages and reset times are saved, under `~/.local/state/devmon`.
+If you already have a status line script, pass it the same input too: `input=$(cat); printf '%s' "$input" | ws statusline --quiet` followed by your own command reading `$input`. Only the percentages, reset times and when they were seen are saved, under `~/.local/state/devmon`; a session seen for the first time is dated by the last reply in its transcript.
 
 Each value shows when it was observed. It is marked STALE after 30 minutes, and unknown once its window has reset since then; it is never assumed to be full again. Refreshing the screen does not make provider data newer. Token counts are this machine's observations, from midnight local time, not a quota or a bill. They depend on the tools' local file formats, which can change with an upgrade.
 
-`ws metrics` prints the VM, workspace counts and provider usage as JSON, without task, project, process or container names.
+`ws metrics` prints the VM, workspace counts and provider usage as JSON, without task, project, process or container names. `--task-names` adds active tasks for the Mac menu option of the same purpose.
 
 For anything else the native tools remain available: `systemd-cgtop`, or `systemctl --user show 'agent-task:*.scope'`.
 
-## 5. Archive before reset — important limitation
+## 5. Back up and rehearse a restore
 
-For an independent clone, stop the task and close its leased shell. On the Mac:
+Save work, exit agents and detached Herdr servers, stop other guest writers, and close guest terminals. On the Mac:
 
 ```sh
-devctl archive feature-one /Volumes/ENCRYPTED/feature-one.tar.gz
+devctl archive-all /Volumes/ENCRYPTED/workspaces.tar.gz
 ```
 
-Replace the destination with an existing encrypted backup location and unused filename. Record the printed SHA-256 and verify a restore inside a guest before erasing anything. Managed-task archives exclude disposable caches, credentials and ordinary ~/Developer checkouts; back those checkouts and application data up separately.
+Use an existing encrypted destination and an unused filename. Save the printed SHA-256 separately. The private archive contains all managed checkouts, shared objects once, refs, reflogs, stash, stage, dirty and ignored files. Disposable caches and leases are excluded. External worktrees, borrowed objects, nested Git checkouts and external symlinks require a separate backup before proceeding. The managed locks do not cover manual Git activity: no out-of-band writer may access those repositories during backup.
 
-**Linked worktrees:** the current single-task archive deliberately refuses linked checkouts because their Git metadata and objects are outside the task directory. Before resetting, stop every task and preserve the entire shared Git repository and all associated linked checkouts together, including unpublished, untracked and ignored data. Verify a restore with Git worktree repair and fsck. Until a verified shared-repository backup is available, use independent clones for tasks requiring single-task archives; do not erase the Mac or delete shared repository data. See [reset and recovery](reset.md#guest-work).
+Rehearse on a separate admitted guest, or into a **new** directory under the existing guest home, never the live root. Transfer over the existing transport and verify the saved digest:
 
-See [operating guide](operating-guide.md#control-and-cleanup) for resource and lifecycle details, and [reset and recovery](reset.md#guest-work) for backup requirements.
+```sh
+devctl exec -- sh -c 'umask 077; set -C; cat > "$HOME/workspaces.tar.gz"' < /Volumes/ENCRYPTED/workspaces.tar.gz
+devctl exec -- ws --root /home/agent/restored-workspaces restore /home/agent/workspaces.tar.gz --sha256 EXPECTED_SHA256
+devctl exec -- ws --root /home/agent/restored-workspaces repair-all
+```
+
+`restore` requires Python with the standard-library tar data filter (use 3.12+). The checksum must come from a **trusted** record. Extraction checks member paths, links and file types; only run Git repair on your own reviewed backup. Compare the restored status (including ignored files), staged and unstaged diffs, refs/reflogs, and stash to the originals before relying on it. Keep the source and backup until verified. No command above replaces the live root. For recovery at identical original paths, rehearse with the separate copy first. In an empty replacement guest, extract a second copy without running repair, then place it at the original path only if that path is absent. Its original pointers already name that path. Verify with Git before starting agents. Do not move the copy whose pointers were rewritten for the rehearsal.
+
+For one independent clone, `devctl archive TASK NEW_FILE` still works. Restore it into a new task-sized directory with the same digest verification, then check `git -C NEW_DIRECTORY/checkout fsck --full` and working status. Linked tasks always use `archive-all`.
+
+This archive does not include ordinary guest `~/Developer` checkouts, VM configuration, container volumes, Mac Keychain, or provider history. See [reset and recovery](reset.md#guest-work) before erasing anything. Re-enroll credentials, never copy credential caches. If your backup policy permits conversation logs, separately preserve only Claude project histories, Codex session/archived session histories, and Herdr's saved layouts/snapshots. These can contain sensitive data; retain them privately in encrypted storage and restore to the same guest user and original checkout paths. Do not copy auth files, whole provider config directories, or terminal history by default.

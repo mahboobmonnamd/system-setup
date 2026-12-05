@@ -2,6 +2,7 @@
 """Exercise a disposable Apple Silicon VM through its trusted devctl entry point."""
 
 import argparse
+import hashlib
 import json
 import os
 import pwd
@@ -40,6 +41,7 @@ def disposable_home(value):
     info = home.stat()
     require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700,
             f"--home {home} must be owned by you with mode 0700")
+    require(not any(home.iterdir()), f"--home {home} must be empty")
     socket_path = home / ".devbox/lima/agent/ssh.sock.0123456789abcdef"
     require(len(os.fsencode(socket_path)) < 104,
             f"--home {home} is too long: the Lima socket path {socket_path} would reach 104 bytes. "
@@ -260,7 +262,7 @@ def multi_platform(driver, task):
         require(marker in result.stdout, f"Missing {marker.decode()}: {result.stdout!r}")
 
 
-def resource_limits(driver):
+def resource_limits(driver, expected_cpus, expected_memory, expected_disk):
     script = r"""
 set -eu
 cpus=$(nproc)
@@ -275,9 +277,6 @@ printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
 """
     result = guest(driver, "bash", "-c", script)
     cpus, memory_kib, disk_bytes = map(int, result.stdout.split())
-    template = (DEFAULT_DEVCTL.parents[1] / "vm/lima.yaml").read_text()
-    expected_cpus, expected_memory, expected_disk = (
-        int(re.search(rf"^{key}: (\d+)", template, re.M)[1]) for key in ("cpus", "memory", "disk"))
     require(cpus == expected_cpus, f"Expected {expected_cpus} CPUs, got {cpus}")
     memory_floor = (expected_memory - 0.5) * 1024**2
     require(memory_floor <= memory_kib <= expected_memory * 1024**2,
@@ -465,6 +464,66 @@ git fsck --full
         guest(driver, "rm", "-rf", "--", restore)
 
 
+def check_shared_archive(driver, home):
+    fixture = guest(driver, "bash", "-ec", r"""
+src=$(mktemp -d "$HOME/.live-shared.XXXXXXXX")
+git init -q -b main "$src"
+printf 'base\n' > "$src/tracked"
+printf '*.private\n' > "$src/.gitignore"
+git -C "$src" add .
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+ws register live-shared "$src" >/dev/null
+for n in shared-one shared-two; do
+    checkout=$(ws start live-shared "$n")
+    cd "$checkout"
+    git config user.name Fixture
+    git config user.email fixture@example.invalid
+    printf '%s\n' "$n" > tracked
+    git commit -qam unpublished
+    printf 'stash\n' > tracked
+    git stash push -qm saved
+    printf 'stage\n' > tracked
+    git add tracked
+    printf 'dirty\n' > tracked
+    touch ignored.private untracked
+done
+printf '%s' "$src"
+""")
+    require(fixture.stdout.startswith(b"/home/agent/.live-shared."), "Missing fixture repository")
+    archive = home / "linked-workspaces.tar.gz"
+    output = dev(driver, "archive-all", str(archive))
+    data = archive.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    require(digest.encode() in output.stdout and stat.S_IMODE(archive.stat().st_mode) == 0o600,
+            "Missing archive checksum or private permissions")
+    guest(driver, "sh", "-ec", 'umask 077; set -C; cat > "$HOME/.live-shared.tar.gz"', input_bytes=data)
+    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "restore",
+          "/home/agent/.live-shared.tar.gz", "--sha256", digest)
+    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "repair-all")
+    guest(driver, "bash", "-ec", r"""
+for task in shared-one shared-two; do
+    original="$HOME/.local/share/agent-workspace/$task/checkout"
+    copy="$HOME/.live-shared-restore/$task/checkout"
+    compare_git() {
+        test "$(git -C "$original" "$@")" = "$(git -C "$copy" "$@")"
+    }
+    compare_git status --porcelain --ignored
+    compare_git reflog --format=%H
+    compare_git rev-parse HEAD refs/stash
+    test "$(git -C "$copy" show :tracked)" = stage
+    test "$(git -C "$copy" show stash@{0}:tracked)" = stash
+    test "$(cat "$copy/tracked")" = dirty
+    test -f "$copy/ignored.private"
+    test -f "$copy/untracked"
+    git -C "$copy" fsck --full
+    case "$(git -C "$original" rev-parse --absolute-git-dir)" in
+        "$HOME"/.local/share/agent-workspace/*) ;;
+        *) exit 1 ;;
+    esac
+done
+""")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devctl", type=Path, default=DEFAULT_DEVCTL)
@@ -481,10 +540,10 @@ def main():
     driver = ["/usr/bin/python3", "-I", "-c", SHIM, str(home), str(args.devctl.resolve(strict=True))]
     print(f"Using disposable home {home} (guest under {home}/.devbox)", flush=True)
     task = f"live-smoke-{uuid.uuid4().hex[:12]}"
-    dev(driver, "up", timeout=1800)
+    dev(driver, "up", "--cpus", "4", "--memory-gib", "4", "--disk-gib", "30", timeout=1800)
     channels(driver)
     print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
-    resource_limits(driver)
+    resource_limits(driver, 4, 4, 30)
     print("PASS guest CPU, memory and root disk limits", flush=True)
     host_loopback(driver)
     no_auto_forward(driver)
@@ -503,11 +562,16 @@ def main():
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")
     require(guest(driver, "true", check=False).returncode != 0, "Stopped guest accepted exec")
+    dev(driver, "resize", "--cpus", "3", "--memory-gib", "3", "--disk-gib", "34")
+    require(b"stopped" in dev(driver, "status").stdout.lower(), "Resize started the guest")
     dev(driver, "up", timeout=1800)
+    resource_limits(driver, 3, 3, 34)
     check_restart(driver, task)
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
     archive = home / f"archive-{task}.tar.gz"
     check_archive(driver, task, archive)
+    check_shared_archive(driver, home)
+    print("PASS linked archive-all and separate restore/repair through Lima", flush=True)
     print(f"PASS archive and in-guest restore; host archive kept at {archive}", flush=True)
 
 

@@ -43,7 +43,7 @@ Answer in order and stop at the first that settles it.
 | linux/amd64 images | `docker buildx build --platform linux/amd64,linux/arm64` through Rosetta, on the default builder of OrbStack or of Colima started with `--vz-rosetta` | `podman build --platform ... --manifest` through Rosetta | Through you | Native amd64 runners, and programs that need x86 instructions Rosetta lacks |
 | Kubernetes, Terraform, cloud CLIs | Yes, with your credentials | None enrolled | Credential paths are denied | Per company policy |
 
-OrbStack and Colima set their own memory limit, and the guest takes 8 GiB more. On a 24 GiB Mac, keep the container engine's limit low enough, for example 8 GiB, that both can run.
+OrbStack and Colima set their own memory limit. A newly created guest on a 24 GiB Mac defaults to 12 GiB; use `devctl sizing` to check the actual allocation and reserve RAM for both the Mac and any separate container engine.
 
 ## Sandboxed host agents
 
@@ -91,7 +91,7 @@ These hold work, so never clear them by size, age or folder name:
 
 - Git worktrees made by agent apps, such as `~/.codex/worktrees` and `.claude/worktrees` inside projects. Each can carry commits, stashes or files that exist nowhere else. In each one check `git status` and `git log --branches --not --remotes`, then remove it through the app or with `git worktree remove`.
 - Container volumes, Xcode Archives (they hold the symbols for shipped builds), and anything under `~/Developer`.
-- The guest under `~/.devbox`. Use `./scripts/devctl status`; never delete its files by hand. Its disk can grow to 30 GiB, and space freed inside the guest is not necessarily handed back to the Mac.
+- The guest under `~/.devbox`. Use `./scripts/devctl status`; never delete its files by hand. Use `devctl sizing` to check the primary disk cap. Space freed inside the guest is not necessarily handed back to the Mac.
 
 ## Tools kept for people
 
