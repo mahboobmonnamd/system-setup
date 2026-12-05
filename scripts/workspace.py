@@ -2,7 +2,7 @@
 """Manage registered Git repositories, task worktrees and disposable caches."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import fcntl
 import hashlib
 import importlib.util
@@ -506,6 +506,48 @@ def export(args, root, task):
     return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
 
 
+def export_all(root, root_fd):
+    """Export managed checkouts and shared Git metadata together, while leases are held."""
+    if sys.stdout.isatty():
+        raise WorkspaceError("Redirect the archive to a file")
+    with ExitStack() as held:
+        names = task_names(root_fd)
+        if entry(".repositories", root_fd) is not None:
+            held.enter_context(registry(root, root_fd))
+        for name in names:
+            task = held.enter_context(directory(name, root_fd))
+            held.enter_context(lease(task, name))
+            require_idle(name)
+            if not marker("active", task):
+                raise WorkspaceError(f"Incomplete task {name}; recover it separately")
+            require_no_scratch_worktree(root, name, any_repository=True)
+        # Refuse external registered worktrees or borrowed object stores.
+        repositories = []
+        if (root / ".repositories").exists():
+            repositories.extend(p for p in (root / ".repositories").iterdir()
+                                if TASK_ID.fullmatch(p.name))
+        repositories.extend(root / name / "checkout" for name in names)
+        for repo in repositories:
+            common = (repo / git_checked(["-C", str(repo), "rev-parse", "--git-common-dir"],
+                                         capture=True)).resolve()
+            if not common.is_relative_to(root.resolve()):
+                raise WorkspaceError(f"External Git directory: {common}")
+            for path in registered_worktrees(repo):
+                if not path.is_relative_to(root.resolve()):
+                    raise WorkspaceError(f"External linked worktree: {path}")
+                if not any(path.is_relative_to((root / name / "checkout").resolve()) for name in names):
+                    raise WorkspaceError(f"Unmanaged linked worktree: {path}")
+            if (common / "objects/info/alternates").exists():
+                raise WorkspaceError(f"Borrowed Git objects in {common}; archive separately")
+        entries = names + ([".repositories"] if (root / ".repositories").exists() else [])
+        if not entries:
+            raise WorkspaceError("No managed workspaces to export")
+        excludes = ["--exclude=./" + name + "/cache" for name in names]
+        excludes += ["--exclude=./" + name + "/lease" for name in names]
+        return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--",
+                               *("./" + name for name in entries)]).returncode
+
+
 def monitor_module(name):
     here = Path(__file__).resolve()
     base = here.parent if here.suffix == ".py" else MONITOR_LIBRARY
@@ -570,6 +612,7 @@ def parse_args():
     clean_parser = commands.add_parser("clean", help="remove caches of released tasks; checkouts stay")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     commands.add_parser("list", help="show tasks, their state and checkout paths")
+    commands.add_parser("export-all", help="export all managed tasks and shared Git objects together")
     top_parser = commands.add_parser("top", help="live read-only dashboard of workspaces, VM and provider usage")
     top_parser.add_argument("--interval", type=refresh_interval, default=2.0, help="refresh seconds (default 2)")
     top_parser.add_argument("--once", action="store_true", help="print one report and exit")
@@ -601,6 +644,8 @@ def main():
                 return start(args, root, root_fd)
             if args.action == "list":
                 return list_tasks(root, root_fd)
+            if args.action == "export-all":
+                return export_all(root, root_fd)
             if args.action == "clean":
                 return clean(args, root, root_fd)
             if args.action == "stop":
