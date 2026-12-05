@@ -1,0 +1,39 @@
+# DevMonitor (optional, macOS 13+)
+
+A menu-bar item and small desktop widget for Claude Code and Codex limits, today's observed tokens and a Linux VM summary. Development setup does not need it. There is no Windows version.
+
+## Install
+
+From this repository on the Mac, with the Xcode Command Line Tools:
+
+```sh
+desktop/macos/install.sh              # or --mac-only to leave the VM out
+open ~/Applications/DevMonitor.app
+```
+
+Allow notifications when asked. Rerun the script after updating the repository, and again if you move it: the app remembers where `scripts/devctl` is. The VM needs one `devup` after this version so it has the monitor installed. `--uninstall` removes the app. To start it at login, add it under System Settings → General → Login Items.
+
+## Use
+
+Drag the widget where you want it. The menu-bar item shows the lowest current remainder per provider, and its menu has details, Refresh Now, Hide/Show Widget and Keep Widget on Top.
+
+- Outer ring: five-hour limit remaining. Inner ring: weekly. A dashed ring means unavailable, or reset since last seen; a faded ring was observed more than 30 minutes ago.
+- "Screen refreshed" is how recently the app read local data (every 60 seconds; `defaults write io.github.system-setup.devmonitor refreshSeconds -int 120`). "Seen … ago" is when the provider's own tool recorded the limit. Only using that tool again makes it newer.
+- Providers with no local activity are hidden.
+- A notification is sent once per limit window when the remainder reaches 20% and 5%, from a current observation only.
+
+## Claude limits on the Mac
+
+For Claude Code running natively, add its status line to `~/.claude/settings.json` (replace NAME):
+
+```json
+{ "statusLine": { "type": "command", "command": "/usr/bin/python3 -I /Users/NAME/Applications/DevMonitor.app/Contents/Resources/devmon.py statusline" } }
+```
+
+Inside the VM use `ws statusline`; see the [workspace guide](../../docs/guest-workspace.md#provider-usage). Codex needs no setup.
+
+## What crosses from the VM
+
+Every refresh, the Mac runs `scripts/devctl metrics`. It starts nothing, sends no credential and runs the root-owned `guest-workspace metrics` as the unprivileged guest account. The Mac rebuilds the reply from known numeric fields: provider percentages, reset and observation times, token totals, VM load and workspace counts. No names, paths, prompts, source or credentials are accepted. The app keeps the last reply and sent alerts in `~/Library/Application Support/DevMonitor/state.json`.
+
+Limits from the Mac and the VM are combined by taking the newest observation, which assumes both are signed in to the same account. Token totals are added.

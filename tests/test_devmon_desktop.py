@@ -1,0 +1,40 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+INSTALL = ROOT / "desktop/macos/install.sh"
+
+
+@unittest.skipUnless(sys.platform == "darwin" and
+                     subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True).returncode == 0,
+                     "the desktop monitor builds on macOS with the Command Line Tools")
+class DesktopBuildTests(unittest.TestCase):
+    def test_app_builds_reads_a_real_snapshot_and_uninstalls(self):
+        with tempfile.TemporaryDirectory() as temp:
+            env = {**os.environ, "DEST": temp}
+
+            def run(*command, **options):
+                result = subprocess.run(command, capture_output=True, env=env, timeout=600, **options)
+                self.assertEqual(result.returncode, 0, result.stderr.decode(errors="replace"))
+                return result.stdout
+
+            run(INSTALL, "--mac-only")
+            contents = Path(temp) / "DevMonitor.app/Contents"
+            self.assertFalse((contents / "Resources/devctl-path.txt").exists())
+            snapshot = run("/usr/bin/python3", "-I", contents / "Resources/devmon.py",
+                           "snapshot", "--state", Path(temp) / "state.json")
+            self.assertEqual(json.loads(snapshot)["guest"]["status"], "not_configured")
+            checked = run(contents / "MacOS/DevMonitor", "--check", input=snapshot)
+            self.assertIn(b"guest not_configured", checked)
+            run(INSTALL, "--uninstall")
+            self.assertFalse((Path(temp) / "DevMonitor.app").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

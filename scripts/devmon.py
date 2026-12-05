@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -32,6 +33,13 @@ STATUSLINE_INPUT_LIMIT = 1 << 20
 MAX_NUMBER = 1 << 62
 MAX_TIME = 4102444800  # year 2100: later values are not timestamps and cannot be displayed
 CLOCK_SLACK = 5 * 60  # an observation dated further ahead than this is not believed
+GUEST_OUTPUT_LIMIT = 64 * 1024
+GUEST_TIMEOUT = 45
+GUEST_STATUSES = ("ok", "not_configured", "not_created", "stopped", "needs_provisioning", "unavailable")
+VM_FIELDS = ("cpus", "memory_used", "memory_total", "disk_used", "disk_total")
+WORKSPACE_FIELDS = ("projects", "tasks", "active", "containers")
+ALERT_THRESHOLDS = (20, 5)  # percent remaining
+SAME_WINDOW = 15 * 60  # reported reset times of one window may differ slightly
 
 
 def number(value, maximum=MAX_NUMBER):
@@ -407,6 +415,158 @@ def document(kind, found, now, **extra):
     return {"schema": SCHEMA, "kind": kind, "generated_at": int(now), "providers": found, **extra}
 
 
+# --- Mac side: guest totals, merging and alerts ----------------------------
+
+def sanitize_guest(value, received_at):
+    """Rebuild a guest report from known numeric fields; no guest text survives.
+
+    Observation times are moved onto this machine's clock using the report's own age.
+    """
+    value = mapping(value)
+    generated = count(value.get("generated_at"))
+    if value.get("schema") != SCHEMA or value.get("kind") != "linux-vm" or generated is None:
+        raise ValueError("Not a guest metrics report")
+    shift = int(received_at) - generated
+
+    def local(at):
+        at = count(at)
+        return None if at is None else max(0, at + shift)
+
+    found = {}
+    listed = value.get("providers")
+    for item in listed if isinstance(listed, list) else []:
+        item = mapping(item)
+        name = item.get("id")
+        if name not in PROVIDERS:
+            continue
+        limits = {}
+        for slot in WINDOWS:
+            raw = mapping(mapping(item.get("limits")).get(slot))
+            limits[slot] = believable(window(
+                raw.get("used_percent"), raw.get("resets_at"), local(raw.get("observed_at"))), received_at)
+        raw = mapping(item.get("tokens_today"))
+        tokens = {field: count(raw.get(field)) for field in TOKEN_FIELDS}
+        if any(amount is None for amount in tokens.values()):
+            tokens = None
+        else:
+            tokens.update(observed_at=local(raw.get("observed_at")), since=count(raw.get("since")))
+        found[name] = {"id": name, "limits": limits, "tokens_today": tokens}
+    vm = mapping(value.get("vm"))
+    workspaces = mapping(value.get("workspaces"))
+    return {
+        "schema": SCHEMA, "kind": "linux-vm", "generated_at": int(received_at),
+        "providers": [found[name] for name in PROVIDERS if name in found],
+        "vm": {"cpu_percent": number(vm.get("cpu_percent"), 100),
+               **{field: count(vm.get(field)) for field in VM_FIELDS}},
+        "workspaces": {field: count(workspaces.get(field)) for field in WORKSPACE_FIELDS},
+    }
+
+
+def query_guest(devctl, since, now):
+    """(status, report). The Mac asks; the guest cannot push anything."""
+    if devctl is None:
+        return "not_configured", None
+    try:
+        result = subprocess.run([sys.executable, "-I", str(devctl), "metrics", "--since", str(since)],
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=GUEST_TIMEOUT)
+        if result.returncode or len(result.stdout) > GUEST_OUTPUT_LIMIT:
+            return "unavailable", None
+        reply = mapping(json.loads(result.stdout))
+        status = reply.get("status")
+        if status not in GUEST_STATUSES:
+            return "unavailable", None
+        return status, sanitize_guest(reply.get("snapshot"), now) if status == "ok" else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError):
+        return "unavailable", None
+
+
+def merge(sources, now, since):
+    """One entry per provider: the latest observation of each limit, and summed tokens.
+
+    sources is a list of (name, providers). Limits belong to an account, so the newest
+    observation wins; token counts belong to a machine, so today's are added.
+    """
+    merged = []
+    for name in PROVIDERS:
+        present = [(source, item) for source, found in sources for item in found if item["id"] == name]
+        if not present:
+            continue
+        limits = {}
+        for slot in WINDOWS:
+            best, origin = None, None
+            for source, item in present:
+                value = item["limits"].get(slot)
+                if value and newest(best, value) is value:
+                    best, origin = value, source
+            limits[slot] = {"state": window_state(best, now)}
+            if best:
+                limits[slot].update(best, source=origin, remaining_percent=remaining_percent(best))
+        today = [(source, item["tokens_today"]) for source, item in present
+                 if item["tokens_today"] and item["tokens_today"]["since"] == since]
+        tokens = None
+        if today:
+            tokens = {field: sum(report[field] for _, report in today) for field in TOKEN_FIELDS}
+            tokens["sources"] = [source for source, _ in today]
+        merged.append({"id": name, "limits": limits, "tokens_today": tokens})
+    return merged
+
+
+def alerts(merged, memory):
+    """Thresholds newly crossed, once per limit window. Updates memory in place."""
+    due = []
+    for item in merged:
+        for slot, value in item["limits"].items():
+            if value["state"] != "fresh":
+                continue
+            key = f"{item['id']}/{slot}"
+            record = mapping(memory.get(key))
+            previous = number(record.get("resets_at"))
+            same = previous is not None and abs(value["resets_at"] - previous) <= SAME_WINDOW
+            fired = list(record.get("fired") or []) if same else []
+            crossed = [limit for limit in ALERT_THRESHOLDS
+                       if value["remaining_percent"] <= limit and limit not in fired]
+            if crossed:
+                due.append({"provider": item["id"], "window": slot, "threshold": min(crossed),
+                            "remaining_percent": value["remaining_percent"], "resets_at": value["resets_at"]})
+            memory[key] = {"resets_at": value["resets_at"], "fired": fired + crossed}
+    return due
+
+
+def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None):
+    """What the desktop widget displays. The state file holds numbers only."""
+    now = int(time.time() if now is None else now)
+    since = midnight(now)
+    memory = load_json(state_file) if state_file else {}
+    native = providers(paths=paths, now=now, since=since, cache=cache)
+    status, guest = query_guest(devctl, since, now)
+    if guest:
+        memory["guest"] = guest
+    last = None
+    if not guest and status != "not_configured" and memory.get("guest"):
+        # Keep showing what the guest last reported, with its original observation times.
+        try:
+            last = sanitize_guest(memory["guest"], count(mapping(memory["guest"]).get("generated_at")) or 0)
+        except ValueError:
+            pass
+    reported = guest or last
+    sources = [("mac", native)]
+    if reported:
+        sources.append(("vm", reported["providers"]))
+    merged = merge(sources, now, since)
+    due = []
+    if state_file:
+        record = mapping(memory.get("alerts"))
+        due = alerts(merged, record)
+        memory["alerts"] = record
+        state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        write_json(state_file, memory)
+    return {
+        "schema": SCHEMA, "kind": "host", "generated_at": now, "providers": merged, "alerts": due,
+        "guest": {"status": status, "vm": guest and guest["vm"], "workspaces": guest and guest["workspaces"],
+                  "last_report_at": reported and reported["generated_at"]},
+    }
+
+
 def statusline(args):
     """Status line command for Claude Code. It must never break the session."""
     try:
@@ -429,9 +589,16 @@ def main(argv=None):
     line = commands.add_parser("statusline", help="record limits from Claude Code's status line input")
     line.add_argument("--quiet", action="store_true", help="record only; print nothing")
     commands.add_parser("usage", help="print this machine's provider usage as JSON")
+    combined = commands.add_parser("snapshot", help="print this Mac's usage combined with guest totals")
+    combined.add_argument("--devctl", type=Path, help="system-setup's scripts/devctl; omit to skip the guest")
+    combined.add_argument("--state", type=Path, help="remember the last guest report and sent alerts here")
     args = parser.parse_args(argv)
     if args.action == "statusline":
         return statusline(args)
+    if args.action == "snapshot":
+        json.dump(host_snapshot(devctl=args.devctl, state_file=args.state), sys.stdout, allow_nan=False)
+        print()
+        return 0
     now = time.time()
     json.dump(document("native", providers(now=now), now), sys.stdout)
     print()
