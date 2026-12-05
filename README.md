@@ -156,6 +156,8 @@ Use `make guide` for the seven-day terminal exercises.
 
 Use `devctl status` for routine inspection and `devup`, `devshell`, and `devctl stop` for lifecycle operations. The managed instance is named `agent` and lives under `~/.devbox/lima/agent`, not the default `~/.lima` directory. Consequently, a plain `limactl list` can report no instances even when the managed guest is running. `lima list` is not the instance-list command.
 
+After loading the managed Zsh aliases, run `devlist` to list the managed VM. It is shorthand for the scoped `LIMA_HOME` command below; `limactl list` retains its normal behavior.
+
 For read-only troubleshooting from a plain Mac terminal:
 
 ```sh
