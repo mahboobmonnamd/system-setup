@@ -575,6 +575,8 @@ class HostPolicyTests(unittest.TestCase):
             override.parent.mkdir(parents=True)
             env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
             for setting, status in (("clipboard-read = allow", 1), ("  clipboard-write=allow", 1),
+                                    ("clipboard-read = ask", 1), ('clipboard-read = "ask"', 1),
+                                    ("clipboard-write = ask", 0), ('clipboard-write = "deny"', 0),
                                     ('clipboard-read = "deny"\n# clipboard-read = allow', 0)):
                 override.write_text(setting + "\n")
                 result = subprocess.run(["bash", ROOT / "scripts/host_config.sh"], env=env,

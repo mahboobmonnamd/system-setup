@@ -44,17 +44,10 @@ unsafe=0
 support="$HOME/Library/Application Support/com.mitchellh.ghostty"
 for override in "$HOME/.config/ghostty/config.ghostty" "$support/config" "$support/config.ghostty"; do
   [[ -f $override ]] || continue
-  if grep -E '^[[:space:]]*clipboard-(read|write)[[:space:]]*=' "$override" |
-    grep -qvE '^[[:space:]]*(clipboard-read[[:space:]]*=[[:space:]]*"?deny"?|clipboard-write[[:space:]]*=[[:space:]]*"?(deny|ask)"?)[[:space:]]*
-    echo "Remove the clipboard settings that allow guest access from: $override" >&2
-    unsafe=1
-  fi
-done
-
-echo "Linked cmux, Herdr and terminal settings."
-/usr/bin/python3 -I "$repo/agents/global/install.py" || unsafe=1
-exit "$unsafe"
-; then
+  # Read and write permissions have different allowed values.
+  # Avoid an early-exiting grep pipeline under pipefail.
+  if [[ -n $(grep -E '^[[:space:]]*clipboard-(read|write)[[:space:]]*=' "$override" |
+    grep -vE '^[[:space:]]*(clipboard-read[[:space:]]*=[[:space:]]*(deny|"deny")|clipboard-write[[:space:]]*=[[:space:]]*(deny|ask|"deny"|"ask"))[[:space:]]*$' || true) ]]; then
     echo "Remove the clipboard settings that allow guest access from: $override" >&2
     unsafe=1
   fi
