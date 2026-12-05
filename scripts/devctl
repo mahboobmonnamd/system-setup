@@ -136,7 +136,7 @@ def setup_credentials():
     token = getpass.getpass("Fine-grained GitHub token: ").strip()
     if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
         raise HostError("Expected a GitHub username and fine-grained PAT.")
-    keychain_token(f"protocol=https\\nhost=github.com\\nusername={username}\\npassword={token}\\n\\n".encode())
+    keychain_token(f"protocol=https\nhost=github.com\nusername={username}\npassword={token}\n\n".encode())
     print("Saved dedicated guest credential in Mac Keychain. Enter devshell to provision it.")
 
 
