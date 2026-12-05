@@ -42,6 +42,7 @@ ASSETS = {
     "provision.sh": REPO / "vm/provision.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
     "guest.zsh": REPO / "vm/guest.zsh",
+    "starship.toml": REPO / "stow/starship/.config/starship.toml",
     **{name: REPO / "agents/global" / name for name in (
         "install.py", "instructions.md",
         "claude-architect.md", "claude-implementer.md", "claude-reader.md",

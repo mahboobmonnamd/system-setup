@@ -11,8 +11,21 @@ compinit
 ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#74798b,italic'
 source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-autoload -Uz add-zsh-hook
-# Use native Zsh prompt escapes: no process per prompt, no untrusted Git
-# branch interpolation and no control codes embedded in command output.
-PROMPT=$'\n%F{#8c8fa1}────────────────────%f\n%F{#495a78}LINUX VM%f %F{blue}%~%f\n%(?.%F{green}.%F{red})❯%f '
+# Keep navigation and history behavior consistent with the Mac.
+autoload -Uz up-line-or-beginning-search down-line-or-beginning-search edit-command-line
+zle -N up-line-or-beginning-search
+zle -N down-line-or-beginning-search
+zle -N edit-command-line
+WORDCHARS=''
+bindkey '^P' up-line-or-beginning-search
+bindkey '^N' down-line-or-beginning-search
+bindkey '^[[A' up-line-or-beginning-search
+bindkey '^[[B' down-line-or-beginning-search
+bindkey '^[OA' up-line-or-beginning-search
+bindkey '^[OB' down-line-or-beginning-search
+bindkey '^[[1;3C' forward-word
+bindkey '^[[1;3D' backward-word
+bindkey '^X^E' edit-command-line
 [[ -x /usr/local/bin/mise ]] && eval "$(/usr/local/bin/mise activate zsh)"
+export STARSHIP_CONFIG=/usr/local/share/devbox/starship.toml
+eval "$(/usr/local/bin/starship init zsh)"
