@@ -5,7 +5,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 agent_uid=$(id -u agent)
 run_agent() {
   sudo -n -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
-    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
+    PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
 
 getent -s files hosts "$(hostname)" >/dev/null
@@ -37,6 +37,11 @@ sudo -n test ! -S /run/podman/podman.sock
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 run_agent herdr --version
+run_agent uv --version
+run_agent uv tool list | grep -F "serena-agent v2.1.0"
+run_agent uv tool list | grep -F "graphifyy v0.9.126"
+run_agent serena --help >/dev/null
+run_agent graphify --help >/dev/null
 for tool in mise starship atuin zoxide yazi ya lazygit nvim bat eza; do
   run_agent "$tool" --version
 done

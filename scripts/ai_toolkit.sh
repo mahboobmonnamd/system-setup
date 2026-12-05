@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Explicit, user-operated setup. Never run during provisioning or agent startup.
+# Guest toolkit: provision from devctl as the unprivileged agent; no agent startup hooks.
 set -euo pipefail
 
 usage() {
@@ -7,6 +7,20 @@ usage() {
 }
 
 case "${1:-}" in
+    provision)
+        [[ $# == 1 && $(id -u) != 0 ]] || { usage; exit 2; }
+        # Install exact reviewed package releases; never install their optional skills.
+        uv tool install --python /usr/bin/python3 serena-agent==2.1.0
+        uv tool install --python /usr/bin/python3 graphifyy==0.9.126
+        # Seed once per client, preserving existing entries and future user opt-outs.
+        state="${XDG_STATE_HOME:-$HOME/.local/state}/system-setup"
+        mkdir -p "$state"
+        for client in claude codex; do
+            if [[ ! -e "$state/openai-docs-$client" ]]; then
+                bash "$0" docs "$client" openai
+                touch "$state/openai-docs-$client"
+            fi
+        done ;;
     docs)
         [[ $# == 3 ]] || { usage; exit 2; }
         case "$3" in
@@ -42,9 +56,12 @@ case "${1:-}" in
         for client in claude codex; do
             if command -v "$client" >/dev/null; then
                 "$client" mcp list || { echo "$client: MCP listing failed" >&2; failed=1; }
+            else
+                echo "$client: not installed on this machine" >&2
+                failed=1
             fi
         done
-        if command -v uv >/dev/null; then uv tool list || failed=1; fi
+        if command -v uv >/dev/null; then uv tool list || failed=1; else echo "uv: not installed" >&2; failed=1; fi
         exit "$failed" ;;
     *) usage; exit 2 ;;
 esac

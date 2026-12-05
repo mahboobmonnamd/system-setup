@@ -27,7 +27,8 @@ class ToolkitTests(unittest.TestCase):
         return subprocess.run(
             ["bash", str(ROOT / "scripts/ai_toolkit.sh"), *args],
             env={**os.environ, "HOME": str(self.home),
-                 "PATH": str(self.bin) + ":/usr/bin:/bin", "GET_STATUS": get_status},
+                 "PATH": str(self.bin) + ":/usr/bin:/bin", "GET_STATUS": get_status,
+                 "XDG_STATE_HOME": str(self.home / "state")},
             capture_output=True, text=True,
         )
 
@@ -60,6 +61,38 @@ class ToolkitTests(unittest.TestCase):
                      ("docs", "claude", "unknown"), ("docs", "claude", "context7"), ("docs",), ("status", "extra")]:
             self.assertEqual(self.run_tool(*args).returncode, 2)
         self.assertFalse((self.home / "calls").exists())
+
+    @unittest.skipIf(os.getuid() == 0, "provisioning must run as the unprivileged user")
+    def test_provision_installs_pins_and_seeds_docs_only_once(self):
+        self.assertEqual(self.run_tool("provision").returncode, 0)
+        expected = [
+            "uv tool install --python /usr/bin/python3 serena-agent==2.1.0",
+            "uv tool install --python /usr/bin/python3 graphifyy==0.9.126",
+            "claude mcp get openaiDeveloperDocs",
+            "claude mcp add --scope user --transport http openaiDeveloperDocs https://developers.openai.com/mcp",
+            "codex mcp get openaiDeveloperDocs",
+            "codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp",
+        ]
+        self.assertEqual(self.calls(), expected)
+        # A subsequent explicit removal is not undone by devup.
+        self.assertEqual(self.run_tool("provision").returncode, 0)
+        self.assertEqual(self.calls(), expected + expected[:2])
+
+    @unittest.skipIf(os.getuid() == 0, "provisioning must run as the unprivileged user")
+    def test_provision_preserves_existing_entries_and_reports_failure(self):
+        self.assertEqual(self.run_tool("provision", get_status="0").returncode, 0)
+        self.assertFalse(any("mcp add" in call for call in self.calls()))
+        (self.bin / "uv").write_text("#!/bin/sh\nexit 1\n")
+        self.assertNotEqual(self.run_tool("provision").returncode, 0)
+
+    def test_guest_wiring(self):
+        devctl = (ROOT / "scripts/devctl").read_text()
+        provision = (ROOT / "vm/provision.sh").read_text()
+        self.assertIn('"ai_toolkit.sh": REPO / "scripts/ai_toolkit.sh"', devctl)
+        self.assertIn('/home/agent/.local/bin', devctl)
+        self.assertIn('as_agent /bin/bash -c', provision)
+        self.assertIn('exec /usr/local/bin/ai-toolkit provision', provision)
+        self.assertIn('scripts/devctl exec -- /usr/local/bin/ai-toolkit', (ROOT / "Makefile").read_text())
 
     def test_status_reports_failed_listing(self):
         path = self.bin / "claude"

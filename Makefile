@@ -21,7 +21,7 @@ help:
 	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
-	@echo "make ai-toolkit   optional AI tools (ARGS=status); see docs/ai-toolkit.md"
+	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status); see docs/ai-toolkit.md"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
 	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
@@ -138,7 +138,9 @@ obsidian-sync-install:
 obsidian-sync-uninstall:
 	bash scripts/obsidian_sync_install.sh uninstall
 
-# Explicit, optional AI tools; no provisioning or existing settings replacement.
+# AI tools provision automatically in Lima; native setup stays explicit.
 .PHONY: ai-toolkit
 ai-toolkit:
-	bash scripts/ai_toolkit.sh $(ARGS)
+	@if [ "$$(uname -s)" = Darwin ] && [ "$(AI_TOOLKIT_NATIVE)" != 1 ]; then \
+		scripts/devctl exec -- /usr/local/bin/ai-toolkit $(or $(ARGS),status); \
+	else bash scripts/ai_toolkit.sh $(or $(ARGS),status); fi

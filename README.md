@@ -48,9 +48,9 @@ exec zsh -l
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
-### Optional AI development toolkit
+### Guest AI development toolkit
 
-See [AI toolkit](docs/ai-toolkit.md) for documentation MCP servers and opt-in code intelligence for Claude and Codex on the Mac or inside the guest. No custom skills or background services are installed.
+See [AI toolkit](docs/ai-toolkit.md). The isolated Lima guest automatically installs free code intelligence tools and seeds OpenAI Docs MCP during devup. On the Mac, make ai-toolkit checks guest status; no custom skills, background indexing or additional host agent tools are installed.
 
 ### Optional Mac preferences
 
