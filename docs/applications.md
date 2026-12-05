@@ -6,11 +6,11 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
-| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
+| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux, LockMyKeyboard (macOS 26+) |
 | `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu, LockMyKeyboard (macOS 26+); others commented |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu; others commented |
 | `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
@@ -100,4 +100,4 @@ The previous `Brewfile.work` (Colima and Slack on top of a broad base; Colima is
 
 `make check PROFILE=personal` lists installed packages that the manifests do not track. Software installed outside Homebrew does not appear; review `/Applications` and decide on each deliberately.
 
-LockMyKeyboard is installed by the personal profile on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).
+LockMyKeyboard is installed by the common host profile on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. On company Macs, obtain employer approval first. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).
