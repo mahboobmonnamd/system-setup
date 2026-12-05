@@ -72,8 +72,9 @@ apt_install() {
 }
 
 codex_version=0.174.0
-codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
-codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
+# Canonical package, not the standalone binary. Verify the official release
+# asset digest AND the independently published release checksum manifest.
+codex_asset=codex-package-aarch64-unknown-linux-musl.tar.gz
 claude_version=2.1.332
 claude_sha=50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0
 starship_version=1.27.0
@@ -268,16 +269,47 @@ install -D -m 0644 "$scratch/$starship_asset" "/var/cache/devbox/$starship_asset
 tar -C "$scratch" -xzf "$scratch/$starship_asset" --no-same-owner --no-same-permissions starship
 install -o root -g root -m 0755 "$scratch/starship" /usr/local/bin/starship
 install -D -o root -g root -m 0644 "$assets/starship.toml" /usr/local/share/devbox/starship.toml
-fetch_pinned "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset" \
-  "$codex_sha" "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
+# The version is pinned. Obtain SHA-256 from the official GitHub release
+# metadata (not latest), and cross-check the published checksum manifest.
+# HTTPS and digest verification are mandatory; never execute remote installers.
+codex_release="https://github.com/openai/codex/releases/download/rust-v$codex_version"
+curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 \
+  --max-time 60 --proto '=https' --proto-redir '=https' \
+  "https://api.github.com/repos/openai/codex/releases/tags/rust-v$codex_version" \
+  -o "$scratch/codex-release.json"
+codex_sha=$(jq -er --arg asset "$codex_asset" --arg tag "rust-v$codex_version" \
+  'select(.tag_name == $tag) | [.assets[] | select(.name == $asset) | .digest] |
+   select(length == 1) | .[0] | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:"; "")' \
+  "$scratch/codex-release.json")
+manifest_sha=$(jq -er '[.assets[] | select(.name == "codex-package_SHA256SUMS") | .digest] |
+  select(length == 1) | .[0] | select(test("^sha256:[0-9a-f]{64}$")) | sub("^sha256:"; "")' \
+  "$scratch/codex-release.json")
+fetch_pinned "$codex_release/codex-package_SHA256SUMS" "$manifest_sha" \
+  "$scratch/codex-sums" /var/cache/devbox/codex-package_SHA256SUMS
+[[ $(awk -v asset="$codex_asset" '$2 == asset {print $1}' "$scratch/codex-sums") == "$codex_sha" ]]
+fetch_pinned "$codex_release/$codex_asset" "$codex_sha" \
+  "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
 install -D -m 0644 "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
-tar -C "$scratch" -xzf "$scratch/$codex_asset" --no-same-owner --no-same-permissions \
-  codex-aarch64-unknown-linux-musl
+mkdir -p "$scratch/codex-package"
+tar -C "$scratch/codex-package" -xzf "$scratch/$codex_asset" --no-same-owner --no-same-permissions
+for component in codex-package.json bin/codex bin/codex-code-mode-host codex-path/rg codex-resources/bwrap; do
+  test -f "$scratch/codex-package/$component"
+done
+# Install full root-owned layout, preserving relative resources.
+codex_dir="/usr/local/lib/devbox/codex-$codex_version"
+install -d -o root -g root -m 0755 /usr/local/lib/devbox
+rm -rf -- "$codex_dir"
+mv "$scratch/codex-package" "$codex_dir"
+chown -R root:root "$codex_dir"
+chmod -R go-w "$codex_dir"
+chmod 0755 "$codex_dir" "$codex_dir/bin/codex" "$codex_dir/bin/codex-code-mode-host" \
+  "$codex_dir/codex-path/rg" "$codex_dir/codex-resources/bwrap"
+# Let the binary resolve its real package path through the symlink.
+ln -sfn "$codex_dir/bin/codex" /usr/local/bin/codex
 fetch_pinned "https://downloads.claude.ai/claude-code-releases/$claude_version/linux-arm64/claude" \
   "$claude_sha" "$scratch/claude" /usr/local/bin/claude
 fetch_pinned "https://github.com/herdrdev/herdr/releases/download/v$herdr_version/herdr-linux-aarch64" \
   "$herdr_sha" "$scratch/herdr" /usr/local/bin/herdr
-install -o root -g root -m 0755 "$scratch/codex-aarch64-unknown-linux-musl" /usr/local/bin/codex
 install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
 install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
