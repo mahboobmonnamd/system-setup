@@ -10,7 +10,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu; others commented |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu, LockMyKeyboard (macOS 26+); others commented |
 | `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
@@ -73,7 +73,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
 | google-chrome, google-drive, discord, visual-studio-code, loop, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
-| appcleaner, ngrok, raspberry-pi-imager, browserino, lock-my-keyboard | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
+| appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
 `direnv`, `mise` and similar shell hooks now activate only when the tool is present.
@@ -99,3 +99,5 @@ The previous `Brewfile.work` (Colima and Slack on top of a broad base; Colima is
 ## Before the reset
 
 `make check PROFILE=personal` lists installed packages that the manifests do not track. Software installed outside Homebrew does not appear; review `/Applications` and decide on each deliberately.
+
+LockMyKeyboard is installed by the personal profile on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).
