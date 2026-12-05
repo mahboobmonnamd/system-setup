@@ -337,6 +337,27 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "malformed"):
                 self.vm.storage_status("1001")
 
+    def test_busy_guest_keeps_existing_stamp_and_refuses_provision(self):
+        stamp = self.vm.root / "provision.sha256"
+        stamp.write_text("previous")
+        stamp.chmod(0o600)
+        with patch.object(self.vm, "provision_assets", return_value={"provision.sh": b"new"}), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.provision()
+            lima.assert_not_called()
+        self.assertEqual(stamp.read_text(), "previous")
+
+    def test_busy_guest_refuses_ordinary_stop(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.stop()
+            lima.assert_not_called()
+
     def test_failed_provision_cannot_admit_agent(self):
         with patch.object(self.vm, "state", return_value="Running"):
             with self.assertRaisesRegex(devctl.HostError, "provision"):
@@ -345,6 +366,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_provision_does_not_publish_before_guest_health_succeeds(self):
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "lima"), \
                 patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("late failure")):
             with self.assertRaisesRegex(devctl.HostError, "late failure"):
@@ -358,6 +380,7 @@ class HostPolicyTests(unittest.TestCase):
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "report_provision_failure"), \
                 patch.object(self.vm, "lima", side_effect=failure) as lima:
             with self.assertRaisesRegex(devctl.HostError, "timed out"):
