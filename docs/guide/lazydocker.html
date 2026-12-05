@@ -13,7 +13,7 @@
   <div class="layout">
     <nav class="nav" aria-label="Guide">
       <a class="nav-brand" href="index.html">system-setup<span>muscle-memory guide</span></a>
-      <p class="nav-label">Start</p><ul><li><a href="../index.html">← Documentation home</a></li></ul>
+      <p class="nav-label">Start</p><ul><li><a href="../index.html#global-search">← Search docs &amp; commands</a></li></ul>
       <ul>
         <li><a href="index.html" data-page="index">Hub</a></li>
       </ul>
@@ -56,7 +56,7 @@
         </header>
 
         <section>
-          <h2>Built-in help</h2>
+          <h2 id="built-in-help">Built-in help</h2>
           <div class="toolbar">
             <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
@@ -72,7 +72,7 @@
         </section>
 
         <section>
-          <h2>Start with these 5</h2>
+          <h2 id="start-with-these-5">Start with these 5</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Keys / command</th><th>Action</th></tr>
@@ -88,7 +88,7 @@
         </section>
 
         <section>
-          <h2>Next</h2>
+          <h2 id="next">Next</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Keys / command</th><th>Action</th></tr>
@@ -111,7 +111,7 @@
         </section>
 
         <section>
-          <h2>Common flows</h2>
+          <h2 id="common-flows">Common flows</h2>
           <ol class="flows">
             <li>
               <strong>Tail logs for a misbehaving container</strong>
@@ -129,7 +129,7 @@
         </section>
 
         <section>
-          <h2>Reach for this instead</h2>
+          <h2 id="reach-for-this-instead">Reach for this instead</h2>
           <ul class="instead">
             <li><span class="old">docker ps && docker logs -f</span><span class="arrow">→</span><span class="new">lzd → select → m</span></li>
             <li><span class="old">docker exec -it … sh</span><span class="arrow">→</span><span class="new">lzd → Shift+E</span></li>
@@ -138,7 +138,7 @@
         </section>
 
         <section>
-          <h2>Drills</h2>
+          <h2 id="drills">Drills</h2>
           <ul class="drills">
             <li>Open OrbStack, run any container (<code>docker run -d nginx</code>), open <code>lzd</code>, find it, open logs, stop it. <span class="hint">All from the TUI.</span></li>
             <li>Without looking at <kbd>?</kbd>, visit each panel by number and land back on containers. <span class="hint">Muscle for panel awareness.</span></li>

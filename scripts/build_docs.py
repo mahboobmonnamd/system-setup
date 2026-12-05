@@ -2,6 +2,8 @@
 """Build the static documentation site from the repository's Markdown sources."""
 import argparse
 import hashlib
+from html.parser import HTMLParser
+import json
 import html
 from pathlib import Path
 import re
@@ -14,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/mahboobmonnamd/system-setup"
 SECTIONS = {
     "Get started": [("README.md", "install.html", "Installation"), ("docs/development-modes.md", "development-modes.html", "Development modes"), ("docs/applications.md", "applications.html", "Applications")],
-    "Daily work": [("docs/operating-guide.md", "operating-guide.html", "Operating guide"), ("docs/guest-workspace.md", "guest-workspace.html", "Guest workspaces"), ("docs/agent-workflow.md", "agent-workflow.html", "Agent workflow"), ("docs/mcp.md", "mcp.html", "Optional MCP tools"), ("desktop/macos/README.md", "monitor.html", "Mac monitor"), ("DOTFILES.md", "dotfiles.html", "Dotfiles")],
+    "Daily work": [("docs/operating-guide.md", "operating-guide.html", "Operating guide"), ("docs/guest-workspace.md", "guest-workspace.html", "Guest workspaces"), ("docs/agent-workflow.md", "agent-workflow.html", "Agent workflow"), ("docs/mcp.md", "mcp.html", "Optional MCP tools"), ("docs/ai-toolkit.md", "ai-toolkit.html", "AI development toolkit"), ("desktop/macos/README.md", "monitor.html", "Mac monitor"), ("DOTFILES.md", "dotfiles.html", "Dotfiles")],
     "Safety & recovery": [("docs/reset.md", "reset.html", "Backup and recovery"), ("docs/isolated-development.md", "isolated-development.html", "Guest isolation"), ("vm/SPEC.md", "guest-contract.html", "Guest security contract"), ("docs/workflow-qualification.md", "workflow-qualification.html", "Qualification"), ("docs/development-reliability.md", "development-reliability.html", "Reliability checklist")],
 }
 
@@ -94,7 +96,7 @@ def render(source, route, sections, routes, branch):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} — System Setup</title><link rel="stylesheet" href="assets/docs.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a href="start.html">Get started</a><a href="daily.html">Daily use</a><a href="reference.html">Reference</a><a href="{GITHUB}">GitHub ↗</a></nav></header>
+<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a href="index.html#global-search">Search &amp; commands</a><a href="start.html">Setup guide</a><a href="guide/">Terminal keys</a><a href="{GITHUB}">GitHub ↗</a></nav></header>
 <div class="docs-layout">
 <div><button type="button" class="nav-toggle" aria-controls="docs-nav" aria-expanded="false">Browse documentation</button>
 <nav id="docs-nav" class="sidebar" aria-label="Documentation"><label for="doc-filter">Find a document</label><input type="search" id="doc-filter" placeholder="Filter topics…">{"".join(navigation)}</nav></div>
@@ -105,12 +107,89 @@ def render(source, route, sections, routes, branch):
 </div><script src="assets/docs.js" defer></script></body></html>'''
 
 
+class SearchPage(HTMLParser):
+    """Index visible article/guide sections and command snippets without navigation."""
+
+    def __init__(self, route):
+        super().__init__(convert_charrefs=True)
+        self.route = route
+        self.in_main = False
+        self.heading = None
+        self.step_id = None
+        self.title = route
+        self.section = ""
+        self.fragment = ""
+        self.words = []
+        self.entries = []
+
+    def flush(self):
+        text = " ".join(" ".join(self.words).split())
+        if text:
+            self.entries.append({"title": self.title, "section": self.section or self.title,
+                                 "url": self.route + ("#" + self.fragment if self.fragment else ""),
+                                 "text": text})
+        self.words = []
+
+    def handle_starttag(self, tag, attrs):
+        fields = dict(attrs)
+        if tag == "main":
+            self.in_main = True
+        if self.in_main and tag == "details" and fields.get("id"):
+            self.step_id = fields["id"]
+        if self.in_main and (tag in ("h1", "h2", "h3") or (tag == "summary" and self.step_id)):
+            self.flush()
+            self.heading = (tag, fields.get("id", "") if tag != "summary" else self.step_id, [])
+
+    def handle_data(self, text):
+        if not self.in_main:
+            return
+        if self.heading:
+            self.heading[2].append(text)
+        else:
+            self.words.append(text)
+
+    def handle_endtag(self, tag):
+        if self.heading and tag == self.heading[0]:
+            kind, fragment, words = self.heading
+            label = " ".join(" ".join(words).split())
+            if kind == "h1":
+                self.title = label
+            self.section = label
+            self.fragment = fragment
+            self.heading = None
+        if tag == "details" and self.step_id:
+            self.flush()
+            self.step_id = None
+            self.section = self.title
+            self.fragment = ""
+        if tag == "main":
+            self.flush()
+            self.in_main = False
+
+
+def write_search_index(output, routes):
+    entries = []
+    paths = [output / "index.html", *(output / route for route in routes)]
+    paths += sorted((output / "guide").glob("*.html"))
+    paths += [output / name for name in ("start.html", "daily.html", "recover.html")]
+    for page in paths:
+        if not page.is_file():
+            continue
+        parser = SearchPage(page.relative_to(output).as_posix())
+        parser.feed(page.read_text(encoding="utf-8"))
+        entries.extend(parser.entries)
+    (output / "assets/search-index.json").write_text(
+        json.dumps(entries, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8"
+    )
+
+
 def render_pages(output, branch):
     sections = {group: [entry for entry in entries if (ROOT / entry[0]).is_file()]
                 for group, entries in SECTIONS.items()}
     routes = {(ROOT / source).resolve(): route for entries in sections.values() for source, route, _ in entries}
     for source, route in routes.items():
         (output / route).write_text(render(source, route, sections, routes, branch), encoding="utf-8")
+    write_search_index(output, routes.values())
 
 
 def build(output, branch):

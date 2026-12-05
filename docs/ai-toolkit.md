@@ -16,8 +16,10 @@ devshell
 ```
 
 The existing lifecycle lock refuses updates while managed guest sessions are
-active; finish or detach safely and close the relevant host sessions before
-retrying. No forced stop, VM reset or source checkout migration is needed.
+active. Finish and close active agent sessions, including detached Herdr panes,
+and close their host sessions before retrying. The host lock does not detect
+every detached guest process. No forced stop, VM reset or source checkout migration
+is needed.
 Existing MCP entries are preserved. The documentation entry is seeded once per
 client so a deliberate later removal remains respected.
 
