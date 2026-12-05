@@ -37,6 +37,10 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 ASSETS = {
     "workspace.py": REPO / "scripts/workspace.py",
+    "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
+    "zshrc": REPO / "stow/zsh/.zshrc",
+    **{name: REPO / "stow/zsh/.config/zsh" / name for name in (
+        "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh")},
     "github_credentials.py": REPO / "scripts/github_credentials.py",
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
@@ -658,7 +662,7 @@ class ManagedVM:
     def agent_args(self, args, uid):
         return self.admin_args(
             "/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
-            "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/bin/bash",
+            "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/usr/bin/zsh",
             f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
             "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
             "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
@@ -798,7 +802,7 @@ print(*map(int, subprocess.check_output(
             self.sync_clock()
             self.prepare_credentials(uid)
         if action == "shell":
-            return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
+            return self.run_agent(["/usr/bin/zsh", "-i"], uid, interactive=True)
         if action == "run":
             return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
                                   uid, interactive=True)
