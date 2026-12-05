@@ -28,7 +28,7 @@ fi
 export EZA_COLORS='da=38;5;245:sb=38;5;245:sn=38;5;245:uu=38;5;245:un=38;5;245:gu=38;5;245:gn=38;5;245'
 
 # Autosuggestions: light gray so they don't fight the Latte prompt
-export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=247'
+export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#74798b,italic'
 
 # Optional ripgrep config (create ~/.config/ripgrep/config if you want one)
 [[ -f "$HOME/.config/ripgrep/config" ]] && export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"

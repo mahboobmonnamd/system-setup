@@ -51,6 +51,11 @@ codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
 codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
 claude_version=2.1.332
 claude_sha=50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0
+starship_version=1.27.0
+starship_asset=starship-aarch64-unknown-linux-musl.tar.gz
+starship_sha=341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d
+mise_version=2026.12.3
+mise_sha=6bb0706a6a4b227ea8e8994b160e7ee9659ebc5c2d1105c5eb28f9300fa5cdec
 herdr_version=0.9.5
 herdr_sha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
 scratch=$(mktemp -d)
@@ -197,6 +202,15 @@ fetch_pinned() {
 }
 
 # Install the published, checksum-verified standalone CLIs as root-owned files.
+fetch_pinned "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-arm64" \
+  "$mise_sha" "$scratch/mise" /usr/local/bin/mise
+install -o root -g root -m 0755 "$scratch/mise" /usr/local/bin/mise
+fetch_pinned "https://github.com/starship/starship/releases/download/v$starship_version/$starship_asset" \
+  "$starship_sha" "$scratch/$starship_asset" "/var/cache/devbox/$starship_asset"
+install -D -m 0644 "$scratch/$starship_asset" "/var/cache/devbox/$starship_asset"
+tar -C "$scratch" -xzf "$scratch/$starship_asset" --no-same-owner --no-same-permissions starship
+install -o root -g root -m 0755 "$scratch/starship" /usr/local/bin/starship
+install -D -o root -g root -m 0644 "$assets/starship.toml" /usr/local/share/devbox/starship.toml
 fetch_pinned "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset" \
   "$codex_sha" "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
 install -D -m 0644 "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
@@ -305,6 +319,11 @@ if shared not in result.stdout.splitlines():
 DEVBOX_DOTFILES
 # Also use Zsh for new Herdr panes and login shells.
 usermod -s /usr/bin/zsh agent
+as_agent /usr/local/bin/mise --version >/dev/null
+as_agent /usr/local/bin/starship --version >/dev/null
+for name in zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh; do
+  as_agent /usr/bin/zsh -n "/usr/local/share/devbox/dotfiles/$name"
+done
 # Docker clients talk to the agent's own rootless Podman through a user socket.
 as_agent systemctl --user enable --now podman.socket
 # shellcheck disable=SC2016

@@ -127,3 +127,5 @@ After updating this repository, run `make host-config`, reload Zsh, and enter `d
 - [Reset and recovery](docs/reset.md).
 
 Use a plain cmux tab for guest access, not host Herdr; clipboard protection must be verified on your Mac. Never commit credentials or personal identity files.
+
+See [light shell, cloud sessions and UI testing](docs/agent-workflow.md) for the shared Zsh profile, mise, clipboard tests and macOS shortcuts.

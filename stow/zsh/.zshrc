@@ -108,6 +108,9 @@ if (( $+commands[fzf] )); then
   unset _fzf_init
 fi                            # Ctrl-T, Alt-C, **<Tab>
 (( $+commands[atuin] )) && eval "$(atuin init zsh --disable-up-arrow)"    # Ctrl-R history search
+if [[ $OSTYPE == linux* && -r /usr/local/share/devbox/starship.toml ]]; then
+  export STARSHIP_CONFIG=/usr/local/share/devbox/starship.toml
+fi
 (( $+commands[starship] )) && eval "$(starship init zsh)"                    # the prompt — keep last
 
 if [[ $OSTYPE == linux* && -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
