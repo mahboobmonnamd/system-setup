@@ -52,7 +52,10 @@ class ClipboardTests(unittest.TestCase):
     def test_direct_lease_and_focus_are_required_for_paste(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            with patch.object(clipboard, "focused", return_value=SURFACE):
+            owner = dict(pid=1, group=1, leader=1, parent=2)
+            with patch.object(clipboard, "focused", return_value=SURFACE), \
+                    patch.object(clipboard, "foreground_connection", return_value=owner), \
+                    patch.object(clipboard, "still_foreground", return_value=True):
                 with self.assertRaises(ValueError):
                     clipboard.capture(root)
                 with clipboard.direct_connection(root, SURFACE):
@@ -74,6 +77,30 @@ class ClipboardTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         clipboard.deliver(root, target, IMAGE)
                     query.assert_not_called()
+
+    def test_nested_tty_and_background_jobs_cannot_register(self):
+        with patch.object(clipboard.os, "isatty", return_value=True), \
+                patch.object(clipboard.os, "ttyname", return_value="/dev/ttys001"), \
+                patch.object(clipboard.os, "getpgrp", return_value=99), \
+                patch.object(clipboard.os, "tcgetpgrp", return_value=98) as foreground, \
+                patch.object(clipboard.os, "getsid", return_value=50), \
+                patch.object(clipboard, "ps", return_value="100"), \
+                patch.object(clipboard, "application_pids", return_value=[42]) as apps, \
+                patch.object(clipboard, "focused", return_value=SURFACE):
+            self.assertIsNone(clipboard.foreground_connection(SURFACE))
+            foreground.return_value = 99
+            self.assertIsNone(clipboard.foreground_connection(SURFACE))
+            apps.return_value = [100]
+            self.assertEqual(clipboard.foreground_connection(SURFACE)["group"], 99)
+
+    def test_suspended_or_backgrounded_connection_fails_revalidation(self):
+        owner = dict(pid=33, group=33, leader=22, parent=11)
+        with patch.object(clipboard.os, "getsid", return_value=22), \
+                patch.object(clipboard, "ps", side_effect=["11", "33 33 T+"]):
+            self.assertFalse(clipboard.still_foreground(owner))
+        with patch.object(clipboard.os, "getsid", return_value=22), \
+                patch.object(clipboard, "ps", side_effect=["11", "33 99 S"]):
+            self.assertFalse(clipboard.still_foreground(owner))
 
     def test_target_script_contains_no_enter_or_clipboard_replacement(self):
         self.assertIn("terminal id targetID", clipboard.PASTE)

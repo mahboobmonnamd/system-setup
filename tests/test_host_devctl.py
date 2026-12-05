@@ -824,6 +824,23 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
                 self.vm.dispatch("paste-image", [])
 
+    def test_cmux_target_captured_before_lifecycle_admission(self):
+        from unittest.mock import Mock
+        helper = Mock()
+        events = []
+        helper.capture.side_effect = lambda root: events.append("capture") or ("original", "token")
+        def dispatch(*args, **kwargs):
+            events.append("dispatch")
+            self.assertEqual(kwargs["clipboard_target"], ("original", "token"))
+            return 0
+        with patch.object(devctl.platform, "system", return_value="Darwin"), \
+                patch.object(devctl.platform, "machine", return_value="arm64"), \
+                patch.object(devctl, "ManagedVM", return_value=self.vm), \
+                patch.object(devctl, "host_helper", return_value=helper), \
+                patch.object(self.vm, "dispatch", side_effect=dispatch):
+            self.assertEqual(devctl.main(["paste-image", "--cmux"]), 0)
+        self.assertEqual(events, ["capture", "dispatch"])
+
     def test_cmux_clipboard_captures_before_transfer_and_validates_before_delivery(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
@@ -838,7 +855,8 @@ class HostPolicyTests(unittest.TestCase):
                 patch.object(devctl, "clipboard_png", side_effect=lambda: events.append("image") or b"png"), \
                 patch.object(self.vm, "lima", side_effect=lambda *args, **kwargs:
                              events.append("transfer") or subprocess.CompletedProcess([], 0, path)):
-            self.vm.dispatch("paste-image", ["cmux"])
+            target = helper.capture(self.vm.root)
+            self.vm.dispatch("paste-image", ["cmux"], clipboard_target=target)
         self.assertEqual(events, ["capture", "image", "transfer", "deliver"])
         helper.deliver.assert_called_once_with(self.vm.root, ("surface", "generation"), path.decode())
 

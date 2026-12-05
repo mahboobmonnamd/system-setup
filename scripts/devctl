@@ -1294,7 +1294,7 @@ print(*map(int, subprocess.check_output(
         return navigation.clean_targets(json.loads(result.stdout))
 
     def dispatch(self, action, args, task=None, force=False, destination=None,
-                 admitted_uid=None, since=None, task_names=False):
+                 admitted_uid=None, since=None, task_names=False, clipboard_target=None):
         if action == "up":
             self.up()
             return 0
@@ -1325,7 +1325,8 @@ print(*map(int, subprocess.check_output(
             return 0
         if action == "paste-image":
             clipboard = host_helper("cmux_clipboard") if args == ["cmux"] else None
-            target = clipboard.capture(self.root) if clipboard else None
+            if clipboard and clipboard_target is None:
+                raise HostError("Missing original cmux input target")
             data = clipboard_png()
             result = self.lima(*self.agent_args(["/usr/bin/python3", "-I", "-c", CLIP_RECEIVER], uid),
                                input_bytes=data, capture=True, timeout=30)
@@ -1334,7 +1335,7 @@ print(*map(int, subprocess.check_output(
             if not re.fullmatch(expected, path):
                 raise HostError("Guest returned an invalid image path")
             if clipboard:
-                clipboard.deliver(self.root, target, path.decode("ascii"))
+                clipboard.deliver(self.root, clipboard_target, path.decode("ascii"))
             else:
                 print(path.decode("ascii"))
             return 0
@@ -1486,6 +1487,11 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
+    # Capture the surface before guest admission or other potentially slow work.
+    clipboard_target = None
+    if parsed.action == "paste-image" and parsed.cmux:
+        owned_directory(vm.root, private=True)
+        clipboard_target = host_helper("cmux_clipboard").capture(vm.root)
     if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
         setup_credentials(parsed.owner, parsed.operation)
         return 0
@@ -1519,7 +1525,8 @@ def main(argv):
             return 0
         return vm.dispatch(parsed.action, ["cmux"] if parsed.action == "paste-image" and parsed.cmux else getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination,
-                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False))
+                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False),
+                           clipboard_target=clipboard_target)
 
 
 if __name__ == "__main__":
