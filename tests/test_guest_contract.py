@@ -122,6 +122,20 @@ class GuestContractTests(unittest.TestCase):
                       "docker compose version"):
             self.assertIn(check, accept)
 
+    def test_terminal_tools_are_provisioned_and_qualified(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        for name in ("atuin", "yazi", "lazygit"):
+            self.assertIn(f"install_cli_archive {name} ", provision)
+        for name in ("zoxide", "bat", "neovim", "eza"):
+            self.assertIn(name, provision.split("apt-get", 3)[-1])
+        self.assertIn("mise starship atuin zoxide yazi ya lazygit nvim bat eza", accept)
+        self.assertIn('auto_sync = false', (VM.parent / "stow/atuin/.config/atuin/config.toml").read_text())
+
+    def test_loop_is_default_personal_only(self):
+        self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
+        self.assertNotIn('\ncask "loop"', (VM.parent / "brew/Brewfile.work").read_text())
+
     def test_scripts_parse(self):
         for name in ("provision.sh", "accept.sh"):
             script = VM / name

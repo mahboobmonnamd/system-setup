@@ -37,6 +37,12 @@ sudo -n test ! -S /run/podman/podman.sock
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 run_agent herdr --version
+for tool in mise starship atuin zoxide yazi ya lazygit nvim bat eza; do
+  run_agent "$tool" --version
+done
+[[ $(stat -c '%u:%a' /usr/local/bin/{mise,starship,atuin,yazi,ya,lazygit} | sort -u) == 0:755 ]]
+test "$(readlink /usr/local/bin/bat)" = /usr/bin/batcat
+test "$(readlink /usr/local/bin/fd)" = /usr/bin/fdfind
 sudo -n systemctl is-active --quiet devbox-image-prune.timer
 # A task process runs in its own scope, so it can be listed and stopped.
 run_agent systemd-run --user --scope --quiet --collect -- true

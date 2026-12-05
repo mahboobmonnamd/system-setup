@@ -128,7 +128,7 @@ apt-get "${apt_options[@]}" install -y --no-install-recommends \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap \
   zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree \
-  zoxide bat neovim unzip file
+  zoxide bat neovim unzip file eza
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -230,8 +230,6 @@ install_cli_archive yazi "https://github.com/sxyazi/yazi/releases/download/v26.9
   "dd569daecaae914185f295634109295ccd25c1b42b02eb89a74f651970024f2e" "yazi-aarch64-unknown-linux-musl.zip"
 install_cli_archive lazygit "https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_arm64.tar.gz" \
   "9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db" "lazygit_0.67.0_linux_arm64.tar.gz"
-install_cli_archive eza "https://github.com/eza-community/eza/releases/download/v0.23.5/eza_aarch64-unknown-linux-gnu.tar.gz" \
-  "40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec" "eza_aarch64-unknown-linux-gnu.tar.gz"
 # Ubuntu names bat and fd differently; expose familiar command names without replacing standard utilities.
 ln -sfn /usr/bin/batcat /usr/local/bin/bat
 ln -sfn /usr/bin/fdfind /usr/local/bin/fd
