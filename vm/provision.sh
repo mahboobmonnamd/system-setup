@@ -369,6 +369,8 @@ fetch_pinned "https://github.com/herdrdev/herdr/releases/download/v$herdr_versio
 install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
 install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
+ln -sfn guest-workspace /usr/local/bin/workspace
+ln -sfn guest-workspace /usr/local/bin/ws
 # Git and gh share owner-specific in-memory caches; no token is persisted here.
 install -o root -g root -m 0755 "$assets/github_credentials.py" /usr/local/bin/devbox-github
 cat > /usr/local/bin/gh <<'DEVBOX_GH'
