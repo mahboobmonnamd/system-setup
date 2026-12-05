@@ -76,6 +76,10 @@ devctl run feature-one -- claude
 
 This refreshes GitHub credentials from Mac Keychain and attaches the terminal to the leased process.
 
+### Optional AI tools
+
+See [AI toolkit](ai-toolkit.md). Install tools once in an ordinary guest shell, then run analysis inside the leased checkout. Keep indexes per checkout, not in the shared Git object store or a global memory database.
+
 ## 4. Inspect, stop and finish
 
 | Command (Linux) | Purpose |
