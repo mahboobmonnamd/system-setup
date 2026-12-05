@@ -68,6 +68,8 @@ To keep your own version of an installed file, delete its `managed by system-set
 
 ## Daily use
 
+Ordinary development can use `mkdir -p ~/Developer`, `git clone` and Herdr directly. The managed task workflow below is optional for resource limits, cache separation and task lifecycle management. Plain clones are outside its limits and cleanup.
+
 Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
 
 ```sh
@@ -116,7 +118,7 @@ Enroll dedicated, revocable credentials after `qualify` passes. Never copy a hos
 
 - Claude Code: run `claude auth login`, open the printed URL on the Mac and paste the code back. For an API-billed project export a scoped `ANTHROPIC_API_KEY` instead.
 - Codex: `codex login --device-auth`, or pipe a scoped key to `codex login --with-api-key`. Verify with `codex login status`.
-- Git: set `git config --global user.name` and `user.email` in the guest. Use HTTPS with an expiring fine-grained token limited to the selected repository (Contents read to clone, write to push a task branch), stored on the Mac using `devctl credentials setup`. Each `devshell` or `devctl run` refreshes the guest's eight-hour Git credential cache via stdin after admission checks. The guest `gh` wrapper uses that cache for API access. Re-enter from the Mac when it expires. `devctl credentials clear` clears the guest cache but leaves the Mac Keychain item; the next entry re-provisions it. Agents sharing the guest account can read the token. Avoid `credential.helper store`, tokens in remote URLs and organization-wide access. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+- Git: set `git config --global user.name` and `user.email` in the guest. Use HTTPS with an expiring fine-grained token limited to the selected repository (Contents read to clone, write to push a task branch), stored on the Mac using `devctl credentials setup OWNER` for each resource owner. Existing users assign their original token using `devctl credentials migrate OWNER`; this does not need token re-entry. Each `devshell` or `devctl run` provisions owner-specific eight-hour caches via stdin. Git routes HTTPS requests by owner; gh uses `DEVBOX_GITHUB_OWNER=OWNER`, an explicit `--repo OWNER/REPO`, or the current origin. For API commands targeting a different owner from the current repository, select that owner explicitly. Re-enter from the Mac when caches expire. `devctl credentials clear` clears all guest caches, not the Keychain. All agents sharing the guest account can retrieve all provisioned tokens. Avoid `credential.helper store`, tokens in remote URLs and organization-wide access. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 
 Use one guest for repositories allowed to share data and credentials. Review changes from the trusted account; branch protection, independent review and deployment approval are server-side settings.
 
