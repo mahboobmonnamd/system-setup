@@ -88,6 +88,30 @@ class PagesTests(unittest.TestCase):
             self.assertIn("assets/docs.js?v=" + version("docs.js"), text)
             self.assertIn('data-search-version="' + version("search-index.json") + '"', text)
 
+    def test_sidebar_begins_with_installation(self):
+        from html.parser import HTMLParser
+        class Links(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.in_sidebar = False
+                self.links = []
+            def handle_starttag(self, tag, attrs):
+                fields = dict(attrs)
+                if tag == "nav" and ("sidebar" in fields.get("class", "").split() or
+                                     "nav" in fields.get("class", "").split()):
+                    self.in_sidebar = True
+                if self.in_sidebar and tag == "a" and "nav-brand" not in fields.get("class", "").split():
+                    self.links.append(fields.get("href"))
+            def handle_endtag(self, tag):
+                if tag == "nav":
+                    self.in_sidebar = False
+        for path in (ROOT / "docs").rglob("*.html"):
+            parser = Links()
+            parser.feed(path.read_text())
+            if parser.links:
+                expected = "../install.html" if path.parent.name == "guide" else "install.html"
+                self.assertEqual(parser.links[0], expected, path.name)
+
     def test_rendered_articles_match_their_sources(self):
         rendered = 0
         for page in (ROOT / "docs").glob("*.html"):
