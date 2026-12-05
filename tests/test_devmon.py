@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -146,6 +147,13 @@ class UsageTests(Temporary):
         devmon.statusline_record({**self.payload(12, 9, "idle"), "transcript_path": str(transcript)}, state, NOW)
         self.assertEqual(devmon.claude_limits(state)["five_hour"]["observed_at"], NOW)
 
+    def test_a_reading_of_unknown_age_is_not_dated_now(self):
+        transcript = self.base / "long.jsonl"
+        lines(transcript, claude_line("m1", NOW - 7200, 3), {"type": "user", "pad": "x" * devmon.TAIL_BYTES})
+        payload = {**self.payload(9, 5), "transcript_path": str(transcript)}
+        devmon.statusline_record(payload, self.paths["state"], NOW)
+        self.assertIsNone(devmon.claude_limits(self.paths["state"])["five_hour"])
+
     def test_an_idle_session_cannot_replace_a_newer_observation(self):
         state = self.paths["state"]
         devmon.statusline_record(self.payload(10, 5, "idle"), state, NOW)
@@ -239,6 +247,43 @@ class StatusLineSetupTests(Temporary):
         path.symlink_to(target)
         self.assertIn("link", self.setup_line())
         self.assertEqual(target.read_text(), "{}")
+
+    def test_pipes_and_unfaithful_json_are_left_alone_without_blocking(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        os.mkfifo(path)
+        with self.assertRaises(OSError):
+            self.setup_line()
+        path.unlink()
+        for text in ('{"a": 1e400}', '{"a": NaN}', '{"a": 1, "a": 2}'):
+            path.write_text(text)
+            self.assertIn("kept", self.setup_line())
+            self.assertEqual(path.read_text(), text)
+        path.write_text('{"name": "café"}', encoding="utf-8")
+        self.setup_line()
+        self.assertIn("café", path.read_text(encoding="utf-8"))
+        os.link(path, self.base / "second")
+        self.assertIn("hard linked", self.setup_line(remove=True))
+
+    def test_a_script_path_with_spaces_and_quotes_gives_a_working_command(self):
+        folder = self.base / "o'brien apps"
+        folder.mkdir()
+        script = folder / "devmon.py"
+        script.write_text("")
+        env = {**os.environ, "HOME": str(self.base), "CLAUDE_CONFIG_DIR": str(self.paths["claude"])}
+        subprocess.run([sys.executable, "-B", SCRIPTS / "devmon.py", "configure-statusline", "--script", script],
+                       check=True, env=env, capture_output=True)
+        command = self.settings()["statusLine"]["command"]
+        self.assertEqual(shlex.split(command), ["/usr/bin/python3", "-I", str(script), "statusline"])
+
+    def test_the_offer_is_made_once_even_when_your_status_line_is_kept(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        path.write_text('{"statusLine": {"command": "mine"}}')
+        self.setup_line(once=True)
+        path.write_text("{}")
+        self.setup_line(once=True)
+        self.assertEqual(self.settings(), {})
 
     def test_a_deleted_status_line_is_not_offered_again(self):
         self.setup_line(once=True)

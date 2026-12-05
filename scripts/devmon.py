@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import sys
@@ -188,6 +189,13 @@ def last_response_time(transcript, now):
     return None
 
 
+def reply_out_of_reach(transcript):
+    try:
+        return os.path.getsize(transcript) > TAIL_BYTES
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def statusline_record(payload, state, now):
     """Keep the subscription limits Claude Code passes to its status line command.
 
@@ -209,6 +217,7 @@ def statusline_record(payload, state, now):
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = directory / (hashlib.sha256(session.encode("utf-8", "replace")).hexdigest()[:24] + ".json")
     previous = load_json(target)
+    stored = windows
     api_ms = number(mapping(payload.get("cost")).get("total_api_duration_ms"))
     numbers = {name: [value["used_percent"], value["resets_at"]] for name, value in windows.items()}
     if previous:
@@ -221,7 +230,9 @@ def statusline_record(payload, state, now):
         if replied is not None:
             for value in windows.values():
                 value["observed_at"] = replied
-    write_json(target, {"api_ms": api_ms, "numbers": numbers, "windows": windows})
+        elif reply_out_of_reach(payload.get("transcript_path")):
+            stored = {}  # age unknown: wait for the session's next reply
+    write_json(target, {"api_ms": api_ms, "numbers": numbers, "windows": stored})
     for other in directory.glob("*.json"):
         try:
             if now - other.stat().st_mtime > KEEP_OBSERVATIONS:
@@ -243,7 +254,7 @@ def write_json(path, value, mode=None, indent=None):
     handle, temporary = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as output:
-            json.dump(value, output, indent=indent)
+            json.dump(value, output, indent=indent, allow_nan=False, ensure_ascii=not indent)
             if indent:
                 output.write("\n")
         if mode is not None:
@@ -619,29 +630,44 @@ def statusline(args):
     return 0
 
 
-def configure_statusline(command, remove=False, once=False, paths=None):
-    """Add or remove our status line in Claude Code's user settings, and nothing else.
+def finite(text):
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("number out of range")
+    return value
 
-    A status line you already have is kept, as is a settings file that is a link or
-    not valid JSON. With once, a status line you later delete is not added again.
-    """
-    paths = paths or locations()
-    settings = paths["claude"] / "settings.json"
-    marker = paths["state"] / "statusline-configured"
-    if once and marker.exists():
-        return "already offered once; left as it is"
+
+def unique(pairs):
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise ValueError("repeated key")
+    return value
+
+
+def reject(text):
+    raise ValueError(f"{text} is not JSON")
+
+
+def edit_statusline(settings, command, remove):
     if settings.is_symlink():
         return f"kept {settings}: it is a link"
     try:
-        text = settings.read_text(encoding="utf-8")
+        # Never blocks, even if a pipe was left where the file should be.
+        with open_regular(settings) as stream:
+            info = os.fstat(stream.fileno())
+            text = stream.read().decode("utf-8")
     except FileNotFoundError:
-        text = None
+        info, text = None, ""
+    if info and info.st_nlink > 1:
+        return f"kept {settings}: it is hard linked"
     try:
-        current = {} if text is None or not text.strip() else json.loads(text)
+        # Refuse anything that could not be written back faithfully.
+        current = json.loads(text, parse_float=finite, parse_constant=reject,
+                             object_pairs_hook=unique) if text.strip() else {}
     except (ValueError, RecursionError):
         current = None
     if not isinstance(current, dict):
-        return f"kept {settings}: it is not a JSON object"
+        return f"kept {settings}: it is not a plain JSON object"
     existing = current.get("statusLine")
     ours = mapping(existing).get("command") == command
     if remove:
@@ -650,16 +676,29 @@ def configure_statusline(command, remove=False, once=False, paths=None):
         del current["statusLine"]
         result = f"removed the status line from {settings}"
     elif ours:
-        result = "status line already set"
+        return "status line already set"
     elif existing is not None:
         return f"kept your own status line in {settings}; see the workspace guide to record limits from it"
     else:
         current["statusLine"] = {"type": "command", "command": command}
         result = f"added the status line to {settings}"
-    if remove or not ours:
-        settings.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        mode = settings.stat().st_mode & 0o777 if text is not None else 0o600
-        write_json(settings, current, mode=mode, indent=2)
+    settings.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    mode = stat.S_IMODE(info.st_mode) if info else 0o600
+    write_json(settings, current, mode=mode, indent=2)
+    return result
+
+
+def configure_statusline(command, remove=False, once=False, paths=None):
+    """Add or remove our status line in Claude Code's user settings, and nothing else.
+
+    A status line you already have is kept, as is a settings file that cannot be safely
+    rewritten. With once, the offer is made a single time, whatever came of it.
+    """
+    paths = paths or locations()
+    marker = paths["state"] / "statusline-configured"
+    if once and marker.exists():
+        return "already offered once; left as it is"
+    result = edit_statusline(paths["claude"] / "settings.json", command, remove)
     if once:
         marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         marker.touch()
@@ -677,14 +716,17 @@ def main(argv=None):
     combined.add_argument("--state", type=Path, help="remember the last guest report and sent alerts here")
     setup = commands.add_parser("configure-statusline",
                                 help="add our status line to Claude Code's settings if it has none")
-    setup.add_argument("--command", required=True, dest="line")
+    which = setup.add_mutually_exclusive_group(required=True)
+    which.add_argument("--command", dest="line", help="the status line command")
+    which.add_argument("--script", type=Path, help="run this copy of devmon.py with macOS's Python")
     change = setup.add_mutually_exclusive_group()
     change.add_argument("--remove", action="store_true", help="remove it, if it is still ours")
     change.add_argument("--once", action="store_true", help="never add it again after the first time")
     args = parser.parse_args(argv)
     if args.action == "configure-statusline":
+        line = args.line or f"/usr/bin/python3 -I {shlex.quote(str(args.script.absolute()))} statusline"
         try:
-            print(configure_statusline(args.line, remove=args.remove, once=args.once))
+            print(configure_statusline(line, remove=args.remove, once=args.once))
         except (OSError, UnicodeError) as error:
             print(f"devmon: could not change the Claude Code settings: {error}", file=sys.stderr)
             return 1

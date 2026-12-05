@@ -14,9 +14,10 @@ fi
 source_dir=$(cd "$(dirname "$0")" && pwd -P)
 repo=$(cd "$source_dir/../.." && pwd -P)
 app="${DEST:-$HOME/Applications}/DevMonitor.app"
+[[ $app == /* ]] || app="$PWD/$app"
 identifier=io.github.system-setup.devmonitor
 # Claude Code reports subscription limits only to a status line command.
-status_line="/usr/bin/python3 -I '$app/Contents/Resources/devmon.py' statusline"
+installed_script="$app/Contents/Resources/devmon.py"
 mode=${1:-}
 case $mode in ""|--mac-only|--uninstall) ;; *) echo "Unknown option: $mode" >&2; exit 2 ;; esac
 
@@ -29,7 +30,8 @@ if [[ -e $app ]]; then
   fi
 fi
 if [[ $mode == --uninstall ]]; then
-  /usr/bin/python3 -I "$repo/scripts/devmon.py" configure-statusline --remove --command "$status_line"
+  /usr/bin/python3 -I "$repo/scripts/devmon.py" configure-statusline --remove --script "$installed_script" ||
+    echo "Remove the statusLine entry from your Claude Code settings by hand." >&2
   rm -rf -- "$app"
   echo "Removed $app. Settings remain in ~/Library/Application Support/DevMonitor."
   exit 0
@@ -55,6 +57,6 @@ mkdir -p "$(dirname "$app")"
 rm -rf -- "$app"
 mv "$bundle" "$app"
 echo "Installed $app"
-/usr/bin/python3 -I "$app/Contents/Resources/devmon.py" configure-statusline --command "$status_line" ||
+/usr/bin/python3 -I "$installed_script" configure-statusline --script "$installed_script" ||
   echo "Claude limits on this Mac stay unavailable until its status line is set; see desktop/macos/README.md." >&2
 echo "Start it with: open \"$app\"  (quit a running copy first)"
