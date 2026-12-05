@@ -61,6 +61,11 @@ class ToolkitTests(unittest.TestCase):
             self.assertEqual(self.run_tool(*args).returncode, 2)
         self.assertFalse((self.home / "calls").exists())
 
+    def test_status_reports_failed_listing(self):
+        path = self.bin / "claude"
+        path.write_text("#!/bin/sh\nexit 1\n")
+        self.assertEqual(self.run_tool("status").returncode, 1)
+
     def test_status(self):
         self.assertEqual(self.run_tool("status").returncode, 0)
         self.assertEqual(self.calls(), ["claude mcp list", "codex mcp list", "uv tool list"])

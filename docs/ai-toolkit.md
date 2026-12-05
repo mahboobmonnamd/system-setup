@@ -45,7 +45,29 @@ make ai-toolkit ARGS='install serena VERSION'
 make ai-toolkit ARGS='install graphify VERSION'
 ```
 
-The official packages are serena-agent and graphifyy. Use the upstream CLI help
+The official packages are serena-agent and graphifyy.
+Installation alone does not register either tool. Inside the intended checkout,
+after reviewing the installed version's help, enable Serena for Claude locally:
+
+```sh
+claude mcp add --scope local serena -- serena start-mcp-server --context=claude-code --project-from-cwd
+```
+
+For Codex, the native MCP registry is user-level; only add a cwd-relative server
+if you want it available in every checkout, and verify the active project each time:
+
+```sh
+codex mcp add serena -- serena start-mcp-server --context=codex --project-from-cwd
+```
+
+Do not add either command over an existing entry. Graphify integration is a
+separate, explicit choice: if you want its upstream skill (not a custom skill),
+review it and run `graphify install --project --platform codex` (or
+`--platform claude`) from the intended task checkout, then use `/graphify .`.
+Check generated files and permissions before accepting them; don't enable an
+automatic refresh hook during the pilot. Alternatively inspect `graphify --help`
+for standalone commands supported by that release.
+ Use the upstream CLI help
 and inspect release documentation before enabling integration. Prefer Serena's
 project-from-cwd mode and project/task-scoped settings; never activate an unrelated
 checkout. Graphify's optional upstream skill is not installed automatically.
