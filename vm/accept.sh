@@ -57,6 +57,8 @@ fi
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
 # Browser smoke: run the trusted Chrome as agent, force namespace sandbox,
 # and verify an actual rendered screenshot without requiring network or Node.
+# Variables are intentionally expanded by the unprivileged child shell.
+# shellcheck disable=SC2016
 run_agent bash -ec '
   test ! -w /opt/google/chrome
   test ! -w /opt/google/chrome/chrome

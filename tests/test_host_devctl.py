@@ -22,7 +22,9 @@ loader.exec_module(devctl)
 
 class HostPolicyTests(unittest.TestCase):
     def setUp(self):
-        home = tempfile.TemporaryDirectory()
+        # Darwin's per-user TMPDIR may exceed the Lima Unix socket limit.
+        # Use a short private fixture path; leave the production guard active.
+        home = tempfile.TemporaryDirectory(prefix="dbx-", dir="/tmp")
         self.addCleanup(home.cleanup)
         self.vm = devctl.ManagedVM(Path(home.name))
         self.scratch = Path(home.name)
