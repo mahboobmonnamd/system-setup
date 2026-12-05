@@ -97,7 +97,7 @@ ws top --once       # one report, also used when output is not a terminal
 ws top --interval 10 --no-storage
 ```
 
-Meters turn yellow when use reaches 80% or a limit has 20% left, and red at 95% or 5% left; set `NO_COLOR` for plain text. Containers are named by `podman ps`.
+Meters turn yellow when use reaches 80% or a limit has 20% left, and red at 95% or 5% left; set `NO_COLOR` for plain text. Containers are named by `podman ps`, which `ws top` runs only while containers are running; Podman may maintain its own runtime files when asked.
 
 `ws top` is read-only. It takes no lease and creates nothing; use the commands above to stop or finish tasks.
 

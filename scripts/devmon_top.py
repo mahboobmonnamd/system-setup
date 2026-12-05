@@ -26,6 +26,7 @@ CONTAINER = re.compile(r"^(.*?/(?:libpod|docker)-(?!conmon-)([0-9a-f]{12})[0-9a-
 CONTAINER_HELPER = re.compile(r"/libpod-conmon-")
 STORAGE_INTERVAL = 300
 USAGE_INTERVAL = 30
+NAME_RETRY = 60  # seconds before asking Podman again about a container it did not name
 GIT_FILE_LIMIT = 64 * 1024
 BAR = re.compile(r"\[([█░]+)\] (\d+)%( left)?")
 HEADINGS = ("Linux workspace monitor", "WORKSPACES", "LEASED PROCESSES", "OUTSIDE TASK LEASES", "PROVIDER USAGE")
@@ -47,7 +48,7 @@ class System:
         """Short ID to name from rootless Podman, or None when it cannot be asked."""
         try:
             result = subprocess.run(["podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"],
-                                    capture_output=True, text=True, timeout=5)
+                                    capture_output=True, text=True, timeout=2)
         except (OSError, subprocess.TimeoutExpired):
             return None
         if result.returncode:
@@ -295,15 +296,17 @@ class Collector:
     def __init__(self, ws, root, system=None, with_names=False):
         self.ws, self.root, self.system = ws, root, system or System()
         self.previous = None
-        self.with_names, self.names, self.asked = with_names, {}, set()
+        self.with_names, self.names, self.asked, self.asked_at = with_names, {}, set(), 0.0
 
-    def name_containers(self, boxes):
-        """Ask Podman only when a container appears that has not been asked about."""
+    def name_containers(self, boxes, at):
+        """Ask Podman when a new container appears, and only occasionally about unnamed ones."""
         ids = {box["id"] for box in boxes}
-        if self.with_names and ids - self.asked:
+        if self.with_names and (ids - self.asked or
+                                (ids - set(self.names) and at - self.asked_at >= NAME_RETRY)):
             found = self.system.container_names()
+            self.asked, self.asked_at = ids, at
             if found is not None:
-                self.names, self.asked = found, ids
+                self.names = found
         for box in boxes:
             box["name"] = self.names.get(box["id"])
 
@@ -370,7 +373,7 @@ class Collector:
                           "cpu": group_cpu(path), "memory": sample["memory"],
                           "working_set": sample["working_set"], "memory_limit": sample["memory_limit"],
                           "unlimited": sample["unlimited"]})
-        self.name_containers(boxes)
+        self.name_containers(boxes, at)
         outside = {}
         for name in ("user", "system", "containers-helper"):
             members = [p for p in processes.values() if p["class"] == name]
@@ -550,10 +553,10 @@ def usage_lines(devmon, found, now):
             if state == "expired":
                 lines.append(start + f"unknown (reset since seen {seen} ago)")
                 continue
-            left = devmon.remaining_percent(value)
+            left = int(devmon.remaining_percent(value))  # one figure for text, warning and colour
             reset = time.strftime("%a %H:%M", time.localtime(value["resets_at"]))
             mark = ", STALE" if state == "stale" else ""
-            lines.append(start + f"{bar(left)} {int(left)}% left  resets {reset}  "
+            lines.append(start + f"{bar(left)} {left}% left  resets {reset}  "
                          f"seen {seen} ago{mark}{warning(left)}")
         today = provider["tokens_today"]
         lines.append("          today, observed here: " + (

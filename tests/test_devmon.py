@@ -474,6 +474,25 @@ class MonitorTests(Temporary):
         self.assertEqual((snapshot["containers"][0]["name"], len(calls)), ("postgres-dev", 1))
         self.assertIn("postgres-dev", "\n".join(top.render(snapshot, None, [], devmon, NOW)))
 
+    def test_a_failing_podman_is_not_asked_on_every_refresh(self):
+        system = FakeSystem(self.base, self.units)
+        calls = []
+        system.container_names = lambda: calls.append(1)
+        collector = top.Collector(workspace, self.root, system, with_names=True)
+        for _ in range(3):
+            collector.sample()
+        self.assertEqual(len(calls), 1)
+        system.now += top.NAME_RETRY
+        collector.sample()
+        self.assertEqual(len(calls), 2)
+
+    def test_warning_agrees_with_the_displayed_figure(self):
+        found = [{"id": "claude", "tokens_today": None, "limits": {
+            "five_hour": devmon.window(94.6, NOW + 600, NOW), "weekly": devmon.window(79.5, NOW + 600, NOW)}}]
+        five, week = top.usage_lines(devmon, found, NOW)[:2]
+        self.assertTrue("5% left" in five and "at or below 5%" in five, five)
+        self.assertTrue("20% left" in week and "at or below 20%" in week, week)
+
     def test_totals_never_ask_podman_and_list_tasks_only_on_request(self):
         system = FakeSystem(self.base, self.units)
         system.container_names = lambda: self.fail("podman was asked")
