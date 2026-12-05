@@ -493,7 +493,10 @@ class HostPolicyTests(unittest.TestCase):
         # The Docker CLI formula is Apache-2.0; the Docker Desktop app is not free for every employer.
         self.assertFalse(work & {'cask "orbstack"', 'cask "docker"', 'cask "docker-desktop"',
                                  'cask "tailscale-app"', 'cask "discord"', 'cask "google-drive"',
-                                 'cask "brave-browser"', 'brew "hashicorp/tap/terraform"'})
+                                 'cask "brave-browser"'})
+        # Explicit work-profile decision: employer-approved Terraform, not OpenTofu.
+        self.assertIn('brew "hashicorp/tap/terraform"', active("Brewfile.work"))
+        self.assertNotIn('brew "opentofu"', work)
         # Colima runs a VM, so a company laptop gets an engine only after IT approves one.
         # Each Mac has one Docker engine: no second engine or bundled CLI is installed beside it.
         self.assertFalse(work & {'brew "colima"', 'brew "podman"', 'brew "docker"'})
