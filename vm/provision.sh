@@ -151,7 +151,7 @@ systemctl mask docker.service docker.socket containerd.service
 apt_update
 apt_install \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
-  dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
+  dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git gnupg iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap \
   zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree \
   zoxide bat neovim unzip file eza
@@ -172,6 +172,52 @@ install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict \
   /etc/apparmor.d/bwrap-userns-restrict
 apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
+
+# Google Chrome stable ARM64: APT verifies signed metadata and package hashes.
+# Trust only the published active Google primary key, scoped to its repository.
+# https://www.google.com/linuxrepositories/
+mkdir -m 0700 "$scratch/chrome-gnupg"
+curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+  --proto '=https' --proto-redir '=https' \
+  https://dl.google.com/linux/linux_signing_key.pub -o "$scratch/google-key.asc"
+gpg --batch --homedir "$scratch/chrome-gnupg" --import "$scratch/google-key.asc"
+gpg --batch --homedir "$scratch/chrome-gnupg" \
+  --export EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796 > "$scratch/google-chrome.gpg"
+test -s "$scratch/google-chrome.gpg"
+install -D -o root -g root -m 0644 "$scratch/google-chrome.gpg" /etc/apt/keyrings/devbox-google-chrome.gpg
+# Keep Google from supplying unrelated Ubuntu packages.
+cat > /etc/apt/preferences.d/devbox-google-chrome <<'PREF'
+Package: google-chrome-stable
+Pin: origin dl.google.com
+Pin-Priority: 500
+
+Package: *
+Pin: origin dl.google.com
+Pin-Priority: -1
+PREF
+# Prevent Chrome's maintainer scripts from adding a second unscoped source.
+printf 'repo_add_once="false"\nrepo_reenable_on_distupgrade="false"\n' > /etc/default/google-chrome
+printf '%s\n' 'deb [arch=arm64 signed-by=/etc/apt/keyrings/devbox-google-chrome.gpg] https://dl.google.com/linux/chrome/deb/ stable main' \
+  > /etc/apt/sources.list.d/devbox-google-chrome.list
+apt_update
+apt_install google-chrome-stable
+# The Ubuntu stock Chrome profile attaches to the root-owned ELF executable.
+# If absent, install the equivalent application-specific namespace allowance.
+if [[ ! -f /etc/apparmor.d/chrome ]]; then
+  cat > /etc/apparmor.d/chrome <<'PROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+profile chrome /opt/google/chrome/chrome flags=(unconfined) {
+  userns,
+}
+PROFILE
+fi
+apparmor_parser -r /etc/apparmor.d/chrome
+[[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
+test -x /opt/google/chrome/chrome
+[[ $(stat -c '%u:%g' /opt/google/chrome/chrome) == 0:0 ]]
+# Use namespace sandboxing, not a privileged setuid helper.
+chmod u-s /opt/google/chrome/chrome-sandbox
 
 # The package can enable system-wide socket activation. Keep only the
 # user's daemonless Podman CLI and user-scoped units available.

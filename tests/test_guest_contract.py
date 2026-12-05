@@ -149,6 +149,17 @@ class GuestContractTests(unittest.TestCase):
         for name in "libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation fonts-noto-color-emoji libfontconfig1 libfreetype6".split():
             self.assertIn(name, provision)
  
+    def test_browser_sandbox_uses_trusted_chrome(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        self.assertIn("EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796", provision)
+        self.assertIn("signed-by=/etc/apt/keyrings/devbox-google-chrome.gpg", provision)
+        self.assertIn("profile chrome /opt/google/chrome/chrome", provision)
+        self.assertIn("apparmor_parser -r /etc/apparmor.d/chrome", provision)
+        self.assertIn("run_agent unshare --user", accept)
+        self.assertIn("--disable-setuid-sandbox", accept)
+        self.assertNotIn("--no-sandbox", accept)
+
     def test_loop_is_default_personal_only(self):
         self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
         self.assertNotIn('\ncask "loop"', (VM.parent / "brew/Brewfile.work").read_text())

@@ -55,6 +55,26 @@ if [[ ! $limit =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 [[ $(< /proc/sys/kernel/apparmor_restrict_unprivileged_userns) == 1 ]]
+# Browser smoke: run the trusted Chrome as agent, force namespace sandbox,
+# and verify an actual rendered screenshot without requiring network or Node.
+run_agent bash -ec '
+  test ! -w /opt/google/chrome
+  test ! -w /opt/google/chrome/chrome
+  test ! -u /opt/google/chrome/chrome-sandbox
+  work=$(mktemp -d)
+  trap "rm -rf -- \"$work\"" EXIT
+  timeout 60 /opt/google/chrome/chrome --headless --disable-setuid-sandbox \
+    --disable-gpu --no-first-run --no-default-browser-check \
+    --user-data-dir="$work/profile" --screenshot="$work/probe.png" \
+    "data:text/html,<h1>Devbox browser smoke</h1>"
+  test -s "$work/probe.png"
+  file "$work/probe.png" | grep -q "PNG image data"
+'
+# A normal unprivileged binary must still be denied a new user namespace.
+if run_agent unshare --user --map-root-user true >/dev/null 2>&1; then
+  echo "Unexpected general user namespace permission" >&2
+  exit 1
+fi
 probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
   XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
