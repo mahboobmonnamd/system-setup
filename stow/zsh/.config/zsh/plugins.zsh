@@ -1,3 +1,10 @@
+# Linux uses distribution packages; never download plugins on shell startup.
+if [[ $OSTYPE == linux* ]]; then
+  [[ ! -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]] || source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+  # Highlighting is loaded at the end of .zshrc on Linux.
+  return 0
+fi
+
 # Plugins, loaded by zinit. Each `zinit light <repo>` pulls a GitHub repo the
 # first time (cached after that) and sources it.
 
