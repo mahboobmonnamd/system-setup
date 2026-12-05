@@ -10,6 +10,8 @@ Install macOS updates, enable FileVault and install Command Line Tools:
 xcode-select --install
 ```
 
+On macOS 26+, the common host profile includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make bootstrap`; obtain employer approval on work Macs.
+
 After the installer finishes:
 
 ```sh
@@ -26,8 +28,6 @@ make personal  # OR make work (company-approved software only)
 make macos
 exec zsh -l
 ```
-
-On macOS 26+, the personal profile also includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`.
 
 Use a reviewed revision. Personal installs OrbStack and OpenTofu; work installs Terraform, with optional company-approved applications. No package is automatically uninstalled. See [application choices](docs/applications.md) and [reset/recovery](docs/reset.md).
 
