@@ -68,6 +68,8 @@ To keep your own version of an installed file, delete its `managed by system-set
 
 ## Daily use
 
+`devshell` starts or creates the managed VM when necessary, applies current provisioning when idle, checks admission, refreshes credentials and opens Linux. Multiple ready sessions may coexist; an update requires existing host guest connections to close. `devup` remains available for startup without a shell. No active session is automatically terminated.
+
 Ordinary development can use `mkdir -p ~/Developer`, `git clone` and Herdr directly. The managed task workflow below is optional for resource limits, cache separation and task lifecycle management. Plain clones are outside its limits and cleanup.
 
 Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
