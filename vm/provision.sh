@@ -46,6 +46,31 @@ apt_update() {
   done
 }
 
+# Retry only dpkg lock contention; other failures remain visible and fail closed.
+# Three 120-second attempts plus two short sleeps, within the host timeout.
+apt_install() {
+  local output status attempt
+  for ((attempt=1; attempt<=3; attempt++)); do
+    if output=$(LC_ALL=C apt-get "${apt_options[@]}" install -y --no-install-recommends "$@" 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    if ! grep -Eq 'Unable to acquire the dpkg frontend lock|Could not get lock /var/lib/dpkg/lock(-frontend)?' <<< "$output"; then
+      printf '%s\n' "$output" >&2
+      return "$status"
+    fi
+    if (( attempt == 3 )); then
+      printf '%s\n' "$output" | tail -n 8 >&2
+      echo "Package manager remains busy; retry devshell after the update completes." >&2
+      return "$status"
+    fi
+    echo "Ubuntu package manager busy; retrying installation ($attempt/3)." >&2
+    sleep 5
+  done
+}
+
 codex_version=0.174.0
 codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
 codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
@@ -94,7 +119,7 @@ mv -fT /etc/resolv.conf.devbox /etc/resolv.conf
 
 if ! command -v nft >/dev/null; then
   apt_update
-  apt-get "${apt_options[@]}" install -y --no-install-recommends nftables
+  apt_install nftables
 fi
 nft --check -f "$assets/nftables.conf"
 install -m 0644 "$assets/nftables.conf" /etc/nftables.conf
@@ -123,7 +148,7 @@ systemctl mask docker.service docker.socket containerd.service
 # netavark and aardvark-dns are only recommendations of Podman, but without them
 # Compose services cannot reach each other by name.
 apt_update
-apt-get "${apt_options[@]}" install -y --no-install-recommends \
+apt_install \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap \
