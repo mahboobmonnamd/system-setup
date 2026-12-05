@@ -78,6 +78,16 @@ class PagesTests(unittest.TestCase):
             if fragment:
                 self.assertIn(fragment, Page(target).ids)
 
+    def test_asset_urls_are_versioned_for_each_release(self):
+        docs = ROOT / "docs"
+        assets = docs / "assets"
+        version = lambda name: hashlib.sha256((assets / name).read_bytes()).hexdigest()[:12]
+        for page in docs.glob("*.html"):
+            text = page.read_text()
+            self.assertIn("assets/docs.css?v=" + version("docs.css"), text)
+            self.assertIn("assets/docs.js?v=" + version("docs.js"), text)
+            self.assertIn('data-search-version="' + version("search-index.json") + '"', text)
+
     def test_rendered_articles_match_their_sources(self):
         rendered = 0
         for page in (ROOT / "docs").glob("*.html"):

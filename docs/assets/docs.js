@@ -1,4 +1,5 @@
 (() => {
+  const script = document.currentScript;
   document.documentElement.classList.add("js");
   const toggle = document.querySelector(".nav-toggle");
   const nav = document.querySelector(".sidebar");
@@ -50,8 +51,8 @@
     }
   });
   if (search && results && status) {
-    const script = document.querySelector('script[src$="assets/docs.js"]');
     const indexURL = new URL("search-index.json", script.src);
+    if (script.dataset.searchVersion) indexURL.searchParams.set("v", script.dataset.searchVersion);
     let entries = null;
     let generation = 0;
     const index = () => entries || (entries = fetch(indexURL).then(response => {
