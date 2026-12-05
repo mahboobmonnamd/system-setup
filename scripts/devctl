@@ -36,6 +36,7 @@ FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 ASSETS = {
+    "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
     "workspace.py": REPO / "scripts/workspace.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
     "starship.toml": REPO / "stow/starship/.config/starship.toml",

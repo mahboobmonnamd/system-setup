@@ -135,6 +135,15 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn("mise starship atuin zoxide yazi ya lazygit nvim bat eza", accept)
         self.assertIn('auto_sync = false', (VM.parent / "stow/atuin/.config/atuin/config.toml").read_text())
 
+    def test_guest_editor_and_indexed_suggestion_style(self):
+        provision = (VM / "provision.sh").read_text()
+        editor = (VM / "nvim-guest.lua").read_text()
+        self.assertIn('nvim-guest.lua', provision)
+        self.assertIn('init.vim', provision)
+        self.assertIn('<leader>gg', editor)
+        self.assertIn('lazygit', editor)
+        self.assertIn("fg=243,italic", (VM.parent / "stow/zsh/.config/zsh/exports.zsh").read_text())
+
     def test_loop_is_default_personal_only(self):
         self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
         self.assertNotIn('\ncask "loop"', (VM.parent / "brew/Brewfile.work").read_text())

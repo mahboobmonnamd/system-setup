@@ -358,7 +358,7 @@ as_agent() {
 }
 # Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
 install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles
-for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh atuin.toml; do
+for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh atuin.toml nvim-guest.lua; do
   install -o root -g root -m 0644 "$assets/$name" "/usr/local/share/devbox/dotfiles/$name"
 done
 # Keep user-owned files; only seed missing links and a marked source line.
@@ -379,6 +379,11 @@ for name in ("exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.
         target.symlink_to(source / name)
     elif not target.is_symlink() or target.readlink() != source / name:
         print(f"Kept existing {target}")
+
+nvim = home / ".config/nvim"
+nvim.mkdir(parents=True, exist_ok=True)
+if not os.path.lexists(nvim / "init.lua") and not os.path.lexists(nvim / "init.vim"):
+    (nvim / "init.lua").symlink_to(source / "nvim-guest.lua")
 
 atuin = home / ".config/atuin"
 atuin.mkdir(parents=True, exist_ok=True)
