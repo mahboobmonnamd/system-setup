@@ -447,6 +447,8 @@ def check_busy_archive(driver, task, home):
             destination = home / name
             result = dev(driver, *args, str(destination), check=False)
             require(result.returncode != 0 and not destination.exists(), "Busy archive was admitted")
+            require(b"Guest processes are still active" in result.stderr,
+                    f"Archive refused for an unexpected reason: {result.stderr!r}")
             guest(driver, "systemctl", "--user", "is-active", "--quiet", unit)
     finally:
         guest(driver, "systemctl", "--user", "stop", unit)
