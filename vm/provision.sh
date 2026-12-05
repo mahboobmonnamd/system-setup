@@ -156,6 +156,16 @@ apt_install \
   zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree \
   zoxide bat neovim unzip file eza
 
+# Playwright Chromium runtime dependencies for Ubuntu 24.04 ARM64.
+# Source: microsoft/playwright packages/playwright-core/src/server/registry/nativeDeps.ts.
+# Browser downloads stay project/user-owned; no root execution of npm scripts.
+apt_install \
+  libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 \
+  libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
+  libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 \
+  libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+  fonts-liberation fonts-noto-color-emoji libfontconfig1 libfreetype6
+
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
 install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict \

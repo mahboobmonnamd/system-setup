@@ -144,6 +144,11 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn('lazygit', editor)
         self.assertIn("fg=blue,underline", (VM.parent / "stow/zsh/.config/zsh/exports.zsh").read_text())
 
+    def test_chromium_runtime_dependencies_are_provisioned(self):
+        provision = (VM / "provision.sh").read_text()
+        for name in "libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 fonts-liberation fonts-noto-color-emoji libfontconfig1 libfreetype6".split():
+            self.assertIn(name, provision)
+ 
     def test_loop_is_default_personal_only(self):
         self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
         self.assertNotIn('\ncask "loop"', (VM.parent / "brew/Brewfile.work").read_text())
