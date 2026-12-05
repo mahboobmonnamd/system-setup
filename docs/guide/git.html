@@ -56,6 +56,21 @@
         </header>
 
         <section>
+          <h2>First setup after a Mac reset</h2>
+          <p>The Mac is the trusted human environment; the isolated Linux guest has separate credentials. Do not sign coding agents into the Mac merely to configure Git.</p>
+          <ol class="flows">
+            <li><strong>Mac SSH:</strong> from the setup checkout run <code>make stow PACKAGES=ssh</code> then <code>./scripts/git_setup.sh personal</code>. Use a passphrase. Add only the public key at <a href="https://github.com/settings/ssh/new">GitHub SSH keys</a> as both Authentication and Signing. Verify with <code>ssh -T git@github.com</code>; a successful GitHub greeting still exits with status 1.</li>
+            <li><strong>Mac identity:</strong> change the HTTPS origin to the appropriate SSH alias using <code>git remote set-url origin git@github.com:OWNER/REPO.git</code>. Check <code>git whoami</code> and <code>git fetch origin</code>. No fallback global author is intentional.</li>
+            <li><strong>Mac API access:</strong> <code>gh auth login --hostname github.com --git-protocol ssh --web</code>, then <code>gh auth status</code>. CLI API credentials are separate from SSH; keep them on the Mac.</li>
+            <li><strong>Linux guest:</strong> qualify before enrolling credentials. Set <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "Your GitHub email"</code> inside the guest only. Use the verified GitHub email or account-specific noreply address. These set authorship, not authentication.</li>
+            <li><strong>Guest HTTPS:</strong> create an expiring <a href="https://github.com/settings/personal-access-tokens/new">fine-grained token</a> for the actual repository owner, only selected repositories, Contents read/write, Pull requests read/write if needed, Metadata read; add Issues or Actions read only as required (Issues write only when needed). Do not grant Administration, Secrets or Workflows by default. Enter the token at Git's password prompt. Never embed it in a URL, tracked file, shell history or agent prompt. Do not copy SSH keys, host CLI credentials or Keychain data. The current guest does not ship gh; use host gh or the web UI for PRs until a scoped guest CLI workflow is provisioned.</li>
+            <li><strong>Cloud integrations:</strong> review Claude and Codex individually at <a href="https://github.com/settings/installations">Installed GitHub Apps</a> (also the repository owner's organization settings). Choose only selected repositories, review requested permissions, and revoke unused access. App access and local guest Git authentication are independent; one does not constrain the other. Never sync the trusted host gh token to a cloud coding agent.</li>
+          </ol>
+          <p class="tip">Use a disposable repository for initial tests. Require PR reviews and CI on protected branches and remove bypass privileges from agent identities where feasible. A PAT inherits the owning user's authority within its selected scope; it does not enforce feature-branch-only writes. All guest agents under the same Linux account can access credentials provided to that account. No credentials belong in this public setup repository.</p>
+          <p>References: <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens">GitHub tokens</a> · <a href="https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps">GitHub App access</a> · <a href="https://cli.github.com/manual/gh_auth_login">gh authentication</a>.</p>
+        </section>
+
+        <section>
           <h2>Built-in help</h2>
           <div class="toolbar">
             <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
