@@ -47,7 +47,8 @@ Requires permission to run VMs, Rosetta and at least 40 GiB free. Guest: 4 CPUs,
 ```sh
 softwareupdate --install-rosetta --agree-to-license
 make vm
-devup
+devshell
+exit
 devqualify
 ```
 
@@ -76,7 +77,6 @@ Replace OWNER with the GitHub resource owner; repeat setup for each personal acc
 From a plain cmux tab on the Mac:
 
 ```sh
-devup
 devshell
 ```
 
@@ -111,10 +111,12 @@ Cleanup removes released caches, not source checkouts. Preserve and review work 
 | `make health` | Read-only storage and worktree inventory |
 | `make macos` | System preferences and manual security checklist |
 | `devstatus` | VM readiness and storage |
+| `devup` | Start/update without opening a shell (optional) |
+| `devctl logs` | Recent provisioning diagnostics |
 | `devqualify` | Security checks |
 | `devctl stop` | Stop guest after closing sessions |
 
-After updating this repository, run `make host-config`, reload Zsh, and run `devup` to apply guest provisioning changes. Do not discard dirty local files.
+After updating this repository, run `make host-config`, reload Zsh, and enter `devshell` to apply guest provisioning changes. Close existing guest connections first if an update is needed. Do not discard dirty local files.
 
 ## Read before running autonomous agents
 
