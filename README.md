@@ -54,7 +54,7 @@ devqualify
 Stop if qualification fails. Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for selected repositories only, with Contents read/write and Pull requests read/write as needed. On the Mac:
 
 ```sh
-devctl credentials setup
+devctl credentials setup OWNER
 devshell
 ```
 
@@ -65,11 +65,11 @@ git config --global user.name "Your Name"
 git config --global user.email "Your GitHub email"
 claude auth login
 codex login --device-auth
-gh auth status
+DEVBOX_GITHUB_OWNER=OWNER gh auth status
 exit
 ```
 
-The token is saved in Mac Keychain and copied via stdin into an eight-hour guest memory cache when you enter `devshell` or use `devctl run`. No host SSH keys or Keychain are mounted. Re-enter from the Mac to refresh; `devctl credentials clear` clears only the guest cache. Agents sharing the guest account can read that token. Review cloud GitHub App access separately and protect main branches.
+Replace OWNER with the GitHub resource owner; repeat setup for each personal account or organization. Existing single-token users run `devctl credentials migrate OWNER` once instead of re-entering their token. Tokens are saved in Mac Keychain and copied via stdin into owner-specific eight-hour guest caches on entry. Git selects by repository URL; gh selects by `--repo`, origin or explicit `DEVBOX_GITHUB_OWNER`. Outside a repo specify the owner. `devctl credentials list` shows owners only; `devctl credentials clear` clears guest caches. All agents sharing the guest account can retrieve all provisioned tokens. Review cloud GitHub App access separately and protect main branches.
 
 ## 4. Daily development
 
@@ -84,15 +84,17 @@ Inside Linux:
 
 ```sh
 herdr --session development
-guest-workspace start https://github.com/OWNER/REPO.git task-one
-guest-workspace run task-one -- bash
+mkdir -p ~/Developer
+cd ~/Developer
+git clone https://github.com/OWNER/REPO.git
+cd REPO
 git switch -c feature/task-one
 claude  # or codex
 ```
 
 Claude defaults to opusplan (Opus in plan mode, Sonnet for execution); the Haiku reader subagent handles delegated reading. Codex roles use Astra for complex decisions, Sol for implementation and Luna for focused reading. Delegation is advisory and model availability depends on your account.
 
-Use separate Herdr panes for separate tasks. Press Ctrl-b then ? for help. Exit the agent and leased shell before releasing the task:
+Use separate Herdr panes for separate tasks. Press Ctrl-b then ? for help. For autonomous jobs requiring task resource limits and cache cleanup, optionally use `guest-workspace` (see the operating guide). Exit the agent and leased shell before releasing a managed task:
 
 ```sh
 guest-workspace finish task-one
