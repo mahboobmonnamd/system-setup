@@ -387,7 +387,7 @@ class ManagedVM:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def enter_shell(self):
+    def enter_shell(self, reconnect=False):
         """Reuse a ready guest under shared locks; otherwise start it exclusively."""
         owned_directory(self.root, create=True, private=True)
         # Never upgrade a shared flock in place: release both before requesting
@@ -396,11 +396,17 @@ class ManagedVM:
             if self.instance_dir.exists():
                 self.prepare_layout()
                 try:
-                    self.require_ready()
+                    if reconnect:
+                        self.require_ready(allow_pending=True)
+                    else:
+                        self.require_ready()
                 except HostError:
-                    pass
+                    if reconnect:
+                        raise
                 else:
-                    return self.dispatch("shell", [])
+                    return self.dispatch("reconnect" if reconnect else "shell", [])
+        if reconnect:
+            raise HostError("No running guest to reconnect to; run devctl up explicitly.")
         try:
             with self.lock("up"):
                 self.up()
@@ -516,13 +522,22 @@ class ManagedVM:
         return digest(json.dumps({name: digest(data) for name, data in assets.items() if name != "herdr.toml"},
                                  sort_keys=True).encode("ascii"))
 
-    def require_ready(self):
+    def require_ready(self, allow_pending=False):
         if self.state() != "Running":
             raise HostError("The managed guest is stopped. Run devctl up.")
         stamp = self.root / "provision.sha256"
-        if (not owned_file(stamp, optional=True) or
-                stamp.read_text(encoding="ascii").strip() != self.provision_digest(self.provision_assets())):
+        if not owned_file(stamp, optional=True):
             raise HostError("The managed guest needs provisioning. Run devctl up.")
+        if stamp.read_text(encoding="ascii").strip() != self.provision_digest(self.provision_assets()):
+            if not allow_pending:
+                raise HostError("The managed guest needs provisioning. Run devctl up.")
+            # Only reconnect to an already admitted guest. Verify the current
+            # shipped firewall and account policy before permitting any command.
+            # Do not treat a pending upgrade as successful provisioning.
+            uid = self.ready_in_guest()
+            print("Guest update pending; reconnecting without provisioning. "
+                  "Run devctl up during an idle maintenance window.", file=sys.stderr)
+            return uid
         return self.ready_in_guest()
 
     def logs(self):
@@ -923,7 +938,7 @@ print(*map(int, subprocess.check_output(
                 self.require_guest_idle()
             self.archive(task, destination, self.agent_uid())
             return 0
-        uid = self.require_ready()
+        uid = self.require_ready(allow_pending=True) if action == "reconnect" else self.require_ready()
         if action == "paste-image":
             data = clipboard_png()
             result = self.lima(*self.agent_args(["/usr/bin/python3", "-I", "-c", CLIP_RECEIVER], uid),
@@ -936,10 +951,10 @@ print(*map(int, subprocess.check_output(
             return 0
         if action == "credentials":
             return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
-        if action in {"shell", "run"}:
+        if action in {"shell", "reconnect", "run"}:
             self.sync_clock()
             self.prepare_credentials(uid)
-        if action == "shell":
+        if action in {"shell", "reconnect"}:
             return self.run_agent(["/usr/bin/zsh", "-i"], uid, interactive=True)
         if action == "run":
             return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
@@ -971,6 +986,7 @@ def parse_args(argv):
                           ("status", "show guest state and disk use"),
                           ("logs", "show the last 80 provisioning log lines"),
                           ("shell", "start or update if needed, then open an unprivileged guest shell"),
+                          ("reconnect", "attach to an admitted running guest without updating"),
                           ("qualify", "run the guest security checks"),
                           ("paste-image", "copy a Mac clipboard image into the running guest")):
         subcommands.add_parser(command, help=text)
@@ -1021,6 +1037,8 @@ def main(argv):
         return 0
     if parsed.action == "shell":
         return vm.enter_shell()
+    if parsed.action == "reconnect":
+        return vm.enter_shell(reconnect=True)
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
