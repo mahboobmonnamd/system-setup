@@ -27,8 +27,8 @@ fi
 # eza metadata tones (dates/sizes stay muted on light bg)
 export EZA_COLORS='da=38;5;245:sb=38;5;245:sn=38;5;245:uu=38;5;245:un=38;5;245:gu=38;5;245:gn=38;5;245'
 
-# Autosuggestions: distinctive ANSI red and underline on light terminals.
-export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=red,underline'
+# Autosuggestions: distinctive ANSI blue and underline on light terminals.
+export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=blue,underline'
 
 # Optional ripgrep config (create ~/.config/ripgrep/config if you want one)
 [[ -f "$HOME/.config/ripgrep/config" ]] && export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"

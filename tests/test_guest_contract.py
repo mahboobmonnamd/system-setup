@@ -142,7 +142,7 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn('init.vim', provision)
         self.assertIn('<leader>gg', editor)
         self.assertIn('lazygit', editor)
-        self.assertIn("fg=red,underline", (VM.parent / "stow/zsh/.config/zsh/exports.zsh").read_text())
+        self.assertIn("fg=blue,underline", (VM.parent / "stow/zsh/.config/zsh/exports.zsh").read_text())
 
     def test_loop_is_default_personal_only(self):
         self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
