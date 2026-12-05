@@ -5,11 +5,6 @@
 cask "bitwarden"
 cask "brave-browser"
 cask "obsidian"
-# macOS 26+; review and explicitly trust this third-party cask before installation.
-if MacOS.version >= :tahoe
-  tap "mahboobmonnamd/lock-my-keyboard", "https://github.com/mahboobmonnamd/lock-my-keyboard"
-  cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"
-end
 
 # Container engine, secrets, backup and infrastructure tools.
 cask "orbstack"     # Docker engine with its own docker, compose and buildx CLIs; amd64 via Rosetta
