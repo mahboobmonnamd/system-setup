@@ -127,12 +127,13 @@ class WorkspaceTests(WorkspaceFixture):
             self.assertIn(b"Nested Git checkout", result.stderr)
             self.assertFalse(result.stdout)
 
-    def test_single_archive_refuses_worktree_beside_checkout(self):
+    def test_archives_refuse_worktree_beside_checkout(self):
         checkout = self.start()
         self.git(checkout, "worktree", "add", "-b", "side", str(checkout.parent / "second"))
-        result = subprocess.run(self.command("export", "task"), env=self.env, capture_output=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertFalse(result.stdout)
+        for args in (("export", "task"), ("export-all",)):
+            result = subprocess.run(self.command(*args), env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
 
     def test_restore_rejects_invalid_archive_members_and_checksums(self):
         def make_tar(entries):

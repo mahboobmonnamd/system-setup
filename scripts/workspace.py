@@ -522,6 +522,15 @@ def require_no_nested_git(checkout):
             raise WorkspaceError(f"Nested Git checkout must be backed up separately: {root}")
 
 
+def require_no_auxiliary_git(base):
+    for sibling in base.iterdir():
+        if sibling.name in {"checkout", "cache", "lease"} or sibling.is_symlink() or not sibling.is_dir():
+            continue
+        if os.path.lexists(sibling / ".git"):
+            raise WorkspaceError(f"Nested Git checkout must be backed up separately: {sibling}")
+        require_no_nested_git(sibling)
+
+
 def export(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
@@ -536,11 +545,7 @@ def export(args, root, task):
             raise WorkspaceError("The Git directory is stored elsewhere; copy it out of the guest by hand")
         require_no_scratch_worktree(root, args.task)
         require_no_nested_git(checkout)
-        for sibling in base.iterdir():
-            if sibling.name not in {"checkout", "cache", "lease"} and sibling.is_dir() and not sibling.is_symlink():
-                if os.path.lexists(sibling / ".git"):
-                    raise WorkspaceError(f"Nested Git checkout must be backed up separately: {sibling}")
-                require_no_nested_git(sibling)
+        require_no_auxiliary_git(base)
         if registered_worktrees(checkout, include_missing=True):
             raise WorkspaceError("This clone has a linked worktree; back up the repository and all links together")
         gitdir = checkout / ".git"
@@ -560,6 +565,8 @@ def require_self_contained_git(checkout, gitdir):
         raise WorkspaceError("Explicit core.worktree, promisor objects or unreadable Git configuration")
     if any(os.path.lexists(gitdir / "objects/info" / name) for name in ("alternates", "http-alternates")):
         raise WorkspaceError("Git objects are borrowed from outside the task's archived object store")
+    if os.path.lexists(gitdir / "modules"):
+        raise WorkspaceError("Git submodule metadata must be backed up separately")
 
 
 def check_archive_tree(root, entries, excluded, gitdirs):
@@ -604,6 +611,7 @@ def export_all(root, root_fd):
             if not marker("active", task):
                 raise WorkspaceError(f"Incomplete task {name}; recover it separately")
             require_no_scratch_worktree(root, name, any_repository=True)
+            require_no_auxiliary_git(root / name)
         # Refuse external registered worktrees or borrowed object stores.
         repositories = []
         if (root / ".repositories").exists():
