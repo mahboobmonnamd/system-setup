@@ -70,7 +70,7 @@ To keep your own version of an installed file, delete its `managed by system-set
 
 `devshell` starts or creates the managed VM when necessary, applies current provisioning when idle, checks admission, refreshes credentials and opens Linux. Multiple ready sessions may coexist; an update requires existing host guest connections to close. `devup` remains available for startup without a shell. No active session is automatically terminated.
 
-Ordinary development can use `mkdir -p ~/Developer`, `git clone` and Herdr directly. The managed task workflow below is optional for resource limits, cache separation and task lifecycle management. Plain clones are outside its limits and cleanup.
+Ordinary development can use `mkdir -p ~/Developer`, `git clone` and Herdr directly. Prefer registered worktree tasks for autonomous development; see the [workspace guide](guest-workspace.md) for registration, short `ws` commands and linked-worktree backup limitations. The legacy independent-clone workflow below remains supported for single-task archives and resource management. Plain clones are outside its limits and cleanup.
 
 Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
 
@@ -184,7 +184,7 @@ The environment assignment applies to that invocation only. Do not export it glo
 | Reclaim released build caches now | `guest-workspace clean --min-age-days 0` (otherwise daily, after seven days) |
 | Copy a closed task to the Mac | `./scripts/devctl archive TASK NEW-FILE.tar.gz` |
 
-Nothing deletes a checkout for you. `finish` releases a task and `clean` removes only its build cache; the source stays. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell, using the path `guest-workspace list` prints. `finish` and `clean` refuse while the cache holds a directory with a `.git` file, such as a linked worktree, because it may hold work.
+Nothing deletes a checkout for you. For linked worktrees, use Git's worktree removal after verifying all work is saved; never remove the shared repository while dependent checkouts exist. `devctl archive` supports independent clones only and refuses linked worktrees; back up their common repository and all linked trees together. `finish` releases a task and `clean` removes only its build cache; the source stays. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell, using the path `guest-workspace list` prints. `finish` and `clean` refuse while the cache holds a directory with a `.git` file, such as a linked worktree, because it may hold work.
 
 Each task run is limited to 75% of guest memory and 8192 processes.
 
