@@ -85,8 +85,10 @@ herdr --session development
 guest-workspace start https://github.com/OWNER/REPO.git task-one
 guest-workspace run task-one -- bash
 git switch -c feature/task-one
-claude --model opusplan  # or codex
+claude  # or codex
 ```
+
+Claude defaults to opusplan (Opus in plan mode, Sonnet for execution); the Haiku reader subagent handles delegated reading. Codex roles use Astra for complex decisions, Sol for implementation and Luna for focused reading. Delegation is advisory and model availability depends on your account.
 
 Use separate Herdr panes for separate tasks. Press Ctrl-b then ? for help. Exit the agent and leased shell before releasing the task:
 
