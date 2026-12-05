@@ -267,6 +267,27 @@ module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: t
 
 No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](docs/agent-workflow.md).
 
+### Paste Mac screenshots into Linux agents
+
+Normal text paste remains Cmd+V. cmux may paste a Mac-local `/var/folders/...` image path that Linux cannot read. For screenshots, copy the image on Mac, open a separate plain Mac terminal tab and run:
+
+```sh
+image_path=$(devctl paste-image) && printf '%s' "$image_path" | pbcopy
+```
+
+Return to the desired Claude or Codex prompt and press Cmd+V. Submit the prompt with your question. The pasted path now refers to a real PNG inside Linux. It is not necessarily displayed as an inline image token by the agent.
+
+Optional keyboard shortcut: in macOS Shortcuts, create a shortcut named "Paste image into Linux", add Run Shell Script with the following command, and assign Cmd+Shift+V if available:
+
+```sh
+image_path=$("$HOME/Developer/system-setup/scripts/devctl" paste-image) &&
+  printf '%s' "$image_path" | /usr/bin/pbcopy
+```
+
+Adjust the checkout path if necessary. Invoke the shortcut, wait for it to finish, then press Cmd+V in the intended agent pane. This deliberately replaces the Mac clipboard image with the guest pathname only after successful transfer; it does not type into or submit a prompt automatically. If the shortcut conflicts with an existing app shortcut, pick another key combination. Do not run it from Linux.
+
+The command transfers only an explicitly requested PNG (up to 20 MiB) into a private temporary guest directory outside repositories. It requires a running, admitted guest. No guest-to-host clipboard reads, shared mounts or continuous synchronization are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished; the OS may clean temporary files, but no specific retention interval is guaranteed. Verify on your own Mac with a recognizable screenshot and ask the agent to describe it; a visible pathname alone does not prove the image was read.
+
 ## 6. Verify the restored setup
 
 - [ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.

@@ -609,6 +609,47 @@ class HostPolicyTests(unittest.TestCase):
                 if status:
                     self.assertIn(str(override), result.stderr)
 
+    def test_clipboard_image_uses_binary_guest_input_and_validated_path(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        data = devctl.PNG_HEADER + b"fixture"
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        with self.vm.lock("shell"), self.vm.lock("paste-image"), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(devctl, "clipboard_png", return_value=data), \
+                patch.object(self.vm, "lima", return_value=subprocess.CompletedProcess([], 0, path + b"\n")) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(self.vm.dispatch("paste-image", []), 0)
+            self.assertEqual(lima.call_args.kwargs["input_bytes"], data)
+            self.assertEqual(printed.getvalue().strip(), path.decode())
+            lima.return_value.stdout = b"/etc/passwd"
+            with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
+                self.vm.dispatch("paste-image", [])
+
+    def test_clipboard_receiver_writes_private_unique_images_and_rejects_non_images(self):
+        import sys
+        # Use a fixture-specific directory instead of the real user's /tmp inbox.
+        receiver = devctl.CLIP_RECEIVER.replace('Path("/tmp")', f'Path({str(self.scratch)!r})')
+        data = devctl.PNG_HEADER + b"fixture"
+        def receive(payload):
+            return subprocess.run([sys.executable, "-I", "-c", receiver], input=payload,
+                                  capture_output=True)
+        first = receive(data)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        path = Path(first.stdout.decode().strip())
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertNotEqual(receive(data).stdout, first.stdout)
+        self.assertNotEqual(receive(b"text").returncode, 0)
+        self.assertEqual(len(list(path.parent.iterdir())), 2)
+
+    def test_clipboard_host_rejects_non_png(self):
+        with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, b"dGV4dA==", b"")):
+            with self.assertRaisesRegex(devctl.HostError, "Expected a PNG"):
+                devctl.clipboard_png()
+
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             devctl.parse_args(["exec", "true"])
