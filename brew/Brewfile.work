@@ -1,7 +1,36 @@
-# Brewfile.work — extras for the work machine only.
-#
-# Enterprise-safe open-source alternatives when personal/PDP tooling is not
-# appropriate for commercial use. Docker CLI stays in Brewfile.base.
-brew "colima"       # MIT container VM (OSS alternative to OrbStack on work)
+# Company laptop only (make work). Terraform is source available (BUSL-1.1).
+# A licence is not your employer's approval: confirm
+# against company policy. docs/applications.md records the check.
+# Never give a guest or agent the container engine socket.
 
-cask "slack"
+# Infrastructure as code: employer-approved Terraform, not OpenTofu.
+tap "hashicorp/tap"
+brew "hashicorp/tap/terraform"
+
+# Containers: every engine on macOS runs a Linux VM. Uncomment these four only
+# after IT confirms local VMs are allowed (the same question as make vm). Colima
+# is MIT and uses the same Lima. Without approval, uncomment only the docker
+# lines and point a context at a remote engine. After installing, once:
+#   mkdir -p ~/.docker/cli-plugins
+#   ln -sfn /opt/homebrew/lib/docker/cli-plugins/docker-{compose,buildx} ~/.docker/cli-plugins/
+#   colima start --vz-rosetta --cpus 4 --memory 6 --disk 40
+# brew "colima"
+# brew "docker"
+# brew "docker-compose"
+# brew "docker-buildx"
+
+# Uncomment only what your company approves. No ban on business use was found;
+# docs/applications.md gives the conditions.
+# cask "obsidian"
+# cask "brave-browser"     # terms say "personal" licence, but enterprise policies are documented
+# cask "google-chrome"
+# cask "visual-studio-code"
+# cask "bitwarden"         # prefer the company password manager for work secrets
+# cask "loop"
+# cask "finicky"
+# cask "slack"             # terms not checked; follows your employer's workspace
+
+# Host agents: only with an employer account and approval, under the sandbox
+# settings in agents/ or the company's managed settings (docs/development-modes.md).
+# cask "claude-code"
+# cask "codex"

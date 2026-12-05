@@ -1,0 +1,32 @@
+# Shared Git behavior; no credentials, editor dependencies or signing keys.
+[diff]
+	algorithm = histogram    # noticeably better diffs than the default
+	colorMoved = default
+[merge]
+	conflictstyle = zdiff3   # show the common ancestor in conflict markers
+
+[push]
+	default = current        # `git push` pushes the current branch, no args
+	autoSetupRemote = true   # first push auto-creates the remote branch
+[pull]
+	rebase = true            # `git pull` rebases instead of merge-committing
+[fetch]
+	prune = true             # deleted remote branches disappear locally
+[rebase]
+	autoStash = true         # `git pull` works even with uncommitted changes
+[init]
+	defaultBranch = main
+
+[alias]
+	st = status -sb
+	co = checkout
+	br = branch --sort=-committerdate   # branches, most recent first
+	amend = commit --amend --no-edit
+	undo = reset --soft HEAD^           # un-commit, keep the changes staged
+	last = diff-tree --no-commit-id --name-only -r HEAD
+	lg = log --graph --pretty=format:'%C(red)%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
+	# Print the active identity — confirms the right profile loaded
+	whoami = "!echo \"$(git config user.name) <$(git config user.email)>\""
+
+[user]
+	useConfigOnly = true

@@ -72,10 +72,10 @@ y() {
 }
 
 # Fuzzy tmux session picker from the shell (sesh + fzf).
-# Inside tmux, prefer Ctrl-a T — same picker, popup layout.
+# Inside tmux, prefer Ctrl-b T — same picker, popup layout.
 tm() {
   if ! command -v sesh >/dev/null 2>&1; then
-    echo "sesh not installed — brew install sesh (or make brew)" >&2
+    echo "sesh not installed — brew install tmux sesh" >&2
     return 1
   fi
   local session
@@ -164,8 +164,10 @@ hr() {
   fi
 }
 
-# --- Obsidian Brain vault (override path in env.local.zsh) --------------------
-: "${OBSIDIAN_VAULT:=$HOME/Documents/Brain}"
+if [[ $OSTYPE == darwin* ]]; then
+# --- Obsidian notes vault (override paths in env.local.zsh) -------------------
+: "${OBSIDIAN_VAULT:=$HOME/Documents/Notes}"
+: "${OBSIDIAN_DAILY_DIR:=Daily}"
 
 obs() {
   open -a Obsidian "$OBSIDIAN_VAULT"
@@ -178,8 +180,8 @@ ocd() {
 odaily() {
   local day note
   day="$(date +%Y-%m-%d)"
-  note="$OBSIDIAN_VAULT/06-Daily/${day}.md"
-  mkdir -p "$OBSIDIAN_VAULT/06-Daily"
+  note="$OBSIDIAN_VAULT/$OBSIDIAN_DAILY_DIR/${day}.md"
+  mkdir -p "$OBSIDIAN_VAULT/$OBSIDIAN_DAILY_DIR"
   [[ -f $note ]] || printf '%s\n' "# ${day}" "" >"$note"
   open -a Obsidian "$note"
 }
@@ -193,3 +195,15 @@ obsync() {
     return 1
   fi
 }
+
+# Run the managed VM controller from any Mac directory; never shadow system tools.
+devctl() {
+  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  if [[ ! -x "$setup/scripts/devctl" ]]; then
+    print -u2 "devctl not found in $setup/scripts; set SYSTEM_SETUP in env.local.zsh"
+    return 1
+  fi
+  "$setup/scripts/devctl" "$@"
+}
+
+fi

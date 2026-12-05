@@ -4,9 +4,8 @@
 //
 // Docs: https://github.com/johnste/finicky/wiki/Configuration
 //
-// defaultBrowser is Browserino (manual picker). Browserino is personal-only
-// (Brewfile.personal, trusted: true). On a work machine without Browserino,
-// change this to "Safari" (or your work browser).
+// defaultBrowser is Browserino (manual picker), which no manifest installs.
+// Without Browserino, change this to "Safari" (or your browser).
 
 export default {
   defaultBrowser: "browserino",

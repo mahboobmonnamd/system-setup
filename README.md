@@ -1,349 +1,211 @@
 # system-setup
 
-Terminal-first macOS setup. Every config is small, commented, and understood —
-nothing inherited blindly. Theme: **Catppuccin Latte (light)** across every tool.
+Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
 
-## How it works
+## 0. Before erasing an existing Mac — mandatory
 
-- **`brew bundle`** — `brew/Brewfile.base` (+ profile file) declares every
-  package/app. `make brew` makes the machine match the files.
-- **`stow`** — each folder under `stow/` mirrors `$HOME`. `make stow` symlinks
-  its contents into place; live configs and the repo are the same files.
+**Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
 
-```sh
-make bootstrap   # fresh Mac: CLT, Homebrew, packages, dotfiles, runtimes
-make brew        # install packages   (PROFILE=work on the work machine)
-make stow        # link dotfiles into $HOME
-make sync        # brew + stow
-make add NAME=fd              # install a formula AND append to Brewfile.base
-make add NAME=discord TO=personal   # or TO=work / TO=local
-make add NAME=SomeApp CASK=1 TO=personal   # force cask when name is ambiguous
-```
+- [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. Guest `~/Developer` is not on the Mac. Managed-task archives do not include ordinary guest checkouts.
+- [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
+- [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
+- [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
 
-**Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave
-exactly as on any machine — pasted snippets and agent-run commands stay safe).
-Modern tools are used via their own names: `rg`, `fd`, `bat`, `eza`, `dust`,
-`duf`, `sd`, `btop`.
+Use only a reviewed, merged revision of this repository. While PR #13 is open, a normal clone of main does **not** contain the new setup. Do not erase relying on an unmerged branch or green CI alone.
 
-## New machine bootstrap
+## 1. Clean Mac prerequisites
+
+Complete Setup Assistant, install macOS updates, enable FileVault, and sign in to your password manager/account as needed. Open Apple's Terminal (cmux is not installed yet). Install Command Line Tools:
 
 ```sh
-git clone <this-repo> ~/Developer/system-setup && cd ~/Developer/system-setup
-make bootstrap                          # or: ./scripts/bootstrap.sh
-                                        # PROFILE=work make bootstrap  on work
-./scripts/git_setup.sh --all            # ssh keys + git identities (interactive)
-cp brew/Brewfile.local.example brew/Brewfile.local   # optional: add your mas apps
+xcode-select --install
 ```
 
-`make bootstrap` / `scripts/bootstrap.sh` handles: Xcode CLT, Homebrew, all
-packages, dotfiles, node/go via mise, rust via rustup, docker CLI plugins,
-nvim plugins, atuin import. Idempotent — rerun anytime.
+Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
 
-## Daily drivers
+On macOS 26+, the host profile includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before bootstrap; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
 
-**Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
-· local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for shell, tmux, herdr/cmux, nvim, lazygit, lazydocker, yazi, k9s, git, and
-Ghostty with keybinds and drills from *this* setup.
+## 2. Install Mac tools and settings
 
-| Command | What |
-|---|---|
-| `z <name>` | jump to any directory you've visited (zoxide) |
-| `Ctrl-R` | fuzzy-search all shell history (atuin) |
-| `Ctrl-T` / `Alt-C` | fuzzy-pick files / cd into dirs with preview (fzf) |
-| `tn` / `ta` / `tl` / `tk` / `tm` | tmux new / attach / list / kill / sesh picker |
-| `hn` / `ha` / `hl` / `hk` / `hksv` | Herdr session new-or-attach / attach / list / stop / stop server |
-| `hr` / `hrr` | Herdr default attach / reload config |
-| `ll` / `la` / `lt` | rich file listing / all / tree (eza) |
-| `lg` | lazygit — full git TUI |
-| `lzd` | lazydocker |
-| `y` | yazi file manager (exits into the browsed dir) |
-| `k` / `kcc` / `kgp` | kubecolor kubectl / current-context / get pods |
-| `tldr <cmd>` | community cheatsheet for any command |
-| `reload` | apply shell config edits |
-| `Ctrl-G Ctrl-B / -H / -F` | fzf-pick git branches / hashes / changed files into the command line |
-| `gco-fzf` / `gbd-fzf` | checkout / delete branches via fzf |
-| `gpr` / `gundo` | create PR with gh / soft-undo last commit(s) |
-| `Esc Esc` | prepend sudo to the current/previous command |
-| `obs` / `odaily` / `ocd` / `obsync` | open vault / today’s note / jump to vault / backup vault |
-
-The shell also *trains* you: type a command that has an alias and
-`you-should-use` prints the shorter form until it sticks.
-
-## Obsidian (personal)
-
-Your notes vault is **`~/Documents/Brain`** — a private git repo, kept outside
-this tree. The app is installed via `cask "obsidian"` in `Brewfile.personal`.
-
-After `make stow`:
-
-| Command | What it does |
-|---|---|
-| `obs` | Open the vault in Obsidian |
-| `odaily` | Open today’s daily note |
-| `ocd` | cd into the vault |
-| `obsync` | Commit and push the vault to GitHub |
-
-Turn on hourly backup with `make obsidian-sync-install`. How to use the vault
-day to day (templates, Claude vs Bob) lives in the vault’s `GUIDE.md`. Short
-cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
-
-## Power tools (own names, no shadowing)
-
-| Tool | Use |
-|---|---|
-| `xh` | HTTP client, httpie syntax: `xh :3000/api`, `xh POST url k=v` |
-| `fx` | interactive JSON explorer: `curl ... \| fx` (jq for scripting) |
-| `glow README.md` | render markdown in the terminal |
-| `difft a b` | structural diff that understands syntax (difftastic) |
-| `hyperfine 'cmd'` | benchmark a command properly |
-| `watchexec -e go -- go test ./...` | rerun on file change |
-| `tokei` | code statistics by language |
-| `procs` / `gping` | modern process viewer / ping with a graph |
-| `git absorb` | auto-target fixup commits to the right commit |
-| `just` | per-project command runner (justfile) |
-
-After `gh auth login`, install the PR dashboard: `gh extension install dlvhdr/gh-dash`, then `gh dash`.
-
-## Ghostty (terminal)
-
-Config: `stow/ghostty/.config/ghostty/config`. JetBrains Mono Nerd Font,
-Latte light theme, slight blur. **Cmd+Opt+`** from anywhere = quake-style
-dropdown terminal (Cmd+` stays as macOS same-app window switch). Cmd+Up/Down
-jumps between past prompts (shell integration). cmux also reads this file for
-`surface-tab-bar-font-size` / `sidebar-font-size` (14pt).
-
-## cmux + Herdr (agent-first)
-
-**cmux** is the terminal (libghostty: agent tabs, notifications, sidebar).
-**Herdr** is the multiplexer (persistent agent panes, blocked/working/idle).
-Install: `brew install --cask cmux` and `brew install herdr`, then `make stow`.
-After Ghostty config edits that affect cmux chrome: **Cmd+Shift+,** or
-`cmux reload-config`.
-
-| Layer | Tool | Config |
-|---|---|---|
-| Terminal | cmux (or Ghostty) | `stow/cmux` · theme from `stow/ghostty` |
-| Multiplexer | Herdr | `stow/herdr` — prefix **Ctrl-a** (same as tmux) |
-
-After install: open cmux → `cmux hooks setup` for agents on PATH. Right
-sidebar: **Opt+Cmd+B**. Launch Herdr with `hr` / `herdr`, or **Cmd+Shift+H**
-in cmux (custom action). Then `make herdr-plugins` once (Ctrl-h/j/k/l ↔ nvim).
-Reload Herdr keys after edits: `hrr`.
-
-Theme: **Catppuccin Latte**, peach active-pane border (`#fe640b`), bottom
-tab bar so `Ctrl-a` shows a **PREFIX** hint. Keys match tmux (diffs called
-out below and in `docs/guide/herdr.html` / `tmux.html`):
-
-| Key / command | Action |
-|---|---|
-| `hr` / `herdr` | attach default, or fzf-pick when multiple sessions exist |
-| `hn agents` / `ha agents` | create-or-attach / attach named session (`--session`) |
-| `hl` / `hk agents` / `hksv` | list / stop named session / stop server |
-| `hrr` | reload Herdr config |
-| `Ctrl-a c` / `1..9` | new tab / switch tab (not panes) |
-| `Ctrl-a \|` / `Ctrl-a -` | split right / down |
-| `Ctrl-a h/j/k/l` | focus pane |
-| `Ctrl-h/j/k/l` | panes ↔ nvim (same as tmux) |
-| `Ctrl-a q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-a 1..9`) |
-| `Ctrl-a H/J/K/L` | resize pane |
-| `Ctrl-a T` | goto picker (sesh-like) |
-| `Ctrl-a s` | workspace picker |
-| `Ctrl-a N` | **new workspace** (**diff:** tmux = window/pane tree) |
-| `Ctrl-a o` | last focused pane (**diff:** tmux = last sesh) |
-| `Ctrl-a u` | jump to blocked / needs-input agent (**diff:** tmux has no twin; cmux uses `Cmd+Shift+U` for outer tabs) |
-| `Ctrl-a d` | detach |
-| `Ctrl-a r` | reload config |
-| `Cmd+I` / `Cmd+Shift+U` | cmux notifications / jump to unread tab (**diff:** tmux activity/bell; inside Herdr prefer `Ctrl-a u`) |
-
-Use **Ghostty + tmux** only for classic non-agent shell work (`tn` / `ta` / `tm`).
-
-## tmux — prefix is `Ctrl-a` (classic / non-agent)
-
-Sessions from the shell: `tn name` / `ta name` / `tl` / `tk name`, or `tm`
-for the sesh fuzzy picker. Inside tmux, `Ctrl-a T` is the same picker.
-
-| Key / command | Action |
-|---|---|
-| `tn work` / `ta work` / `tl` / `tk work` | new / attach / list / kill session |
-| `tm` | sesh picker from the shell |
-| `Ctrl-a c` / `Ctrl-a 1..9` | new window / switch window (not panes) |
-| `Ctrl-a \|` / `Ctrl-a -` | split right / down (keeps current dir) |
-| `Ctrl-h/j/k/l` | move across panes AND nvim splits (no prefix) |
-| `Ctrl-a q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-a 1..9`) |
-| `Ctrl-a H/J/K/L` | resize pane by 5 |
-| `Ctrl-a T` | **sesh session picker** — fzf over sessions + zoxide dirs |
-| `Ctrl-a o` | jump to last sesh session (**diff:** Herdr = last pane) |
-| `Ctrl-a s` / `(`/`)` | session tree / prev / next session |
-| `Ctrl-a N` | window/pane tree (**diff:** Herdr = new workspace) |
-| `Ctrl-a d` | detach; `ta <name>` to return |
-| `Ctrl-a r` / `Ctrl-a I` | reload config / install plugins |
-| *(no key)* activity / bell | background windows highlight (**diff:** Herdr `Ctrl-a u` · cmux `Cmd+I` / `Cmd+Shift+U`) |
-| `Shift+Enter` in Claude/Codex | newline (needs `extended-keys`; after stow run `tmux kill-server`) |
-
-Sessions auto-save every 15 min (resurrect+continuum). Auto-restore is off
-to avoid a bare `tmux` race; restore manually with `Ctrl-a Ctrl-r`.
-
-## Neovim — LazyVim
-
-`<Space>` is the leader; pressing it shows a menu of everything.
-
-| Key | Action |
-|---|---|
-| `<Space><Space>` | fuzzy-find files |
-| `<Space>/` | grep across the project |
-| `<Space>e` | file explorer |
-| `<Space>gg` | lazygit inside nvim |
-| `jk` | exit insert mode |
-| `<Space>w` | save |
-| `Shift-h/l` | previous / next buffer |
-| `Ctrl-h/j/k/l` | move across nvim splits ↔ tmux panes |
-
-Language support (LSP, formatting, debugging) comes from LazyVim extras —
-TypeScript, Go, Rust, Python, YAML, Docker, JSON, Markdown — configured in
-`stow/nvim/.config/nvim/lazyvim.json`. Servers auto-install on first launch.
-Claude Code integration via the `ai.claudecode` extra.
-
-## Git — multi-account identities
-
-The **clone URL** decides the identity (name/email/SSH key), not the folder:
+Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
 
 ```sh
-git clone git@github.com:you/repo.git            # personal
-git clone git@github.com-work:org/repo.git       # work
-git clone git@github.com-freelance:c/repo.git    # freelance
-git clone git@github.com-oss:proj/repo.git       # open-source
-git whoami                                       # confirm active identity
+mkdir -p ~/Developer
+cd ~/Developer
+git clone https://github.com/mahboobmonnamd/system-setup.git
+cd system-setup
+git rev-parse HEAD
+make bootstrap
+eval "$(/opt/homebrew/bin/brew shellenv)"
+make host-config
+make dotfiles
+make dev
+make personal
+make macos
+exec zsh -l
 ```
 
-Four accounts (personal / work / freelance / oss), each with its own SSH key
-and name/email. `scripts/git_setup.sh [profiles...]` or `--all` generates keys
-and identity files interactively (re-runnable — it shows current values and
-lets you confirm or change them). Real identities are gitignored; there's
-deliberately no global user.name — a repo matching no rule fails loudly instead
-of committing as the wrong author. Identities bind to **SSH** remotes
-(`git@github.com-work:...`); HTTPS remotes won't match and commits fail until
-you switch the remote to the SSH alias. Diffs use delta; `git lg` for graph
-log; `git undo` un-commits keeping changes.
+Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
-### Always-on git safety (passive — nothing to remember)
-
-- **Secret guard**: every new clone/init gets a pre-commit hook (via
-  `init.templateDir`) that runs **gitleaks** on staged changes and blocks
-  commits containing API keys/tokens. Existing repo? Run `git init` inside it
-  once to adopt the hook. False positive? `git commit --no-verify`.
-- **Signed commits**: each identity signs with its SSH key (`gpg.format=ssh`)
-  — commits show **Verified** on GitHub. Upload each public key twice: as an
-  *Authentication Key* AND a *Signing Key* (git_setup.sh reminds you).
-  Signing turns on per-identity, so a fresh machine can commit before keys exist.
-- **Global gitignore** (`~/.config/git/ignore`): `.DS_Store`, `.env.local`,
-  editor junk excluded from every repo automatically.
-
-## Install when needed (deliberately NOT installed)
-
-Policy: tools get installed when a real need appears, not "just in case".
-Everything below is one command away and license-safe for work; move it into
-the Brewfile once it earns frequent use.
-
-| Need | Install |
-|---|---|
-| Terraform work | `brew install opentofu tflint` (MPL fork; license-safe) |
-| Scan image/IaC for CVEs & secrets | `brew install trivy` |
-| Dockerfile linting | `brew install hadolint` |
-| Validate k8s manifests offline | `brew install kubeconform` |
-| Cluster sanity audit | `brew install popeye` |
-| Encrypt secrets in a git repo (GitOps) | `brew install sops age` |
-| Shared per-project git hooks | `brew install lefthook` |
-| Large files in a repo | `brew install git-lfs && git lfs install` |
-| Release Go binaries | `brew install goreleaser` |
-| Rust watch-mode / faster tests | `brew install bacon cargo-nextest` |
-| Node package manager | `brew install pnpm` (or `bun`) |
-| Postman-style API TUI | `uv tool install posting` |
-| Database TUI | `brew install lazysql` |
-| gRPC / websocket testing | `brew install grpcurl websocat` |
-| Local HTTPS certs | `brew install mkcert` |
-| Quick tunnel to localhost | `brew install cloudflared` |
-
-(`delve` and `ruff` are absent on purpose — Mason inside Neovim installs its
-own copies for debugging/linting.)
-
-## Finicky (browser routing)
-
-Set Finicky as the default browser (System Settings > Desktop & Dock). It then
-routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
-The starter sends everything to **Browserino** (the per-click picker). Browserino
-is personal-only (`Brewfile.personal`, trusted via Brewfile for Homebrew 6). On a
-work machine without Browserino, set `defaultBrowser` to `"Safari"` (or your work
-browser) so links still open. Add private-domain rules locally; keep them out of
-the public repo.
-
-## Machine-specific packages
-
-`brew/Brewfile.local` (gitignored) holds entries that shouldn't be public —
-mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
-`Brewfile.local.example` to `Brewfile.local`, uncomment the apps you want, and
-`make brew` installs them after base + profile.
-
-## Runtimes — mise
-
-One tool for node/go/python versions. Per-project: drop a `.mise.toml` or
-`.nvmrc` and mise auto-switches. `mise ls` shows installed. Rust via rustup;
-python packaging via uv.
-
-## Containers & k8s
-
-**License policy:** `Brewfile.base` contains only open-source / free-for-
-commercial-use tools (shared with the work machine). Container **VMs** are
-profile-specific:
-
-| Profile | VM | Why |
-|---------|----|-----|
-| **personal** | **OrbStack** (`Brewfile.personal`) | PDP [ADR-105](https://github.com/mahboobmonnamd/home-infrastructure/blob/main/docs/03-adr/ADR-105-Compute-Runtime-Platform.md) authorized Platform Runtime |
-| **work** | **Colima** (`Brewfile.work`) | MIT open-source alternative for enterprise-safe machines |
-
-Docker CLI + compose + buildx stay in base (Apache-2.0). Do **not** add Docker
-Desktop or Rancher Desktop.
+Open cmux from Applications; use a plain cmux tab for guest access (never a host Herdr pane). Verify light appearance, font, blue underlined suggestions, MAC prompt and separator. On a personal Mac open OrbStack once and complete its setup, open Loop and grant only its required Accessibility permission, and sign into the applications you use. Restore documents selectively, not old system settings wholesale. Review the manual checklist printed by `make macos` (firewall, FileVault, security updates, lock screen, sharing, login items). Log out/in if needed. Optional Touch ID for sudo: `make touchid`. On personal Macs with macOS Tahoe 26.1 or later, set System Settings → Spotlight → Clipboard history to 7 days. This is a manual preference, not a guest clipboard permission. Avoid retaining secrets; clear clipboard history after accidental sensitive copies. On work Macs follow employer retention policy.
 
 ```sh
-# personal (PDP)
-open -a OrbStack                # or: orbctl start
-docker ps                       # docker CLI talks to OrbStack; lazydocker for the TUI
-
-# work (OSS alternative)
-colima start                    # start the VM (add --kubernetes for k3s)
-docker ps                       # docker CLI talks to colima
-
-kind create cluster             # local k8s in docker
-k9s                             # cluster TUI — the lazygit of k8s (vim keys,
-                                #   logs, exec, port-forward; `:pods`, `?` help)
-k <anything>                    # kubecolor-wrapped kubectl with completions
-kubectx / kubens                # switch cluster / namespace
-stern <pod-prefix>              # tail logs across pods
-kubectl krew install <plugin>   # plugin manager (e.g. tree, neat, ctx)
+brew --version
+mise --version
+git --version
+nvim --version | head -n 1
+make check PROFILE=personal
 ```
 
-## Mac-level setup
+Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. For Node-based development use the project's reviewed mise configuration (`mise install`); optionally set a user default with `mise use --global node@24`. Repeat runtime installation separately in Linux when needed.
 
-Deliberately minimal: Spotlight stays as the launcher.
+## 3. Git on Mac
 
-- **Loop** — open-source window snapping (halves/thirds via keyboard);
-  grant Accessibility permission on first launch
-- `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
-  vim), tap-to-click, three-finger drag, Finder path/status bars + list view,
-  Dock autohide, screenshots to ~/Screenshots. Run it yourself; log out/in after.
-- `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
-
-## Repo layout
-
-```
-Makefile            brew / stow / sync / add / guide entry points
-brew/               Brewfile.base + Brewfile.{personal,work}
-stow/               one package per tool: zsh, starship, ghostty, cmux,
-                    herdr, git, lazygit, tmux, nvim, atuin, ssh
-docs/guide/         HTML muscle-memory cheatsheets (make guide)
-scripts/brew_add.sh   make add — install a pkg and record it in a Brewfile
-scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap
+```sh
+make stow PACKAGES=ssh
+./scripts/git_setup.sh personal
 ```
 
-Machine-local secrets: `~/.config/zsh/env.local.zsh` and
-`~/.ssh/config.local` (both gitignored, sourced/Included automatically).
+Enter your name/email and choose a key passphrase. Register the displayed **public** key twice at https://github.com/settings/ssh/new (Authentication and Signing). Never upload the private key. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+
+```sh
+git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
+git whoami
+git fetch origin
+gh auth login --git-protocol ssh
+```
+
+Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](docs/guide/git.html).
+
+## 4. Isolated Linux agents (optional)
+
+Requires permission to run VMs, Rosetta and at least 40 GiB free. Guest allocation: 4 CPUs, 8 GiB RAM, 30 GiB disk. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+
+```sh
+softwareupdate --install-rosetta --agree-to-license
+make vm
+devshell
+```
+
+Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
+
+```sh
+exit
+devqualify
+```
+
+Expected: `Guest acceptance passed`. Stop if it fails; use `devstatus` and `devctl logs` on Mac, never run guest commands with sudo. Close existing guest sessions before updating. Check [clipboard isolation](docs/workflow-qualification.md#clipboard-isolation) before autonomous use: reads must be denied and writes must request approval. Basic manual copy is not evidence of that protection. Keep sensitive clipboard contents out of agent sessions until verified.
+
+### GitHub and agent sign-in
+
+Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for selected repositories only, Contents read/write and Pull requests read/write as needed, with an expiry. On Mac, repeat for each resource owner (personal account or approved organization):
+
+```sh
+devctl credentials setup OWNER
+devctl credentials list
+devshell
+```
+
+Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into eight-hour guest caches. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
+
+Inside Linux:
+
+```sh
+git config --global user.name "Your Name"
+git config --global user.email "Your GitHub email"
+claude auth login
+codex login --device-auth
+DEVBOX_GITHUB_OWNER=OWNER gh auth status
+```
+
+Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
+
+### Renew expired credentials
+
+| Symptom | Recovery |
+|---|---|
+| Guest GitHub cache expired (8 hours) | Open a new plain cmux tab on Mac and run `devshell`. This refreshes the shared guest caches from Keychain; existing sessions need not stop unless a provisioning update is required. |
+| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devshell`. This replaces that owner's token and preserves other profiles. |
+| GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
+| Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
+| Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |
+
+Verify GitHub access inside Linux with `DEVBOX_GITHUB_OWNER=OWNER gh auth status` and `git fetch` in an authorized checkout. Replace OWNER with the actual resource owner. Never paste tokens into an agent prompt, remote URL or shell history. For a suspected compromise, revoke the token at GitHub first; stop affected tasks, clear guest caches with `devctl credentials clear` on Mac, replace the stored token, and re-enter. Clearing caches alone does not revoke tokens or remove them from Keychain, and cannot remove copies already held by running processes.
+
+## 5. Daily development
+
+### Development architecture
+
+```mermaid
+flowchart TD
+    M["Apple Silicon Mac · human development / cmux"]
+    M -->|"devshell (default for autonomous agents)"| L["Isolated Linux VM"]
+    M -->|"native tools (on demand)"| N["Native Mac development"]
+    M -->|"provider sign-in (optional)"| C["Cloud development"]
+    L --> A["Claude Code / Codex · backend, web, infrastructure"]
+    A --> T["Rootless containers · Playwright + sandboxed Chrome · tests"]
+    N --> X["Xcode / Swift · iOS Simulator · XCTest · Safari"]
+    C --> Y["Claude / Codex cloud sessions · remote CI"]
+    T --> G["Git repositories and CI"]
+    X --> G
+    Y --> G
+```
+
+| Workload | Execution environment |
+|---|---|
+| Backend, web, infrastructure, autonomous coding | Isolated Linux guest |
+| Native macOS and iOS, Safari, Apple signing and physical devices | Native Mac, human-operated by default |
+| Android | Platform-appropriate SDK/emulator, installed when needed |
+| Remote tasks and CI | Optional cloud environment |
+
+Use native agents only for explicitly authorized trusted work; see [development modes](docs/development-modes.md) for their weaker isolation. No automatic guest-to-host execution bridge, shared host secrets or universal testing service. The diagram shows choices, not additional mandatory installations.
+
+On Mac, `devshell` starts/reuses the guest. Inside Linux:
+
+```sh
+mkdir -p ~/Developer
+cd ~/Developer
+git clone https://github.com/OWNER/REPO.git
+cd REPO
+git switch -c feature/task-one
+claude
+```
+
+Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For task leases/resource limits and disposable caches see [operating guide](docs/operating-guide.md). Ordinary checkouts require their own backups. Use standard agent permissions first.
+
+For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
+
+```js
+// playwright.config.js — merge into existing project configuration
+module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: true } } };
+```
+
+No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](docs/agent-workflow.md).
+
+## 6. Verify the restored setup
+
+- [ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.
+- [ ] Linux `devqualify` passes; repeat after controlled stop/start; Claude and Codex send a successful request; scoped Git fetch and disposable branch push work.
+- [ ] Clipboard security checks, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
+- [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
+
+See [workflow qualification](docs/workflow-qualification.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
+
+## 7. Maintenance and troubleshooting
+
+| Command (Mac) | Purpose |
+|---|---|
+| `devshell` | Start/update or reuse VM and enter Linux |
+| `devstatus` | VM readiness and storage |
+| `devctl logs` | Recent provisioning diagnostics |
+| `devqualify` | Security and tool smoke checks |
+| `devctl stop` | Stop after closing sessions |
+| `make health` | Read-only disk and worktree inventory |
+| `make guide` | Terminal learning exercises |
+
+After pulling reviewed changes run `make host-config`, reload Zsh and enter `devshell` to apply provisioning changes. Configuration changes currently trigger full provisioning; unchanged ready guests reconnect directly. Do not discard dirty files or delete VM state to fix an installation error. Keep backups and consult [reset and recovery](docs/reset.md).
+
+## References
+
+[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md)

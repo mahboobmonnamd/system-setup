@@ -1,46 +1,63 @@
-# Starship prompt — Catppuccin Latte (light). Docs: https://starship.rs/config/
-# Starship only shows modules relevant to the current directory (git info in
-# repos, node version in node projects, etc.). This file themes it and trims.
-
+# Shared light prompt for macOS and Linux. Root > SSH > local environment.
 palette = "catppuccin_latte"
-add_newline = true       # blank line between prompts — commands don't cramp
-command_timeout = 1000   # wait up to 1s for slow git repos before skipping
+add_newline = true
+command_timeout = 1000
+format = """[────────────────────](#777b8c)
+${custom.root}${custom.devbox}${custom.ssh}${custom.mac}${custom.local_linux}$directory$git_branch$git_status$cmd_duration
+$character"""
 
-# ❯ green on success, red after a failed command — instant visual feedback
+# Check the root-owned provisioning marker and local account, not SSH presence
+# alone. A new remote SSH session does not inherit this marker.
+[custom.root]
+when = 'test "$(id -u)" = 0'
+command = 'printf "ROOT · %s" "$(hostname -s)"'
+shell = ["sh"]
+format = "[$output](bold #a51d36) "
+
+[custom.devbox]
+when = 'test "$(id -u)" != 0 && test -r /var/lib/devbox/ready && test "$(id -un)" = agent'
+command = 'printf "DEVBOX · %s@%s" "$(id -un)" "$(hostname -s)"'
+shell = ["sh"]
+format = "[$output](bold #006b75) "
+
+[custom.ssh]
+when = 'test "$(id -u)" != 0 && ! { test -r /var/lib/devbox/ready && test "$(id -un)" = agent; } && { test -n "$SSH_CONNECTION" || test -n "$SSH_TTY"; }'
+command = 'printf "SSH · %s@%s" "$(id -un)" "$(hostname -s)"'
+shell = ["sh"]
+format = "[$output](bold #825400) "
+
+[custom.mac]
+when = 'test "$(id -u)" != 0 && test -z "$SSH_CONNECTION$SSH_TTY" && test "$(uname -s)" = Darwin'
+command = 'printf "MAC · %s" "$(hostname -s)"'
+shell = ["sh"]
+format = "[$output](bold #174ea6) "
+
+[custom.local_linux]
+when = 'test "$(id -u)" != 0 && test -z "$SSH_CONNECTION$SSH_TTY" && test "$(uname -s)" = Linux && ! { test -r /var/lib/devbox/ready && test "$(id -un)" = agent; }'
+command = 'printf "LINUX · %s@%s" "$(id -un)" "$(hostname -s)"'
+shell = ["sh"]
+format = "[$output](bold #495a78) "
+
 [character]
-success_symbol = "[❯](green)"
-error_symbol = "[❯](red)"
+success_symbol = "[❯](bold #216e39)"
+error_symbol = "[❯](bold #a51d36)"
 
 [directory]
-style = "bold blue"
-truncation_length = 0          # 0 = never truncate — show the full path
-truncate_to_repo = false       # don't shorten to the repo root; show it all
-# Home still shows as ~ ; set home_symbol = "/Users/you" for a literal absolute path
+style = "bold #174ea6"
+format = "[$path]($style)[$read_only]($read_only_style) "
+truncation_length = 0
+truncate_to_repo = false
 
 [git_branch]
-style = "bold mauve"
+format = "on [$symbol$branch]($style) "
+style = "bold #7839a0"
 
 [git_status]
-style = "bold red"
+style = "bold #a51d36"
 
 [cmd_duration]
-min_time = 2000                # only show for commands slower than 2s
-format = "took [$duration](yellow) "
-
-# Language versions: shown only inside matching projects, kept subtle
-[nodejs]
-format = "[ $version](green) "
-[golang]
-format = "[󰟓 $version](sapphire) "
-[rust]
-format = "[󱘗 $version](peach) "
-[python]
-format = "[ $version](yellow) "
-
-# Kubernetes context is hidden by default (noisy); flip to false when you
-# want to always see which cluster kubectl points at.
-[kubernetes]
-disabled = true
+min_time = 500
+format = "took [$duration](#825400) "
 
 [palettes.catppuccin_latte]
 rosewater = "#dc8a78"

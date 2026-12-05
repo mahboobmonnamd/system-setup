@@ -1,0 +1,912 @@
+#!/usr/bin/python3 -I
+"""Manage the one Lima guest for coding agents on Apple Silicon macOS."""
+
+import argparse
+import base64
+import contextlib
+import ctypes
+import getpass
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import pwd
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+import zlib
+
+
+REPO = Path(__file__).resolve().parents[1]
+INSTANCE = "agent"
+GIB = 1024 ** 3
+# vm/lima.yaml caps the guest disk at 30 GiB; keep room for it and the downloaded image.
+MINIMUM_FREE_GIB = 40
+# Lima's VZ driver tries to install Rosetta itself when the template enables it,
+# which can stall or fail at boot. Present once installed.
+ROSETTA_RUNTIME = Path("/Library/Apple/usr/libexec/oah/libRosettaRuntime")
+PROVISION_TIMEOUT = 15 * 60
+FORCE_STOP_TIMEOUT = 90
+SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
+LIMACTL = "/opt/homebrew/bin/limactl"
+ASSETS = {
+    "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
+    "workspace.py": REPO / "scripts/workspace.py",
+    "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
+    "starship.toml": REPO / "stow/starship/.config/starship.toml",
+    "atuin.toml": REPO / "stow/atuin/.config/atuin/config.toml",
+    "zshrc": REPO / "stow/zsh/.zshrc",
+    **{name: REPO / "stow/zsh/.config/zsh" / name for name in (
+        "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh")},
+    "github_credentials.py": REPO / "scripts/github_credentials.py",
+    "nftables.conf": REPO / "vm/nftables.conf",
+    "provision.sh": REPO / "vm/provision.sh",
+    "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
+    **{name: REPO / "agents/global" / name for name in (
+        "install.py", "instructions.md",
+        "claude-architect.md", "claude-implementer.md", "claude-reader.md",
+        "codex-architect.toml", "codex-implementer.toml", "codex-reader.toml")},
+}
+
+# This script is trusted host input. It runs under the managed guest administrator.
+ADMISSION_CHECK = r"""
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C
+for path in /var/lib/devbox/ready /var/lib/devbox/firewall.nft /etc/nftables.conf; do
+    [[ -f "$path" && ! -L "$path" && -s "$path" ]]
+    [[ $(stat -c '%u:%g' "$path") == 0:0 ]]
+    mode=$(stat -c '%a' "$path")
+    (( (8#$mode & 022) == 0 ))
+done
+installed=$(sha256sum /etc/nftables.conf)
+[[ ${installed%% *} == "$1" ]]
+systemctl is-active --quiet nftables
+effective=$(nft -s list table inet devbox)
+[[ -n "$effective" ]]
+printf '%s\n' "$effective" | cmp -s /var/lib/devbox/firewall.nft -
+uid=$(id -u agent)
+[[ "$uid" =~ ^[1-9][0-9]*$ && $(id -Gn agent) == agent ]]
+[[ $(passwd -S agent | awk '{print $2}') == L ]]
+sudo -n -l -U devadmin >/dev/null
+# Sudo can print its denial and exit successfully when root lists another user's policy.
+list_status=0
+sudo_policy=$(sudo -n -l -U agent 2>&1) || list_status=$?
+(( list_status <= 1 )) || exit 1
+[[ "$sudo_policy" == "User agent is not allowed to run sudo on $(hostname -s)." ]] || exit 1
+[[ $(sudo -n -u agent -- /usr/bin/id -u) == "$uid" ]] || exit 1
+if sudo -n -u agent -- /usr/bin/sudo -n -- /usr/bin/true >/dev/null 2>&1; then
+    exit 1
+fi
+# Ubuntu activates sshd by socket; the runtime directory is absent while it is idle.
+[[ -d /run/sshd ]] || mkdir -m 0755 /run/sshd
+ssh_config=$(sshd -T -C user=agent,host=localhost,addr=127.0.0.1)
+grep -Eiq '^denyusers([[:space:]]+[^[:space:]]+)*[[:space:]]+agent([[:space:]]|$)' <<< "$ssh_config"
+printf '%s\n' "$uid"
+"""
+
+
+class HostError(Exception):
+    pass
+
+
+KEYCHAIN_SERVICE = b"system-setup.linux-github"
+KEYCHAIN_ACCOUNT = b"agent"
+CACHE_TIMEOUT = 28800
+
+
+def keychain_token(replacement=None):
+    """Use Security.framework directly: secrets never appear in process arguments."""
+    security = ctypes.CDLL("/System/Library/Frameworks/Security.framework/Security")
+    core = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+    pointer = ctypes.c_void_p
+    uint = ctypes.c_uint32
+    security.SecKeychainFindGenericPassword.argtypes = [
+        pointer, uint, ctypes.c_char_p, uint, ctypes.c_char_p,
+        ctypes.POINTER(uint), ctypes.POINTER(pointer), ctypes.POINTER(pointer)]
+    security.SecKeychainAddGenericPassword.argtypes = [
+        pointer, uint, ctypes.c_char_p, uint, ctypes.c_char_p, uint, pointer, ctypes.POINTER(pointer)]
+    security.SecKeychainItemModifyAttributesAndData.argtypes = [pointer, pointer, uint, pointer]
+    security.SecKeychainItemFreeContent.argtypes = [pointer, pointer]
+    core.CFRelease.argtypes = [pointer]
+    size, data, item = uint(), pointer(), pointer()
+    args = (None, len(KEYCHAIN_SERVICE), KEYCHAIN_SERVICE, len(KEYCHAIN_ACCOUNT), KEYCHAIN_ACCOUNT)
+    status = security.SecKeychainFindGenericPassword(*args, ctypes.byref(size),
+                                                     ctypes.byref(data), ctypes.byref(item))
+    try:
+        if status not in (0, -25300):
+            raise HostError(f"Keychain access failed (OSStatus {status})")
+        if replacement is None:
+            return ctypes.string_at(data, size.value) if status == 0 else None
+        buffer = ctypes.create_string_buffer(replacement)
+        if status == 0:
+            status = security.SecKeychainItemModifyAttributesAndData(item, None, len(replacement), buffer)
+        else:
+            status = security.SecKeychainAddGenericPassword(*args, len(replacement), buffer, None)
+        if status:
+            raise HostError(f"Keychain update failed (OSStatus {status})")
+    finally:
+        if data:
+            security.SecKeychainItemFreeContent(None, data)
+        if item:
+            core.CFRelease(item)
+
+
+def owner_name(value):
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", value):
+        raise argparse.ArgumentTypeError("Expected a GitHub resource owner (username or organization).")
+    return value.lower()
+
+
+def credential_profiles():
+    raw = keychain_token()
+    if raw is None:
+        return {}, None
+    if raw.startswith(b"protocol="):
+        return {}, raw
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("version") != 2:
+            raise ValueError()
+        profiles = data["profiles"]
+        if not isinstance(profiles, dict):
+            raise ValueError()
+        for owner, entry in profiles.items():
+            if owner_name(owner) != owner or not isinstance(entry, dict):
+                raise ValueError()
+            if not re.fullmatch(r"[A-Za-z0-9-]+", entry["username"]):
+                raise ValueError()
+            if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", entry["token"]):
+                raise ValueError()
+        return profiles, None
+    except (ValueError, TypeError, KeyError, argparse.ArgumentTypeError):
+        raise HostError("Invalid guest credential record in Mac Keychain.") from None
+
+
+def save_profiles(profiles):
+    keychain_token(json.dumps({"version": 2, "profiles": profiles}).encode("utf-8"))
+
+
+def setup_credentials(owner, operation):
+    profiles, legacy = credential_profiles()
+    if operation == "list":
+        if legacy is not None:
+            print("Unassigned legacy token: use devctl credentials migrate OWNER.")
+        for name in sorted(profiles):
+            print(name)
+        return
+    if operation == "migrate":
+        if legacy is None:
+            raise HostError("No legacy token to migrate.")
+        fields = dict(line.split("=", 1) for line in legacy.decode("ascii").splitlines() if "=" in line)
+        username, token = fields.get("username", ""), fields.get("password", "")
+        if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+            raise HostError("Invalid legacy credential record.")
+        profiles[owner] = {"username": username, "token": token}
+        save_profiles(profiles)
+        print(f"Assigned existing token to {owner}. No token re-entry needed.")
+        return
+    if legacy is not None:
+        raise HostError("Assign the existing token first: devctl credentials migrate OWNER.")
+    if not sys.stdin.isatty():
+        raise HostError("Credential setup requires an interactive terminal.")
+    username = input("GitHub username: ").strip()
+    token = getpass.getpass("Fine-grained GitHub token: ").strip()
+    if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+        raise HostError("Expected a GitHub username and fine-grained PAT.")
+    profiles[owner] = {"username": username, "token": token}
+    save_profiles(profiles)
+    print(f"Saved credential for {owner} in Mac Keychain. Enter devshell to provision it.")
+
+
+def owned_directory(path, create=False, private=False):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    access_bits = 0o077 if private else 0o022
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & access_bits:
+        raise HostError(f"Unsafe directory ownership or permissions: {path}")
+
+
+def owned_file(path, optional=False, private=False):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if optional:
+            return False
+        raise
+    access_bits = 0o077 if private else 0o022
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & access_bits:
+        raise HostError(f"Unsafe file ownership or permissions: {path}")
+    return True
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def record(path, value):
+    temporary = path.with_suffix(".tmp")
+    owned_file(temporary, optional=True)
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    os.fchmod(fd, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as output:
+        output.write(value + "\n")
+        output.flush()
+        os.fsync(output.fileno())
+    temporary.replace(path)
+
+
+class ManagedVM:
+    def __init__(self, home):
+        self.root = home / ".devbox"
+        self.lima_home = self.root / "lima"
+        self.template = REPO / "vm/lima.yaml"
+        # Earlier revisions kept the guest inside this disk image, attached here. Neither is touched.
+        self.earlier_image = self.root / "container.sparseimage"
+        self.earlier_mount = self.root / "m"
+
+    @property
+    def instance_dir(self):
+        return self.lima_home / INSTANCE
+
+    @contextlib.contextmanager
+    def flock(self, name, mode, message):
+        fd = os.open(self.root / name, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            try:
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise HostError(message) from exc
+            yield fd
+        finally:
+            os.close(fd)
+
+    @contextlib.contextmanager
+    def lock(self, action, force=False):
+        """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
+        owned_directory(self.root, create=action == "up", private=True)
+        busy = "A managed lifecycle operation or guest command is active."
+        if action in {"status", "logs"}:
+            yield  # Read-only: it must answer even while a lifecycle change hangs.
+            return
+        if action == "stop" and force:
+            # The kill switch must work while an up hangs, so a busy lock does not stop it.
+            with contextlib.ExitStack() as held:
+                try:
+                    held.enter_context(self.flock("lifecycle.lock", fcntl.LOCK_EX, busy))
+                except HostError:
+                    self.lifecycle_busy = True
+                yield
+            return
+        if action not in {"up", "stop"}:
+            with contextlib.ExitStack() as held:
+                # No new session may begin while a lifecycle change, even a forced one, runs.
+                with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
+                    held.enter_context(self.flock("lock", fcntl.LOCK_SH, busy))
+                yield
+            return
+        with self.flock("lifecycle.lock", fcntl.LOCK_EX, busy):
+            if action == "stop":
+                busy += " Close guest sessions, or end them all with devctl stop --force."
+            with self.flock("lock", fcntl.LOCK_EX, busy):
+                yield
+
+    def report_blocking_sessions(self):
+        """Show host lock holders without printing command arguments or secrets."""
+        try:
+            result = subprocess.run(
+                ["/usr/sbin/lsof", "-Fpc", str(self.root / "lock"),
+                 str(self.root / "lifecycle.lock")],
+                capture_output=True, text=True, timeout=5,
+            )
+            pids = sorted({line[1:] for line in result.stdout.splitlines()
+                           if re.fullmatch(r"p[1-9][0-9]*", line)})
+            for pid in pids:
+                if int(pid) == os.getpid():
+                    continue
+                info = subprocess.run(
+                    ["/bin/ps", "-p", pid, "-o", "pid=,tty=,etime=,comm="],
+                    capture_output=True, text=True, timeout=5,
+                )
+                safe = "".join(ch for ch in info.stdout if ch.isprintable() or ch == "\n")
+                if safe.strip():
+                    print(f"  Active host process: {safe.strip()}", file=sys.stderr)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
+    def enter_shell(self):
+        """Reuse a ready guest under shared locks; otherwise start it exclusively."""
+        owned_directory(self.root, create=True, private=True)
+        # Never upgrade a shared flock in place: release both before requesting
+        # exclusive locks, then recheck admission after startup under shared locks.
+        with self.lock("shell"):
+            if self.instance_dir.exists():
+                self.prepare_layout()
+                try:
+                    self.require_ready()
+                except HostError:
+                    pass
+                else:
+                    return self.dispatch("shell", [])
+        try:
+            with self.lock("up"):
+                self.up()
+        except HostError as exc:
+            if "operation or guest command is active" in str(exc):
+                self.report_blocking_sessions()
+                raise HostError(
+                    "Guest startup or update is blocked by an active session or lifecycle operation. "
+                    "Close existing devshell sessions or let the operation finish, then retry. "
+                    "No sessions were terminated."
+                ) from exc
+            raise
+        # If another operation intervenes, dispatch rechecks readiness and fails
+        # closed rather than admitting into a stopped or outdated guest.
+        with self.lock("shell"):
+            return self.dispatch("shell", [])
+
+    def require_headroom(self):
+        available = shutil.disk_usage(self.root).free
+        if available < MINIMUM_FREE_GIB * GIB:
+            raise HostError(f"Starting the guest requires {MINIMUM_FREE_GIB} GiB free. "
+                            f"Currently available: {available / GIB:.1f} GiB.")
+
+    def prepare_layout(self, create=False):
+        for name in ("lima", "home"):
+            owned_directory(self.root / name, create=create, private=True)
+        if len(os.fsencode(self.instance_dir / "ssh.sock.0123456789abcdef")) >= 104:
+            raise HostError("The managed Lima socket path is too long for macOS.")
+
+    def lima_environment(self):
+        return {
+            # A private HOME keeps the user's SSH and Lima settings out and Lima's cache in.
+            "HOME": str(self.root / "home"),
+            "LIMA_HOME": str(self.lima_home),
+            "PATH": f"/opt/homebrew/bin:{SYSTEM_PATH}",
+            "SSH": ("/usr/bin/ssh -o ConnectTimeout=10 -o ServerAliveInterval=15 "
+                    "-o ServerAliveCountMax=2"),
+            "LC_ALL": "C",
+        }
+
+    def lima(self, *args, capture=False, capture_stderr=False, input_bytes=None, inherit_stdin=False, timeout=None):
+        kwargs = {
+            "cwd": self.root,
+            "env": self.lima_environment(),
+            "stdout": subprocess.PIPE if capture else None,
+            "stderr": subprocess.PIPE if capture_stderr else None,
+            "check": True,
+            "timeout": timeout,
+        }
+        if input_bytes is not None:
+            kwargs["input"] = input_bytes
+        elif not inherit_stdin:
+            kwargs["stdin"] = subprocess.DEVNULL
+        return subprocess.run([LIMACTL, *args], **kwargs)
+
+    def require_lima_version(self):
+        try:
+            result = self.lima("--version", capture=True)
+        except FileNotFoundError as exc:
+            raise HostError("Install native Homebrew Lima with make vm.") from exc
+        match = re.fullmatch(rb"limactl version (\d+)\.(\d+)\.(\d+)\s*", result.stdout)
+        if not match or int(match[1]) != 2 or int(match[2]) < 3:
+            raise HostError("Managed networking requires a stable Lima 2.x release, version 2.3 or later.")
+        if not ROSETTA_RUNTIME.exists():
+            raise HostError("The guest needs Rosetta for linux/amd64. An administrator can install it with: "
+                            "softwareupdate --install-rosetta --agree-to-license")
+
+    def discard_unfinished_creation(self):
+        """A guest whose creation was interrupted never booted, so it holds no work."""
+        journal = self.root / "creating"
+        if not owned_file(journal, optional=True, private=True):
+            return
+        if self.instance_dir.exists():
+            print(f"{INSTANCE}: removing an interrupted first creation", file=sys.stderr)
+            self.lima("delete", "--force", INSTANCE)
+        journal.unlink()
+
+    def create(self):
+        record(self.root / "creating", INSTANCE)
+        self.lima("create", "--tty=false", "--name", INSTANCE, "-", input_bytes=self.template.read_bytes())
+        (self.root / "creating").unlink()
+
+    def state(self):
+        if not self.instance_dir.exists():
+            return "Not created"
+        result = self.lima("list", "--json", INSTANCE, capture=True)
+        entries = [json.loads(line) for line in result.stdout.splitlines()]
+        if len(entries) != 1 or entries[0].get("name") != INSTANCE:
+            raise HostError("Could not determine the managed Lima instance state.")
+        return entries[0]["status"]
+
+    def admin_args(self, *args):
+        return ["shell", "--workdir=/", INSTANCE, "--", *args]
+
+    def ready_in_guest(self):
+        expected = digest(ASSETS["nftables.conf"].read_bytes())
+        try:
+            result = self.lima(*self.admin_args(
+                "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
+            ), capture=True, capture_stderr=True)
+        except subprocess.CalledProcessError as exc:
+            raise HostError("The guest firewall or account admission check failed. Run devctl up.") from exc
+        uid = result.stdout.strip()
+        if not re.fullmatch(rb"[1-9][0-9]*", uid):
+            raise HostError("The guest did not report a valid unprivileged UID for agent.")
+        return uid.decode("ascii")
+
+    def provision_assets(self):
+        return {name: path.read_bytes() for name, path in ASSETS.items()}
+
+    def provision_digest(self, assets):
+        # Multiplexer settings only seed a new account; changing them must not block admission.
+        return digest(json.dumps({name: digest(data) for name, data in assets.items() if name != "herdr.toml"},
+                                 sort_keys=True).encode("ascii"))
+
+    def require_ready(self):
+        if self.state() != "Running":
+            raise HostError("The managed guest is stopped. Run devctl up.")
+        stamp = self.root / "provision.sha256"
+        if (not owned_file(stamp, optional=True) or
+                stamp.read_text(encoding="ascii").strip() != self.provision_digest(self.provision_assets())):
+            raise HostError("The managed guest needs provisioning. Run devctl up.")
+        return self.ready_in_guest()
+
+    def logs(self):
+        """Read the fixed provisioning log without requiring guest readiness."""
+        if self.state() != "Running":
+            raise HostError("The managed guest is not running. Run devctl up.")
+        try:
+            result = self.lima(*self.admin_args(
+                "/usr/bin/sudo", "-n", "/usr/bin/tail", "-n", "80",
+                "/var/log/devbox/provision.log"),
+                capture=True, capture_stderr=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Provisioning log unavailable; check devctl status.") from None
+        # Do not pass terminal control sequences through from the guest log.
+        output = result.stdout.decode("utf-8", errors="replace")
+        print("".join(ch for ch in output if ch in "\n\t" or ch.isprintable()), end="", file=sys.stderr)
+        return 0
+
+    def report_provision_failure(self):
+        try:
+            self.logs()
+        except (HostError, OSError):
+            print("Provisioning log unavailable. Try devctl logs.", file=sys.stderr)
+
+    def sync_clock(self):
+        """Correct large VZ clock drift from the trusted Mac, without network changes."""
+        try:
+            before = time.time()
+            result = self.lima(*self.admin_args("/usr/bin/date", "+%s"),
+                               capture=True, capture_stderr=True, timeout=15)
+            after = time.time()
+            guest = int(result.stdout.strip())
+            if before - 30 <= guest <= after + 30:
+                return
+            print(f"{INSTANCE}: correcting guest clock drift ({int(guest - after)} seconds)",
+                  file=sys.stderr)
+            self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/date",
+                                       "--set", f"@{int(time.time())}"),
+                      capture=True, capture_stderr=True, timeout=15)
+            before = time.time()
+            result = self.lima(*self.admin_args("/usr/bin/date", "+%s"),
+                               capture=True, capture_stderr=True, timeout=15)
+            if not before - 30 <= int(result.stdout.strip()) <= time.time() + 30:
+                raise HostError("Guest clock still differs from Mac; check Mac automatic date and time.")
+        except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Could not synchronize guest clock; check Mac automatic date and time, then retry devctl up.") from None
+
+    def provision(self):
+        assets = self.provision_assets()
+        stamp = self.root / "provision.sha256"
+        version = self.provision_digest(assets)
+        if owned_file(stamp, optional=True):
+            if stamp.read_text(encoding="ascii").strip() == version:
+                try:
+                    self.ready_in_guest()
+                    return
+                except HostError:
+                    pass
+            stamp.unlink()
+        script = bytearray(
+            b"umask 077\ndir=$(mktemp -d)\ntrap 'rm -rf -- \"$dir\"' EXIT\n"
+        )
+        for name, data in assets.items():
+            script.extend(f'base64 -d > "$dir/{name}" <<\'DEVBOX_ASSET\'\n'.encode("ascii"))
+            script.extend(base64.encodebytes(data))
+            script.extend(b"\nDEVBOX_ASSET\n")
+        script.extend(
+            b'install -d -m 0700 /var/log/devbox\n'
+            b'exec 8>/var/log/devbox/provision.log.lock\n'
+            b'flock -w 60 8\n'
+            b'/bin/bash "$dir/provision.sh" "$dir" </dev/null >/var/log/devbox/provision.log 2>&1 8>&-\n'
+        )
+        print(f"{INSTANCE}: provisioning (guest log /var/log/devbox/provision.log)", file=sys.stderr)
+        try:
+            self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-es"),
+                      input_bytes=bytes(script), capture=True, timeout=PROVISION_TIMEOUT)
+        except subprocess.TimeoutExpired as exc:
+            self.report_provision_failure()
+            raise HostError("Guest provisioning timed out. Run devctl logs, then retry devctl up.") from exc
+        except subprocess.CalledProcessError as exc:
+            self.report_provision_failure()
+            raise HostError("Guest provisioning failed. Run devctl logs, then retry devctl up.") from exc
+        self.ready_in_guest()
+        record(stamp, version)
+
+    def earlier_attached(self):
+        return os.path.ismount(self.earlier_mount)
+
+    def up(self):
+        if self.earlier_attached():
+            raise HostError(f"An earlier revision's disk image is still attached at {self.earlier_mount}, "
+                            "so its guest may be running. Stop it first: see docs/reset.md.")
+        if not os.access(LIMACTL, os.X_OK):
+            raise HostError("Install native Homebrew Lima with make vm.")
+        self.prepare_layout(create=True)
+        self.require_lima_version()
+        self.discard_unfinished_creation()
+        state = self.state()
+        if state != "Running":
+            self.require_headroom()
+            if state == "Not created":
+                self.create()
+            self.lima("start", "--tty=false", INSTANCE)
+            if self.state() != "Running":
+                raise HostError("Lima did not report a running guest after startup.")
+        self.sync_clock()
+        self.provision()
+        print(f"{INSTANCE}: running and ready")
+
+    def stop(self, force=False):
+        if self.instance_dir.exists() and (force or self.state() != "Stopped"):
+            try:
+                self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                if not force:
+                    raise
+                self.lima("stop", "--force", INSTANCE)
+            if self.state() != "Stopped":
+                raise HostError("Lima did not report a stopped guest.")
+        if force:
+            self.wait_for_sessions()
+        print(f"{INSTANCE}: stopped")
+
+    lifecycle_busy = False
+
+    def wait_for_sessions(self):
+        """Disconnected clients exit shortly after the guest stops."""
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                with self.flock("lock", fcntl.LOCK_EX, "Guest sessions are still closing."):
+                    return
+            except HostError:
+                if time.monotonic() >= deadline:
+                    if not self.lifecycle_busy:
+                        raise
+                    print(f"{INSTANCE}: stopped, but another devctl operation is still running and "
+                          "may start the guest again; interrupt it to keep the guest stopped",
+                          file=sys.stderr)
+                    return
+                time.sleep(0.5)
+
+    def stream_agent(self, args, uid, output, input_bytes):
+        """Run a guest command with its binary stdout written to a host file."""
+        return subprocess.run(
+            [LIMACTL, *self.agent_args(args, uid)], cwd=self.root, env=self.lima_environment(),
+            input=input_bytes, stdout=output,
+        ).returncode
+
+    @contextlib.contextmanager
+    def new_private_file(self, destination):
+        """Write beside the destination and publish it only when complete. Never overwrite."""
+        if os.path.lexists(destination):
+            raise FileExistsError(f"Refusing to overwrite {destination}")
+        partial = destination.with_name(destination.name + ".partial")
+        fd = os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        complete = False
+        try:
+            with os.fdopen(fd, "r+b") as output:
+                os.fchmod(output.fileno(), 0o600)
+                yield output
+                output.flush()
+                os.fsync(output.fileno())
+            if os.path.lexists(destination):
+                raise FileExistsError(f"Refusing to overwrite {destination}")
+            os.rename(partial, destination)
+            complete = True
+        finally:
+            if not complete:
+                os.unlink(partial)
+
+    @staticmethod
+    def file_checksum(stream):
+        stream.seek(0)
+        checksum = hashlib.sha256()
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            checksum.update(block)
+        return checksum.hexdigest()
+
+    def archive(self, task, destination, uid):
+        """Copy one closed task to a new private host file without unpacking it."""
+        with self.new_private_file(destination) as output:
+            status = self.stream_agent(["/usr/bin/python3", "-I", "-", "export", task], uid, output,
+                                       ASSETS["workspace.py"].read_bytes())
+            if status:
+                raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
+            checksum = self.file_checksum(output)
+            output.seek(0)
+            try:
+                size = 0
+                with gzip.GzipFile(fileobj=output, mode="rb") as stream:
+                    while block := stream.read(1 << 20):
+                        size += len(block)
+            except (OSError, EOFError, zlib.error) as exc:
+                raise HostError("The received archive is damaged. No archive was kept.") from exc
+            if not size:
+                raise HostError("The guest sent an empty archive. No archive was kept.")
+        print(f"Archived {task} to {destination}\nSHA-256 {checksum}")
+
+    def agent_uid(self):
+        result = self.lima(*self.admin_args("/usr/bin/id", "-u", "agent"), capture=True)
+        uid = result.stdout.strip()
+        if not re.fullmatch(rb"[1-9][0-9]*", uid):
+            raise HostError("The guest did not report a valid unprivileged UID for agent.")
+        return uid.decode("ascii")
+
+    def agent_args(self, args, uid):
+        return self.admin_args(
+            "/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
+            "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/usr/bin/zsh",
+            f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
+            "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
+            "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
+        )
+
+    def run_agent(self, args, uid, interactive=False):
+        command = [LIMACTL, *self.agent_args(args, uid)]
+        options = {"cwd": self.root, "env": self.lima_environment()}
+        if interactive:
+            return subprocess.run(command, **options).returncode
+        # Lima allocates a PTY when stdout is a terminal. A pipe here keeps
+        # exec byte-for-byte, with stderr separate and stdin passed through.
+        with subprocess.Popen(command, stdout=subprocess.PIPE, **options) as child:
+            output = sys.stdout.buffer
+            try:
+                while chunk := child.stdout.read1(65536):
+                    output.write(chunk)
+                    output.flush()
+            except BrokenPipeError:
+                child.terminate()
+                child.wait()
+                return 141
+            return child.wait()
+
+    def storage_status(self, uid):
+        command = r"""
+import os
+import subprocess
+import sys
+
+root = "/home/agent/.local/share/agent-workspace"
+totals = {"checkout": 0, "cache": 0}
+if os.path.isdir(root):
+    for task in os.scandir(root):
+        if not task.is_dir(follow_symlinks=False):
+            continue
+        for kind in totals:
+            path = os.path.join(task.path, kind)
+            if os.path.isdir(path) and not os.path.islink(path):
+                result = subprocess.run(
+                    ["du", "-sx", "-B1", "-x", "--", path],
+                    capture_output=True, text=True,
+                )
+                # Files vanish while builds run; count whatever du could total.
+                if result.stdout.split():
+                    totals[kind] += int(result.stdout.split(None, 1)[0])
+print(*map(int, subprocess.check_output(
+    ["df", "-B1", "--output=size,used,avail", "/"], text=True
+).split()[-3:]), totals["checkout"], totals["cache"])
+"""
+        result = self.lima(*self.agent_args(["/usr/bin/python3", "-c", command], uid),
+                           capture=True, capture_stderr=True)
+        values = result.stdout.split()
+        if len(values) != 5 or any(not value.isdigit() for value in values):
+            raise HostError("Guest storage report was malformed.")
+        size, used, available, checkouts, caches = map(int, values)
+        def display(value):
+            if value < GIB:
+                return f"{value / (1024 ** 2):.0f} MiB"
+            return f"{value / GIB:.1f} GiB"
+
+        print(f"Guest filesystem: {display(used)} used, {display(available)} available of {display(size)}")
+        print(f"Workspace checkouts: {display(checkouts)}")
+        print(f"Disposable task caches: {display(caches)}")
+
+    def qualify(self):
+        script = (REPO / "vm/accept.sh").read_bytes()
+        # Pipe stdout through the subprocess so Lima cannot create an SSH PTY
+        # for this stdin script, even if devctl itself is attached to a terminal.
+        try:
+            result = self.lima(*self.admin_args("/bin/bash", "-es"), input_bytes=script, capture=True)
+        except subprocess.CalledProcessError as exc:
+            sys.stdout.buffer.write(exc.stdout)
+            raise
+        sys.stdout.buffer.write(result.stdout)
+        return 0
+
+    def status(self):
+        state = "not created"
+        if self.instance_dir.exists():
+            self.prepare_layout()
+            state = self.state()
+            if state == "Running":
+                try:
+                    uid = self.require_ready()
+                    state += " and ready"
+                except HostError:
+                    uid = None
+                    state += " but unavailable for agent commands"
+        print(f"{INSTANCE}: {state}")
+        print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
+        if state.endswith("and ready"):
+            self.storage_status(uid)
+        if self.earlier_image.is_file():
+            attached = " and is still attached" if self.earlier_attached() else ""
+            print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
+                  "use it. See docs/reset.md before deleting it.")
+
+    def prepare_credentials(self, uid):
+        profiles, legacy = credential_profiles()
+        if legacy is not None:
+            raise HostError("Assign existing token with devctl credentials migrate OWNER first.")
+        try:
+            self.lima(*self.agent_args(["/usr/local/bin/devbox-github", "provision"], uid),
+                      capture=True, capture_stderr=True,
+                      input_bytes=json.dumps(profiles).encode("utf-8"), timeout=60)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Guest GitHub credential provisioning failed; no shell opened.") from None
+        if not profiles:
+            print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
+
+    def dispatch(self, action, args, task=None, force=False, destination=None):
+        if action == "up":
+            self.up()
+            return 0
+        if action == "stop":
+            self.stop(force=force)
+            return 0
+        if action == "status":
+            self.status()
+            return 0
+        if not self.instance_dir.exists():
+            raise HostError("The managed guest is not created. Run devctl up.")
+        self.prepare_layout()
+        if action == "logs":
+            return self.logs()
+        if action == "archive":
+            # Recovering work must not depend on provisioning being current.
+            if self.state() != "Running":
+                raise HostError("The managed guest is stopped. Run devctl up.")
+            self.archive(task, destination, self.agent_uid())
+            return 0
+        uid = self.require_ready()
+        if action == "credentials":
+            return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
+        if action in {"shell", "run"}:
+            self.sync_clock()
+            self.prepare_credentials(uid)
+        if action == "shell":
+            return self.run_agent(["/usr/bin/zsh", "-i"], uid, interactive=True)
+        if action == "run":
+            return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
+                                  uid, interactive=True)
+        if action == "exec":
+            return self.run_agent(args, uid)
+        return self.qualify()
+
+
+HELP = """
+One Lima guest named agent, created only from vm/lima.yaml, with its state under
+~/.devbox. Lima gets a private HOME and a fixed environment. A command that enters the
+guest is admitted only when provisioning matches these sources and the guest firewall and
+account checks pass; archive needs only a running guest, so work stays recoverable.
+"""
+
+
+def task_name(value):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value):
+        raise argparse.ArgumentTypeError("expected a guest task ID")
+    return value
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__, epilog=HELP,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    subcommands = parser.add_subparsers(dest="action", required=True)
+    for command, text in (("up", "create, start and provision the guest"),
+                          ("status", "show guest state and disk use"),
+                          ("logs", "show the last 80 provisioning log lines"),
+                          ("shell", "start or update if needed, then open an unprivileged guest shell"),
+                          ("qualify", "run the guest security checks")):
+        subcommands.add_parser(command, help=text)
+    credentials = subcommands.add_parser("credentials", help="save a guest token or clear its guest cache")
+    credentials.add_argument("operation", choices=("setup", "migrate", "list", "clear"))
+    credentials.add_argument("owner", nargs="?", type=owner_name)
+    stop = subcommands.add_parser("stop", help="shut the guest down; refuses while sessions are open")
+    stop.add_argument("--force", action="store_true",
+                      help="end every open guest session, killing the guest if it does not shut down")
+    run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
+                                 help="attach the terminal to one leased task command")
+    run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
+    archive = subcommands.add_parser("archive", help="copy a closed task into a new private host file")
+    archive.add_argument("task", type=task_name)
+    archive.add_argument("destination", type=Path)
+    execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
+                                     help="run a command with streams passed through unchanged")
+    execute.add_argument("args", nargs=argparse.REMAINDER)
+    parsed = parser.parse_args(argv)
+    if parsed.action == "credentials":
+        if (parsed.operation in {"setup", "migrate"}) != (parsed.owner is not None):
+            credentials.error("setup and migrate require OWNER; list and clear take no OWNER")
+    if parsed.action == "exec":
+        if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
+            execute.error("expected -- COMMAND [ARG ...]")
+        parsed.args = parsed.args[1:]
+    if parsed.action == "run":
+        if len(parsed.args) < 3 or parsed.args[1] != "--" or not parsed.args[2]:
+            run.error("expected TASK -- COMMAND [ARG ...]")
+        try:
+            parsed.task = task_name(parsed.args[0])
+        except argparse.ArgumentTypeError as exc:
+            run.error(str(exc))
+        parsed.args = parsed.args[2:]
+    return parsed
+
+
+def main(argv):
+    parsed = parse_args(argv)
+    if platform.system() != "Darwin" or platform.machine() != "arm64" or os.getuid() == 0:
+        raise HostError("Run as a non-root user from native Apple Silicon macOS.")
+    home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
+    vm = ManagedVM(home)
+    os.umask(0o077)
+    if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
+        setup_credentials(parsed.owner, parsed.operation)
+        return 0
+    if parsed.action == "shell":
+        return vm.enter_shell()
+    if not os.path.lexists(vm.root) and parsed.action != "up":
+        if parsed.action in {"status", "stop"}:
+            print(f"{INSTANCE}: not created")
+            return 0
+        raise HostError("The managed guest is not created. Run devctl up.")
+    force = getattr(parsed, "force", False)
+    destination = getattr(parsed, "destination", None)
+    if destination is not None:
+        destination = destination.expanduser().absolute()
+    with vm.lock(parsed.action, force=force):
+        return vm.dispatch(parsed.action, getattr(parsed, "args", []),
+                           task=getattr(parsed, "task", None), force=force, destination=destination)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (HostError, OSError, ValueError) as exc:
+        print(f"devctl: {exc}", file=sys.stderr)
+        sys.exit(1)
+    except subprocess.CalledProcessError as exc:
+        print(f"devctl: {Path(exc.cmd[0]).name} {exc.cmd[1]} failed (exit {exc.returncode})",
+              file=sys.stderr)
+        sys.exit(exc.returncode)
+    except KeyboardInterrupt:
+        sys.exit(130)

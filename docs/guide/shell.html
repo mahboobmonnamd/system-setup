@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -48,35 +51,60 @@
           <p class="lede">Jump, search history, pick files — without typing full paths or scrolling <code>history</code>.</p>
           <div class="launch">
             <span class="launch-label">Where</span>
-            <code>zsh</code> (Ghostty / any terminal)
+            <code>zsh</code> (cmux / any terminal)
           </div>
         </header>
 
         <section>
-          <h2>Keybinds &amp; commands</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter keybinds" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
           <table class="bind-table">
             <thead>
               <tr><th>Keys / command</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><kbd>z</kbd> <code>fragment</code></td><td>cd to a frecent directory (zoxide)</td></tr>
+              <tr data-bind-row><td class="keys"><code>tldr command</code></td><td>Short, practical examples (installed by <code>make dev</code>)</td></tr>
+              <tr data-bind-row><td class="keys"><code>man command</code></td><td>The full manual</td></tr>
+              <tr data-bind-row><td class="keys"><span>you-should-use</span></td><td>Reminds you of an alias when you type the long form</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>atuin: search what you ran before</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Fuzzy-search all shell history (atuin)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Insert a file path (fzf + bat preview)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Alt</kbd>+<kbd>C</kbd></td><td>cd into a directory (fzf + eza tree)</td></tr>
+              <tr data-bind-row><td class="keys"><code>z</code> <code>fragment</code></td><td>cd to a frecent directory (zoxide)</td></tr>
+              <tr data-bind-row><td class="keys"><code>tldr</code> <code>command</code></td><td>Short examples for a command</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>/</kbd></td><td>Toggle fzf preview pane</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Tab</kbd></td><td>fzf-tab completion picker</td></tr>
               <tr data-bind-row><td class="keys"><kbd>→</kbd></td><td>Accept autosuggestion (grey text)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Esc</kbd> <kbd>Esc</kbd></td><td>Prepend <code>sudo</code> to current/previous command</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Start / end of line</td></tr>
               <tr data-bind-row><td class="keys"><code>ll</code> / <code>la</code> / <code>lt</code></td><td>eza long / all / tree</td></tr>
               <tr data-bind-row><td class="keys"><code>..</code> / <code>...</code> / <code>....</code></td><td>Up one / two / three directories</td></tr>
-              <tr data-bind-row><td class="keys"><code>tn</code> / <code>ta</code> / <code>tl</code> / <code>tk</code></td><td>tmux new / attach / list / kill session</td></tr>
               <tr data-bind-row><td class="keys"><code>hn</code> / <code>ha</code> / <code>hl</code> / <code>hk</code></td><td>Herdr named session: create-or-attach / attach / list / stop</td></tr>
               <tr data-bind-row><td class="keys"><code>hr</code> / <code>hrr</code> / <code>hksv</code></td><td>Herdr attach (fzf if many) / reload config / stop server</td></tr>
-              <tr data-bind-row><td class="keys"><code>hr</code> / <code>hrr</code></td><td>Herdr attach / reload config</td></tr>
-              <tr data-bind-row><td class="keys"><code>tm</code></td><td>sesh fuzzy session picker (from the shell)</td></tr>
               <tr data-bind-row><td class="keys"><code>json</code> / <code>yaml</code></td><td>Pretty-print with jq / yq</td></tr>
               <tr data-bind-row><td class="keys"><code>mkcd dir</code></td><td>mkdir -p + cd</td></tr>
               <tr data-bind-row><td class="keys"><code>kill_port 3000</code></td><td>Kill process on a port</td></tr>
@@ -94,9 +122,9 @@
               <tr data-bind-row><td class="keys"><code>lg</code> / <code>lzd</code> / <code>y</code> / <code>k</code></td><td>lazygit / lazydocker / yazi / kubecolor</td></tr>
               <tr data-bind-row><td class="keys"><code>kcc</code> / <code>kgctx</code> / <code>kuc</code> / <code>kns</code></td><td>kubectl current-context / list / use-context / set ns</td></tr>
               <tr data-bind-row><td class="keys"><code>kgp</code> / <code>kgpa</code> / <code>kl</code> / <code>klf</code></td><td>get pods / all-ns / logs / follow</td></tr>
+              <tr data-bind-row><td class="keys"><code>tn</code> / <code>ta</code> / <code>tm</code></td><td>tmux aliases; only after installing the <a href="tmux.html">opt-in tmux</a></td></tr>
             </tbody>
           </table>
-          <p class="tip"><code>you-should-use</code> prints the shorter alias when you type the long form — lean into that until it sticks.</p>
         </section>
 
         <section>

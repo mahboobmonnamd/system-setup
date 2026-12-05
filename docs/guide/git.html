@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -53,10 +56,56 @@
         </header>
 
         <section>
-          <h2>Clone patterns (memorize)</h2>
+          <h2>First setup after a Mac reset</h2>
+          <p>The Mac is the trusted human environment; the isolated Linux guest has separate credentials. Do not sign coding agents into the Mac merely to configure Git.</p>
+          <ol class="flows">
+            <li><strong>Mac SSH:</strong> from the setup checkout run <code>make stow PACKAGES=ssh</code> then <code>./scripts/git_setup.sh personal</code>. Use a passphrase. Add only the public key at <a href="https://github.com/settings/ssh/new">GitHub SSH keys</a> as both Authentication and Signing. Verify with <code>ssh -T git@github.com</code>; a successful GitHub greeting still exits with status 1.</li>
+            <li><strong>Mac identity:</strong> change the HTTPS origin to the appropriate SSH alias using <code>git remote set-url origin git@github.com:OWNER/REPO.git</code>. Check <code>git whoami</code> and <code>git fetch origin</code>. No fallback global author is intentional.</li>
+            <li><strong>Mac API access:</strong> <code>gh auth login --hostname github.com --git-protocol ssh --web</code>, then <code>gh auth status</code>. CLI API credentials are separate from SSH; keep them on the Mac.</li>
+            <li><strong>Linux guest:</strong> qualify before enrolling credentials. Set <code>git config --global user.name "Your Name"</code> and <code>git config --global user.email "Your GitHub email"</code> inside the guest only. Use the verified GitHub email or account-specific noreply address. These set authorship, not authentication.</li>
+            <li><strong>Guest HTTPS:</strong> create an expiring <a href="https://github.com/settings/personal-access-tokens/new">fine-grained token</a> for the actual repository owner, only selected repositories, Contents read/write, Pull requests read/write if needed, Metadata read; add Issues or Actions read only as required (Issues write only when needed). Do not grant Administration, Secrets or Workflows by default. On the Mac run <code>devctl credentials setup OWNER</code> for each resource owner (migrate the previous single token with <code>devctl credentials migrate OWNER</code>), then <code>devshell</code>. Owner-specific PATs are stored in Mac Keychain and transferred over stdin into separate eight-hour caches. Git routes by URL owner; gh uses an explicit owner, --repo or current origin. Re-enter from the Mac to refresh. Never embed the token in a URL, tracked file, shell history or agent prompt. Do not copy SSH keys, host CLI credentials or Keychain data. Use <code>DEVBOX_GITHUB_OWNER=OWNER gh auth status</code> outside a repository. All agents sharing the guest account can retrieve all cached tokens.</li>
+            <li><strong>Cloud integrations:</strong> review Claude and Codex individually at <a href="https://github.com/settings/installations">Installed GitHub Apps</a> (also the repository owner's organization settings). Choose only selected repositories, review requested permissions, and revoke unused access. App access and local guest Git authentication are independent; one does not constrain the other. Never sync the trusted host gh token to a cloud coding agent.</li>
+          </ol>
+          <p class="tip">Use a disposable repository for initial tests. Require PR reviews and CI on protected branches and remove bypass privileges from agent identities where feasible. A PAT inherits the owning user's authority within its selected scope; it does not enforce feature-branch-only writes. All guest agents under the same Linux account can access credentials provided to that account. No credentials belong in this public setup repository.</p>
+          <p>References: <a href="https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens">GitHub tokens</a> · <a href="https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps">GitHub App access</a> · <a href="https://cli.github.com/manual/gh_auth_login">gh authentication</a>.</p>
+        </section>
+
+        <section>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>git help command</code></td><td>The manual for a git command</td></tr>
+              <tr data-bind-row><td class="keys"><code>git command -h</code></td><td>Short option list</td></tr>
+              <tr data-bind-row><td class="keys"><code>gh help</code></td><td>GitHub CLI help</td></tr>
+              <tr data-bind-row><td class="keys"><code>tldr git-rebase</code></td><td>Short examples</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>git whoami</code></td><td>Which identity am I?</td></tr>
+              <tr data-bind-row><td class="keys"><code>git remote -v</code></td><td>Which URL picked it?</td></tr>
+              <tr data-bind-row><td class="keys"><code>gst</code></td><td>Short status</td></tr>
+              <tr data-bind-row><td class="keys"><code>git lg</code></td><td>Graph log</td></tr>
+              <tr data-bind-row><td class="keys"><code>lg</code></td><td>lazygit</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Next: clone patterns</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Remote URL</th><th>Identity</th></tr>

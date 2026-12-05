@@ -8,10 +8,17 @@ alias ...='cd ../..'
 alias ....='cd ../../..'
 
 # --- eza views (ls itself stays untouched) ---------------------------------
+if (( $+commands[eza] )); then
 alias ll='eza -la --icons --group-directories-first --git'  # long + hidden + git
 alias la='eza -a --icons --group-directories-first'         # all, short
 alias lt='eza --tree --level=2 --icons'                     # tree, 2 levels
 alias lta='eza --tree --level=2 --icons -a'                 # tree + hidden
+else
+  alias ll='ls -la'
+  alias la='ls -a'
+  (( ! $+commands[tree] )) || alias lt='tree -L 2'
+  (( ! $+commands[tree] )) || alias lta='tree -a -L 2'
+fi
 
 # --- Pretty printers (own names) -------------------------------------------
 alias json='jq .'
@@ -21,7 +28,7 @@ alias yaml='yq .'
 alias lg='lazygit'
 alias lzd='lazydocker'
 
-# --- tmux sessions (CLI; inside tmux use Ctrl-a T for sesh) ----------------
+# --- tmux sessions (CLI; inside tmux use Ctrl-b T for sesh) ----------------
 # Classic shell multiplexer. Agent-first work prefers Herdr (below).
 alias tn='tmux new -s'              # tn work          → new named session
 alias ta='tmux attach -t'           # ta work          → attach by name
@@ -30,7 +37,7 @@ alias tk='tmux kill-session -t'     # tk work          → kill by name
 alias tksv='tmux kill-server'       # kill all sessions
 alias tmuxconf='$EDITOR ~/.config/tmux/tmux.conf'
 
-# --- Herdr sessions (CLI; inside Herdr use Ctrl-a like tmux) ----------
+# --- Herdr sessions (CLI; inside Herdr, Ctrl-b then ? for help) ----------
 # Agent multiplexer. Named sessions mirror tn/ta/tl/tk:
 #   hn work  → herdr --session work   (create or attach)
 #   ha work  → herdr session attach work
@@ -46,7 +53,7 @@ alias hksv='herdr server stop'          # stop server (all panes; ≈ tksv)
 alias hrs='herdr server'                # server subcommands
 alias hrr='herdr server reload-config'  # after editing ~/.config/herdr/config.toml
 alias herdrconf='$EDITOR ~/.config/herdr/config.toml'
-alias cmuxconf='$EDITOR ~/.config/cmux/cmux.json'
+[[ $OSTYPE != darwin* ]] || alias cmuxconf='$EDITOR ~/.config/cmux/cmux.json'
 
 # --- Git (gst/gco/glog are not system commands, safe as new names) ---------
 alias gst='git status -sb'
@@ -93,3 +100,14 @@ alias zshconfig='$EDITOR ~/.zshrc'
 alias aliasconfig='$EDITOR ~/.config/zsh/aliases.zsh'
 alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
 # Extra git helpers (gco-fzf, gbd-fzf, gpr, gundo, gstats) live in functions.zsh
+
+# Isolated guest shortcuts (run from plain cmux, not host Herdr).
+if [[ $OSTYPE == darwin* ]]; then
+alias devshell='devctl shell'
+alias devstatus='devctl status'
+alias devlist='LIMA_HOME="$HOME/.devbox/lima" limactl list'
+alias devup='devctl up'
+alias devqualify='devctl qualify'
+fi
+alias functionconfig='$EDITOR ~/.config/zsh/functions.zsh'
+alias exportconfig='$EDITOR ~/.config/zsh/exports.zsh'

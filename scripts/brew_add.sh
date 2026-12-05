@@ -2,24 +2,24 @@
 # Install a formula/cask AND record it in a Brewfile, in one step — so what's
 # installed and what's tracked never drift apart.
 #
-#   scripts/brew_add.sh <name> [base|personal|work|local]   (default: base)
-#   make add NAME=<pkg> [TO=base|personal|work|local] [CASK=1]
+#   scripts/brew_add.sh <name> [host|shell|dev|vm|work|personal|local]   (default: local)
+#   make add NAME=<pkg> [TO=host|shell|dev|vm|work|personal|local] [CASK=1]
 #
 # Auto-detects formula vs cask, adopts an already-installed cask instead of
 # erroring, and skips the append if the line is already there.
 
 set -euo pipefail
 
-NAME="${1:?usage: brew_add.sh <name> [base|personal|work|local]}"
-TARGET="${2:-base}"
+NAME="${1:?usage: brew_add.sh <name> [host|shell|dev|vm|work|personal|local]}"
+TARGET="${2:-local}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BREW_DIR="$REPO_ROOT/brew"
 FILE="$BREW_DIR/Brewfile.$TARGET"
 
 case "$TARGET" in
-  base|personal|work|local) ;;
+  host|shell|dev|vm|work|personal|local) ;;
   *)
-    echo "target must be base|personal|work|local (got: $TARGET)" >&2
+    echo "target must be host|shell|dev|vm|work|personal|local (got: $TARGET)" >&2
     exit 1
     ;;
 esac
@@ -37,7 +37,7 @@ fi
 
 [[ -f "$FILE" ]] || { echo "no such Brewfile: $FILE" >&2; exit 1; }
 
-# Detect kind. Prefer formula when a name exists as both (base is CLI-first),
+# Detect kind. Prefer formula when a name exists as both (command line tools first),
 # unless the caller forces a cask via CASK=1.
 if [[ "${CASK:-}" == 1 ]]; then
   KIND=cask
@@ -58,20 +58,27 @@ else
   LINE="brew \"$NAME\""
 fi
 
-# Warn if the same name is already tracked in a different Brewfile.
+# True only for an active entry of this kind; commented suggestions do not count.
+tracked() {
+  awk -v kind="${LINE%% *}" -v name="\"$NAME\"" '
+    $1 == kind { value = $2; sub(/,$/, "", value); sub(/#.*/, "", value); if (value == name) found = 1 }
+    END { exit !found }' "$1"
+}
+
+# Warn if the same package is already tracked in a different Brewfile.
 shopt -s nullglob
 for other in "$BREW_DIR"/Brewfile.*; do
   [[ "$other" == "$FILE" ]] && continue
   [[ "$other" == *.example ]] && continue
   [[ "$other" == *.dumped ]] && continue
-  if grep -qF "\"$NAME\"" "$other"; then
+  if tracked "$other"; then
     echo "warning: \"$NAME\" also listed in $(basename "$other")" >&2
   fi
 done
 shopt -u nullglob
 
-# Record it (dedup on the quoted name so `brew "x"`/`cask "x"` both match).
-if grep -qF "\"$NAME\"" "$FILE"; then
+# Record it once.
+if tracked "$FILE"; then
   echo "already tracked in Brewfile.$TARGET — nothing to add"
   exit 0
 fi

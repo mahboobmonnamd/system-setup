@@ -19,23 +19,26 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
+        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
-        <li><a href="tmux.html" data-page="tmux">tmux</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
-        <li><a href="ghostty.html" data-page="ghostty">Ghostty</a></li>
       </ul>
       <p class="nav-label">TUIs</p>
       <ul>
         <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
-        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
         <li><a href="yazi.html" data-page="yazi">yazi</a></li>
         <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
       </ul>
-      <p class="nav-label">Workflow</p>
+      <p class="nav-label">References</p>
       <ul>
         <li><a href="git.html" data-page="git">Git identities</a></li>
         <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+      <p class="nav-label">Opt-in</p>
+      <ul>
+        <li><a href="tmux.html" data-page="tmux">tmux (opt-in)</a></li>
       </ul>
     </nav>
 
@@ -44,120 +47,117 @@
       <div class="content">
         <header class="page-header">
           <p class="eyebrow">Core</p>
-          <h1>Herdr + cmux</h1>
-          <p class="lede">Agent-first stack: <strong>cmux</strong> is the terminal, <strong>Herdr</strong> is the multiplexer. Prefix is <kbd>Ctrl</kbd>+<kbd>a</kbd> — same muscle memory as <a href="tmux.html">tmux</a>.</p>
+          <h1>Herdr</h1>
+          <p class="lede">The multiplexer: panes, tabs, workspaces, detach, and agent state. It uses its default keys. Press the prefix <kbd>Ctrl</kbd>+<kbd>b</kbd>, release, then the next key. Terminal keys are on the <a href="cmux.html">cmux</a> page.</p>
           <div class="launch">
             <span class="launch-label">Launch</span>
-            <code>hr</code> · <code>hn agents</code> · cmux <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> · <code>hrr</code> reload
+            <code>hr</code> · <code>hn name</code> · cmux palette “Start Herdr” · in the guest: <code>herdr</code>
           </div>
+          <p class="tip"><strong>Clipboard warning:</strong> the terminal settings tell cmux to deny clipboard reads and ask before writes. Herdr in the guest hands writes to cmux. Herdr <em>on the Mac</em> writes the Mac clipboard itself without asking, so never enter the guest, <code>ssh</code>, or run an agent from a Herdr pane on the Mac. Whether cmux actually enforces these settings has not been verified.</p>
         </header>
 
         <section>
-          <h2>Layers</h2>
-          <table class="bind-table">
-            <thead>
-              <tr><th>Layer</th><th>Tool</th><th>Job</th></tr>
-            </thead>
-            <tbody>
-              <tr data-bind-row><td class="keys">Terminal</td><td>cmux (or Ghostty)</td><td>Tabs, agent notifications, prompt jump</td></tr>
-              <tr data-bind-row><td class="keys">Multiplexer</td><td>Herdr</td><td>Panes, detach, agent state (working / blocked / idle)</td></tr>
-            </tbody>
-          </table>
-          <p class="tip">Do not run tmux inside Herdr for agent work — pick one multiplexer. Classic shell sessions can still use <a href="tmux.html">tmux</a> under Ghostty. Pane/sidebar tab labels: <code>surface-tab-bar-font-size</code> / <code>sidebar-font-size</code> in Ghostty config (currently 14pt) — reload cmux with <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>,</kbd>.</p>
-        </section>
-
-        <section>
-          <h2>Shell</h2>
+          <h2>Built-in help</h2>
           <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter keybinds" />
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
           </div>
           <table class="bind-table">
             <thead>
-              <tr><th>Command</th><th>Action</th><th>tmux twin</th></tr>
+              <tr><th>Keys / command</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><code>hr</code></td><td>Attach default, or <em>fzf-pick</em> when multiple sessions exist</td><td><code>tm</code> / <code>tmux</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>hn &lt;name&gt;</code></td><td>Create or attach named session (<code>herdr --session</code>)</td><td><code>tn</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>ha &lt;name&gt;</code></td><td>Attach named session</td><td><code>ta</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>hl</code></td><td>List named sessions</td><td><code>tl</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>hk &lt;name&gt;</code></td><td>Stop named session (panes quit)</td><td><code>tk</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>hkd &lt;name&gt;</code></td><td>Delete named session state</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><code>hksv</code></td><td>Stop Herdr server (all panes)</td><td><code>tksv</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>hrr</code></td><td>Reload <code>~/.config/herdr/config.toml</code></td><td><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>r</kbd></td></tr>
-              <tr data-bind-row><td class="keys"><code>herdrconf</code></td><td>Edit Herdr config</td><td><code>tmuxconf</code></td></tr>
-              <tr data-bind-row><td class="keys"><code>cmuxconf</code></td><td>Edit cmux shortcuts / actions</td><td>—</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>?</kbd></td><td>Every binding, inside Herdr</td></tr>
+              <tr data-bind-row><td class="keys"><code>herdr --default-config</code></td><td>Every setting and default key, with comments</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>s</kbd></td><td>Settings</td></tr>
             </tbody>
           </table>
-          <p class="tip"><code>hr</code> with several named sessions opens an fzf list (running first). Pick one to attach; <kbd>Ctrl</kbd>+<kbd>d</kbd> in the picker stops a session. One session (or none named) → attaches the default. Create with <code>hn &lt;name&gt;</code>.</p>
-          <p class="tip"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>d</kbd> <em>detaches</em> (leaves panes running). <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Shift</kbd>+<kbd>D</kbd> only closes one <em>workspace</em>. To kill a named session from the shell use <code>hk &lt;name&gt;</code>; to stop the whole server use <code>hksv</code>.</p>
         </section>
 
         <section>
-          <h2>Keybinds (inside Herdr) — match tmux</h2>
-          <p class="tip">Same chords as <a href="tmux.html">tmux</a> where possible. Peach-highlighted rows (<span class="diff">diff</span>) share a key but <em>not</em> the same action.</p>
-          <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter Herdr keybinds" />
-          </div>
-          <table class="bind-table cols-3">
-            <thead>
-              <tr><th>Keys</th><th>Action</th><th>tmux twin</th></tr>
-            </thead>
-            <tbody>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>c</kbd></td><td>New tab</td><td>new window</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>1</kbd>…<kbd>9</kbd></td><td>Switch tab</td><td>switch window</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>n</kbd> / <kbd>p</kbd></td><td>Next / previous tab</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>,</kbd></td><td>Rename tab</td><td>rename window</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Shift</kbd>+<kbd>X</kbd></td><td>Close tab</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>|</kbd></td><td>Split right</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>-</kbd></td><td>Split down</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd></td><td>Focus pane</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd></td><td>Panes ↔ nvim (no prefix)</td><td>vim-tmux-navigator</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>q</kbd> then <kbd>1</kbd>…<kbd>9</kbd></td><td>Show pane numbers → type a <em>bare</em> digit (no second Ctrl-a)</td><td>display-panes</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>H</kbd>/<kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd></td><td>Resize pane</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Alt</kbd>+<kbd>h</kbd>/<kbd>j</kbd>/<kbd>k</kbd>/<kbd>l</kbd></td><td>Swap pane</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>z</kbd></td><td>Zoom pane</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>x</kbd></td><td>Close pane</td><td>kill pane (no confirm)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>T</kbd></td><td>Goto picker</td><td>sesh</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>s</kbd></td><td>Workspace picker</td><td>session tree</td></tr>
-              <tr data-bind-row class="bind-diff"><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>N</kbd></td><td>New workspace <span class="diff">diff</span></td><td>window / pane tree</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>(</kbd> / <kbd>)</kbd></td><td>Prev / next workspace</td><td>sessions</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Shift</kbd>+<kbd>W</kbd></td><td>Rename workspace</td><td>rename session <kbd>$</kbd></td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Shift</kbd>+<kbd>D</kbd></td><td>Close workspace (not the Herdr session)</td><td>—</td></tr>
-              <tr data-bind-row class="bind-diff"><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>o</kbd></td><td>Last focused pane <span class="diff">diff</span></td><td>last sesh session</td></tr>
-              <tr data-bind-row class="bind-diff"><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>u</kbd></td><td>Jump to blocked / needs-input agent <span class="diff">diff</span></td><td>activity / bell (no key)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>d</kbd></td><td>Detach (session keeps running)</td><td>same</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>r</kbd></td><td>Reload config</td><td>same</td></tr>
-              <tr data-bind-row class="bind-diff"><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Ctrl</kbd>+<kbd>r</kbd></td><td>Resize mode <span class="diff">diff</span></td><td>continuum restore</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Enter</kbd> / <kbd>[</kbd></td><td>Copy mode</td><td>Enter</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>Shift</kbd>+<kbd>S</kbd></td><td>Settings</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>b</kbd></td><td>Toggle Herdr sidebar</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>?</kbd></td><td>Show all bindings</td><td>—</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>t</kbd></td><td>Scratch shell popup</td><td>—</td></tr>
-              <tr data-bind-row class="bind-diff"><td class="keys"><kbd>Cmd</kbd>+<kbd>I</kbd> / <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd></td><td>cmux notifications / unread jump (outer tab) <span class="diff">diff</span></td><td>activity / bell status highlights (no key)</td></tr>
-            </tbody>
-          </table>
-          <p class="tip">Active pane uses a <strong>peach</strong> border (<code>#fe640b</code>). Tab bar is at the <em>bottom</em> so <kbd>Ctrl</kbd>+<kbd>a</kbd> shows a <strong>PREFIX</strong> bar. <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>1</kbd>…<kbd>9</kbd> switches <em>tabs</em>. Pane jump is separate: <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>q</kbd>, then a bare <kbd>1</kbd>…<kbd>9</kbd> (no second Ctrl-a; needs <code>make herdr-plugins</code>). Also: <code>make herdr-plugins</code> for <kbd>Ctrl</kbd>+hjkl ↔ nvim.</p>
-          <p class="tip"><strong>Claude Code / Codex newline:</strong> prefer running agents in Herdr (not tmux). If <kbd>Shift</kbd>+<kbd>Enter</kbd> submits instead of a newline, use <kbd>Ctrl</kbd>+<kbd>J</kbd> (or <code>\</code> then Enter). Do <em>not</em> add a Ghostty <code>shift+enter=text:\n</code> remap — it breaks Herdr’s keyboard passthrough.</p>
-        </section>
-
-        <section>
-          <h2>cmux shortcuts (terminal chrome)</h2>
-          <div class="toolbar">
-            <input type="search" data-bind-filter placeholder="Filter…" aria-label="Filter cmux keybinds" />
-          </div>
+          <h2>Start with these 5</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Keys</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd></td><td>Start Herdr in a new tab</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>B</kbd></td><td>Toggle left sidebar</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Opt</kbd>+<kbd>Cmd</kbd>+<kbd>B</kbd></td><td>Toggle right sidebar (files / agents)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>I</kbd></td><td>Notifications</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd></td><td>Jump to latest unread agent prompt (cmux tabs — use <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>u</kbd> inside Herdr)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Opt</kbd>+<kbd>Cmd</kbd>+arrows</td><td>Focus cmux panes (not Herdr panes)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>?</kbd></td><td>Help</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>v</kbd></td><td>Split right</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>-</kbd></td><td>Split down</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>h</kbd> / <kbd>j</kbd> / <kbd>k</kbd> / <kbd>l</kbd></td><td>Focus pane left / down / up / right</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>q</kbd></td><td>Detach (panes keep running)</td></tr>
             </tbody>
           </table>
+        </section>
+
+        <section>
+          <h2>Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>c</kbd></td><td>New tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>n</kbd> / <kbd>p</kbd></td><td>Next / previous tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>1</kbd> … <kbd>9</kbd></td><td>Switch to tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>T</kbd></td><td>Rename tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>X</kbd></td><td>Close tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>x</kbd></td><td>Close pane</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>z</kbd></td><td>Zoom pane</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Tab</kbd></td><td>Cycle panes</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>r</kbd></td><td>Resize mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>w</kbd></td><td>Workspace picker</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>g</kbd></td><td>Goto</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>N</kbd></td><td>New workspace</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>W</kbd></td><td>Rename workspace</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>D</kbd></td><td>Close workspace (not the Herdr session)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>b</kbd></td><td>Toggle sidebar</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>o</kbd></td><td>Jump to the pane behind a notification</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>[</kbd></td><td>Copy mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>e</kbd></td><td>Edit scrollback</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Reload config</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>t</kbd></td><td>Scratch terminal popup (the one custom binding)</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2>Copy text</h2>
+          <p class="tip">Dragging with the mouse only selects; it no longer copies (<code>copy_on_select = false</code>). Use copy mode. Holding <kbd>Shift</kbd> while dragging should let cmux make the selection itself, so <kbd>Cmd</kbd>+<kbd>C</kbd> copies without a prompt.</p>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>[</kbd></td><td>Enter copy mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>h</kbd> / <kbd>j</kbd> / <kbd>k</kbd> / <kbd>l</kbd></td><td>Move (also <kbd>w</kbd>/<kbd>b</kbd>/<kbd>e</kbd>)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>/</kbd> or <kbd>?</kbd></td><td>Search forward / back, then <kbd>n</kbd>/<kbd>N</kbd></td></tr>
+              <tr data-bind-row><td class="keys"><kbd>v</kbd></td><td>Start selection</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>y</kbd></td><td>Copy selection</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>q</kbd> or <kbd>Esc</kbd></td><td>Leave (Esc first clears a selection or search)</td></tr>
+            </tbody>
+          </table>
+          <p class="tip">Inside copy mode, <kbd>Ctrl</kbd>+<kbd>b</kbd> is still the prefix, not page up; use <kbd>PageUp</kbd> or <kbd>Ctrl</kbd>+<kbd>u</kbd>.</p>
+        </section>
+
+        <section>
+          <h2>Sessions (Mac shell)</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>hr</code></td><td>Attach the default session, or pick with fzf when there are several</td></tr>
+              <tr data-bind-row><td class="keys"><code>hn name</code></td><td>Create or attach a named session</td></tr>
+              <tr data-bind-row><td class="keys"><code>ha name</code></td><td>Attach a named session</td></tr>
+              <tr data-bind-row><td class="keys"><code>hl</code></td><td>List sessions</td></tr>
+              <tr data-bind-row><td class="keys"><code>hk name</code></td><td>Stop a session (its panes quit)</td></tr>
+              <tr data-bind-row><td class="keys"><code>hkd name</code></td><td>Delete session state</td></tr>
+              <tr data-bind-row><td class="keys"><code>hksv</code></td><td>Stop the Herdr server (all panes)</td></tr>
+              <tr data-bind-row><td class="keys"><code>hrr</code></td><td>Reload config</td></tr>
+              <tr data-bind-row><td class="keys"><code>herdrconf</code></td><td>Edit Herdr config</td></tr>
+            </tbody>
+          </table>
+          <p class="tip">In the <code>hr</code> picker, <kbd>Ctrl</kbd>+<kbd>d</kbd> stops a session. These aliases act on Herdr on the Mac.</p>
         </section>
 
         <section>
@@ -165,15 +165,19 @@
           <ol class="flows">
             <li>
               <strong>Start the agent day</strong>
-              <p class="steps">Open cmux → <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> (or <code>hn agents</code> / <code>hr</code>) → first time <code>make herdr-plugins</code> → run Claude / Codex in panes → detach with <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>d</kbd>. Stop later with <code>hk agents</code> (or <code>hksv</code> for the whole server).</p>
+              <p class="steps">Plain cmux tab → <code>./scripts/devctl shell</code> → <code>herdr</code> inside the guest → run agents in panes as described in the <a href="../isolated-development.md">isolated development guide</a> → detach with <kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>q</kbd>.</p>
             </li>
             <li>
-              <strong>Jump when an agent needs you</strong>
-              <p class="steps">Inside Herdr: <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>u</kbd> (blocked / needs-input pane). Across cmux tabs: <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>. Or scan the Herdr sidebar for <em>blocked</em>.</p>
+              <strong>Local terminal work</strong>
+              <p class="steps"><code>hr</code> or “Start Herdr” from the cmux palette, for your own shells only.</p>
+            </li>
+            <li>
+              <strong>Follow a notification</strong>
+              <p class="steps"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>o</kbd> inside Herdr; <kbd>Cmd</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> across cmux tabs. The sidebar also shows blocked agents. cmux notification delivery through the guest’s SSH session is not qualified.</p>
             </li>
             <li>
               <strong>After editing config</strong>
-              <p class="steps"><code>hrr</code> (or <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>r</kbd>) — no restart needed for most keys.</p>
+              <p class="steps"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> (or <code>hrr</code> on the Mac).</p>
             </li>
           </ol>
         </section>
@@ -181,25 +185,25 @@
         <section>
           <h2>Reach for this instead</h2>
           <ul class="instead">
-            <li><span class="old">tmux inside cmux for agents</span><span class="arrow">→</span><span class="new">Herdr inside cmux</span></li>
-            <li><span class="old">Switch tabs hunting for a waiting agent</span><span class="arrow">→</span><span class="new">Ctrl-a u (Herdr) / Cmd+Shift+U (cmux) / sidebar</span></li>
-            <li><span class="old">Quit the terminal and lose agents</span><span class="arrow">→</span><span class="new">Ctrl-a d, reopen, hn &lt;name&gt; / hr</span></li>
-            <li><span class="old">Ctrl-a Shift+D thinking it kills Herdr</span><span class="arrow">→</span><span class="new">hk &lt;name&gt; / hksv (Shift+D only closes a workspace)</span></li>
+            <li><span class="old">tmux inside cmux for agents</span><span class="arrow">→</span><span class="new">Herdr in the guest</span></li>
+            <li><span class="old">Quit the terminal and lose your shells</span><span class="arrow">→</span><span class="new">Ctrl-b q, reopen, reattach</span></li>
+            <li><span class="old">Ctrl-b Shift+D thinking it stops Herdr</span><span class="arrow">→</span><span class="new">hk name / hksv (Shift+D only closes a workspace)</span></li>
           </ul>
         </section>
 
         <section>
           <h2>Drills</h2>
           <ul class="drills">
-            <li>From cmux, start Herdr, split right + down, move with only <kbd>Ctrl</kbd>+hjkl (no prefix). <span class="hint">Same chord as tmux + nvim.</span></li>
-            <li>Detach, quit cmux, reopen, <code>hr</code> — agents still there. <span class="hint">That’s the point of Herdr.</span></li>
-            <li>Trigger an agent notification, jump with <kbd>Ctrl</kbd>+<kbd>a</kbd> <kbd>u</kbd> inside Herdr. <span class="hint">Use Cmd+Shift+U only when jumping across cmux tabs.</span></li>
+            <li>Open help, split right and down, visit every pane, zoom one and unzoom. <span class="hint"><kbd>?</kbd>, <kbd>v</kbd>, <kbd>-</kbd>, <kbd>h j k l</kbd>, <kbd>z</kbd>, all after the prefix.</span></li>
+            <li>On the Mac with your own shells: detach, then <code>hr</code>. <span class="hint">Panes are still there.</span></li>
+            <li>Copy one word of harmless output using copy mode only. <span class="hint"><kbd>[</kbd>, move, <kbd>v</kbd>, <kbd>y</kbd>.</span></li>
           </ul>
         </section>
 
+          <p class="tip"><strong>Agent newline:</strong> if <kbd>Shift</kbd>+<kbd>Enter</kbd> submits instead of adding a line, use <kbd>Ctrl</kbd>+<kbd>J</kbd> (or <code>\</code> then Enter). Do not add a <code>shift+enter=text:\n</code> remap to the terminal config; it breaks Herdr’s keyboard passthrough.</p>
+
         <p class="config-ptr">
-          Config: <code>stow/herdr/.config/herdr/config.toml</code> · <code>stow/cmux/.config/cmux/cmux.json</code>
-          · aliases: <code>stow/zsh/.config/zsh/aliases.zsh</code>
+          Config: <code>stow/herdr/.config/herdr/config.toml</code> · aliases: <code>stow/zsh/.config/zsh/aliases.zsh</code>
         </p>
       </div>
     </main>

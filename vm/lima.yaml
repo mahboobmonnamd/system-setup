@@ -1,0 +1,43 @@
+minimumLimaVersion: 2.3.0
+vmType: vz
+arch: aarch64
+plain: true
+images:
+  - location: https://cloud-images.ubuntu.com/releases/noble/release-20260926/ubuntu-24.04-server-cloudimg-arm64.img
+    arch: aarch64
+    digest: sha256:1d6bffe64b848468ac97f821d369a4846d983de1800ccf6b5ec8853e85cefc55
+cpus: 4
+memory: 8GiB
+disk: 30GiB
+user:
+  name: devadmin
+  comment: Devbox operator
+  uid: 1000
+  home: /home/devadmin
+mounts: []
+networks: []
+networkOpts:
+  hostLoopback: false
+portForwards: []
+additionalDisks: []
+containerd:
+  system: false
+  user: false
+ssh:
+  forwardAgent: false
+  forwardX11: false
+  loadDotSSHPubKeys: false
+  # Noble ships systemd 255; Lima's SSH over vsock needs 256.
+  overVsock: false
+hostResolver:
+  enabled: false
+dns: [1.1.1.1, 1.0.0.1]
+propagateProxyEnv: false
+nestedVirtualization: false
+vmOpts:
+  vz:
+    # Apple's read-only translator share, for linux/amd64. Provisioning mounts
+    # and registers it; plain mode leaves both to the guest.
+    rosetta:
+      enabled: true
+      binfmt: false

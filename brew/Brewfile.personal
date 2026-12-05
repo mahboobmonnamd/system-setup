@@ -1,52 +1,29 @@
-# Brewfile.personal — extras for personal machines only.
-#
-# PDP compute runtime (ADR-105): OrbStack is the authorized Platform Runtime on
-# the personal/home primary compute host. Work machines use Colima instead
-# (see Brewfile.work) because base/work must stay open-source / enterprise-safe.
-cask "orbstack"     # container VM + Docker-compatible engine (PDP ADR-105 / ADR-106)
-
-cask "brave-browser"
+# Personal profile (make personal). Do not use on a company laptop.
+# The free tiers of OrbStack and Tailscale follow the USE, not who owns the Mac:
+# paid, freelance, client or employer work on this machine needs a licence.
+# Human-operated. Never give a guest or agent a container engine socket.
 cask "bitwarden"
+cask "brave-browser"
 cask "obsidian"
-cask "visual-studio-code"   # fallback editor during the terminal transition
-cask "cursor"
-cask "appcleaner"
-cask "claude"
-cask "claude-code"
-cask "discord"
-cask "google-drive"
-cask "utm"          # virtual machines (QEMU frontend)
-cask "chatgpt"
-cask "google-chrome"
-cask "android-studio"
-cask "ollama-app"   # local LLM runner (Ollama.app)
-cask "openclaw"     # personal AI assistant (menu bar companion)
-brew "opencode"
-cask "opencode-desktop"
-cask "codex"
-cask "antigravity"
-cask "antigravity-cli"
-cask "ngrok"
-cask "raspberry-pi-imager"
-cask "terax"
-cask "warp"
-brew "cocoapods"
-brew "fish"
-brew "github-mcp-server"
-brew "htop"
-brew "liblinear"
-brew "lua"
-brew "nmap"
-brew "ruby"
-brew "vfkit"
-tap "hashicorp/tap"
-brew "hashicorp/tap/terraform"
+cask "loop"             # window snapping; grant Accessibility manually
 
-# Manual per-click browser picker. Third-party PERSONAL tap — `trusted: true`
-# opts into Homebrew 6 tap-trust for this cask only (not the whole tap).
-tap "alexstrnik/browserino"
-cask "alexstrnik/browserino/browserino", trusted: true
+# Container engine, secrets, backup and infrastructure tools.
+cask "orbstack"     # Docker engine with its own docker, compose and buildx CLIs; amd64 via Rosetta
+brew "age"
+brew "sops"
+brew "restic"
+brew "rclone"
+brew "opentofu"       # MPL-2.0; personal infrastructure as code
 
-# Personal keyboard utility.
-tap "mahboobmonnamd/lock-my-keyboard"
-cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"
+# Uncomment on demand.
+# cask "google-chrome"
+# cask "visual-studio-code"
+# cask "discord"
+# cask "google-drive"
+# cask "tailscale-app"    # disconnect during agent sessions; see docs/isolated-development.md
+
+# cask "finicky"          # URL routing (config in stow/finicky)
+
+# Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
+# cask "claude-code"
+# cask "codex"

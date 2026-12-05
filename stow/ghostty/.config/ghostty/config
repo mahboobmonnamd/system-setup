@@ -1,25 +1,48 @@
-# Ghostty — the terminal. Docs: https://ghostty.org/docs/config
-# Validate after editing with:  ghostty +show-config
+# Terminal settings read by cmux (Ghostty format). Reload: Cmd+Shift+,
+# Options: https://ghostty.org/docs/config
 
 # --- Look & feel ------------------------------------------------------------
 theme = Catppuccin Latte
+# Explicit light palette: normal and bright ANSI text must both remain readable.
+background = #f7f8fa
+foreground = #303444
+minimum-contrast = 4.5
+palette = 0=#343746
+palette = 1=#a51d36
+palette = 2=#216e39
+palette = 3=#825400
+palette = 4=#174ea6
+palette = 5=#7839a0
+palette = 6=#006b75
+palette = 7=#454958
+palette = 8=#626676
+palette = 9=#b4233b
+palette = 10=#25723a
+palette = 11=#855600
+palette = 12=#2459aa
+palette = 13=#8040a8
+palette = 14=#006e78
+palette = 15=#303444
 font-family = JetBrainsMono Nerd Font
 font-size = 16
-# cmux chrome (read by cmux from this Ghostty config; capped at 14pt for the
-# surface tab bar). Stock Ghostty ignores unknown keys on some builds — if
-# `ghostty +show-config` errors, comment these two lines out for plain Ghostty.
+# cmux chrome (the surface tab bar is capped at 14pt).
 surface-tab-bar-font-size = 14
 sidebar-font-size = 14
 # Overlay1 from Catppuccin Latte — visible split lines on the light theme
 split-divider-color = #5c5f77
 window-padding-x = 8
-window-padding-y = 8
+window-padding-y = 12
 
-# Slight frosted-glass effect. Set opacity to 1 for a fully solid window.
-background-opacity = 0.95
-background-blur-radius = 20
+# Solid light surface: no wallpaper bleed through the terminal.
+background-opacity = 1
+background-blur-radius = 0
 
 # --- Behavior ---------------------------------------------------------------
+# Terminal output is untrusted: deny clipboard reads and ask before writes.
+# Herdr on the Mac writes the clipboard itself and bypasses this. See
+# README, Terminal clipboard, for what has been verified.
+clipboard-read = deny
+clipboard-write = ask
 # New windows/tabs open here. `inherit` (default) would reuse the parent's dir;
 # a fixed path makes every fresh window start in ~/Developer.
 working-directory = ~/Developer
@@ -32,9 +55,3 @@ scrollback-limit = 100000
 # Shell integration: Ghostty marks each prompt, so Cmd+Up/Down jumps between
 # commands and closing a window with a running job asks first.
 shell-integration = zsh
-
-# --- Quake-style dropdown terminal ------------------------------------------
-# Cmd+Opt+` from ANYWHERE slides a terminal down from the top of the screen.
-# Same key hides it. (Plain Cmd+` is left alone — macOS uses it to cycle
-# windows of the frontmost app.)
-keybind = global:cmd+alt+grave_accent=toggle_quick_terminal

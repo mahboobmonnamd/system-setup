@@ -1,44 +1,69 @@
-# system-setup — entry points. Run `make help` to see what's available.
-#
-# PROFILE picks which extra Brewfile to install on top of the base one:
-#   make brew                  -> base + personal (default)
-#   make brew PROFILE=work     -> base + work
-PROFILE ?= personal
+# Managed host and guest entry points. Everything beyond bootstrap is opt-in.
 
-# Which stow packages to link. Grows as we add phases (zsh, git, tmux, ...).
-# Override for a subset: make stow PACKAGES="zsh"
-PACKAGES ?= $(notdir $(wildcard stow/*))
+# Dotfile packages linked by `make stow`. ssh, tmux and finicky are opt-in:
+#   make stow PACKAGES="ssh tmux"
+PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
-# Where `make add` records a package. Override: make add NAME=foo TO=personal
-TO ?= base
+# Where `make add` records a package. The default is the untracked local file.
+# Override: make add NAME=foo TO=host|shell|dev|vm|work|personal|local
+TO ?= local
 
-.PHONY: help brew stow unstow sync macos touchid bootstrap guide add check \
-	herdr-plugins obsidian-sync obsidian-sync-install obsidian-sync-uninstall
+# Which machine `make check` compares against: work or personal.
+PROFILE ?=
+
+.PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
+	dotfiles stow unstow macos touchid guide add check \
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
 
 help:
-	@echo "make bootstrap  full fresh-machine setup (scripts/bootstrap.sh)"
-	@echo "make brew       install brew/Brewfile.base + brew/Brewfile.\$$(PROFILE)"
-	@echo "make add        install + record in a Brewfile: make add NAME=ripgrep [TO=personal] [CASK=1]"
-	@echo "make check      list installed pkgs NOT tracked in any Brewfile (read-only)"
-	@echo "make stow       symlink stow/* into \$$HOME  (currently: $(PACKAGES))"
-	@echo "make unstow     remove those symlinks"
-	@echo "make sync       brew + stow"
-	@echo "make herdr-plugins  install Herdr plugins (Ctrl-hjkl + Ctrl-a q pane numbers)"
-	@echo "make guide      open the terminal muscle-memory HTML guide"
-	@echo "make macos      apply macOS defaults (keyboard/Finder/Dock) — run yourself"
-	@echo "make touchid    enable Touch ID for sudo — run yourself"
-	@echo "make obsidian-sync            backup Brain vault to GitHub now"
+	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
+	@echo "make host         alias for make bootstrap (also: brew, sync)"
+	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
+	@echo ""
+	@echo "Development modes (docs/development-modes.md)"
+	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
+	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
+	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
+	@echo ""
+	@echo "Optional host setup"
+	@echo "make dotfiles     install shell tools and link dotfiles"
+	@echo "make shell-tools  only the shell tools in brew/Brewfile.shell"
+	@echo "make personal     applications for the personal Mac (includes OrbStack)"
+	@echo "make work         applications for a company laptop (Colima once approved, no OrbStack)"
+	@echo "make add          install + record: make add NAME=ripgrep [TO=shell] [CASK=1]"
+	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
+	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
+	@echo "make unstow       remove those symlinks"
+	@echo "make health       read-only disk, worktree, container and VM inventory"
+	@echo "make guide        open the terminal muscle-memory HTML guide"
+	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
+	@echo "make touchid      enable Touch ID for sudo — run yourself"
+	@echo "make obsidian-sync            back up the notes vault now"
 	@echo "make obsidian-sync-install    enable hourly vault backup"
 	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
-	@echo "Variables: PROFILE=personal|work  (default: $(PROFILE))"
-	@echo "           TO=base|personal|work|local  (for make add; default: $(TO))"
+	@echo "Variables: TO=host|shell|dev|vm|work|personal|local  (for make add; default: $(TO))"
 
-brew:
-	brew bundle --file=brew/Brewfile.base
-	brew bundle --file=brew/Brewfile.$(PROFILE)
-	@# Brewfile.local: optional, gitignored, machine-specific (e.g. mas apps)
-	@[ -f brew/Brewfile.local ] && brew bundle --file=brew/Brewfile.local || true
+host-config:
+	bash scripts/host_config.sh
+
+shell-tools:
+	brew bundle --file=brew/Brewfile.shell
+	@if [ -f brew/Brewfile.local ]; then brew bundle --file=brew/Brewfile.local; fi
+
+personal:
+	brew bundle --file=brew/Brewfile.personal
+
+work:
+	brew bundle --file=brew/Brewfile.work
+
+dev:
+	brew bundle --file=brew/Brewfile.dev
+
+vm:
+	brew bundle --file=brew/Brewfile.vm
+
+dotfiles: shell-tools stow
 
 # --restow = re-link (safe to run repeatedly; picks up new files)
 # --target  = where the symlinks land; --dir = where the packages live
@@ -52,9 +77,9 @@ stow:
 	@if [ ! -f $(HOME)/.config/zsh/env.local.zsh ]; then \
 		cp stow/zsh/.config/zsh/env.local.zsh.example $(HOME)/.config/zsh/env.local.zsh; \
 	fi
-	@# OrbStack (installed during `make brew`) may write a real ~/.ssh/config
+	@# OrbStack (make personal) may write a real ~/.ssh/config
 	@# before stow runs. This package owns that path — back up and replace.
-	@if [ -e $(HOME)/.ssh/config ] && [ ! -L $(HOME)/.ssh/config ]; then \
+	@if [ -n "$(filter ssh,$(PACKAGES))" ] && [ -e $(HOME)/.ssh/config ] && [ ! -L $(HOME)/.ssh/config ]; then \
 		bak="$(HOME)/.ssh/config.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
 		mv $(HOME)/.ssh/config "$$bak"; \
 		echo "Moved existing ~/.ssh/config -> $$bak (merge into ~/.ssh/config.local if needed)"; \
@@ -76,29 +101,29 @@ stow:
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)
 
-sync: brew stow
-
-herdr-plugins:
-	bash scripts/herdr_plugins.sh
-
 check:
 	@PROFILE="$(PROFILE)" bash scripts/brew_check.sh
 
-# Install a formula/cask and append it to a Brewfile (default: base) in one
+# Install a formula/cask and append it to a Brewfile (default: local) in one
 # step, so installed != tracked never happens. CASK=1 forces cask when a name
 # exists as both a formula and a cask.
 add:
-	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=base|personal|work|local] [CASK=1]"; exit 1; }
+	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|dev|vm|work|personal|local] [CASK=1]"; exit 1; }
 	@CASK="$(CASK)" bash scripts/brew_add.sh "$(NAME)" "$(TO)"
 
+host brew sync: bootstrap
+
 bootstrap:
-	bash scripts/bootstrap.sh
+	/bin/bash -p scripts/bootstrap.sh
 
 macos:
 	bash scripts/macos.sh
 
 touchid:
 	bash scripts/touchid_sudo.sh
+
+health:
+	bash scripts/health.sh
 
 guide:
 	open docs/guide/index.html
