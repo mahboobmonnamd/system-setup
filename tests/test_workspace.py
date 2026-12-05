@@ -51,6 +51,38 @@ class WorkspaceFixture(unittest.TestCase):
         return Path(self.cli("start", self.repo, task))
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_export_all_preserves_shared_objects_and_dirty_worktrees(self):
+        self.cli("register", "project", self.repo)
+        first = Path(self.cli("start", "project", "first"))
+        second = Path(self.cli("start", "project", "second"))
+        self.git(first, "config", "user.name", "Test")
+        self.git(first, "config", "user.email", "test@example.invalid")
+        (first / "tracked").write_text("unpublished")
+        self.git(first, "commit", "-am", "Unpublished")
+        commit = self.git(first, "rev-parse", "HEAD")
+        (second / "keep.private").write_text("ignored")
+        (second / "tracked").write_text("dirty")
+        result = subprocess.run(self.command("export-all"), env=self.env,
+                                capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restored = self.base / "restored"
+        restored.mkdir()
+        with tarfile.open(fileobj=io.BytesIO(result.stdout), mode="r:gz") as archive:
+            archive.extractall(restored)
+        # Repair both directions of Git's absolute worktree metadata after relocation.
+        for name in ("first", "second"):
+            checkout = restored / name / "checkout"
+            gitfile = checkout / ".git"
+            gitfile.write_text(gitfile.read_text().replace(str(self.root), str(restored)))
+        common = restored / ".repositories/project"
+        self.git(common, "worktree", "repair", str(restored / "first/checkout"),
+                 str(restored / "second/checkout"))
+        self.git(common, "fsck", "--full")
+        self.assertEqual(self.git(restored / "first/checkout", "rev-parse", "HEAD"), commit)
+        self.assertEqual((restored / "second/checkout/keep.private").read_text(), "ignored")
+        self.assertEqual((restored / "second/checkout/tracked").read_text(), "dirty")
+        self.assertFalse((restored / "first/cache").exists())
+
     def test_reopen_preserves_dirty_checkout(self):
         checkout = self.start()
         (checkout / "tracked").write_text("pending change")
