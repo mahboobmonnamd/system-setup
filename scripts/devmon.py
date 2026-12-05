@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import stat
 import sys
 import tempfile
 import time
@@ -29,13 +30,16 @@ KEEP_OBSERVATIONS = 8 * 86400  # longer than the weekly window
 TAIL_BYTES = 512 * 1024
 STATUSLINE_INPUT_LIMIT = 1 << 20
 MAX_NUMBER = 1 << 62
+MAX_TIME = 4102444800  # year 2100: later values are not timestamps and cannot be displayed
+CLOCK_SLACK = 5 * 60  # an observation dated further ahead than this is not believed
 
 
 def number(value, maximum=MAX_NUMBER):
     """A finite non-negative number, or None. Booleans are not numbers here."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    if not math.isfinite(value) or value < 0 or value > maximum:
+    # Compare before isfinite, which overflows on huge integers.
+    if value < 0 or value > maximum or (isinstance(value, float) and not math.isfinite(value)):
         return None
     return value
 
@@ -65,7 +69,8 @@ def midnight(now):
 
 
 def window(used, resets_at, observed_at):
-    used, resets_at, observed_at = number(used, 100000), count(resets_at), count(observed_at)
+    used = number(used, 100000)
+    resets_at, observed_at = (None if number(at, MAX_TIME) is None else int(at) for at in (resets_at, observed_at))
     if used is None or resets_at is None or observed_at is None:
         return None
     return {"used_percent": float(used), "resets_at": resets_at, "observed_at": observed_at}
@@ -96,6 +101,18 @@ def locations(home=None, env=None):
     }
 
 
+def open_regular(path):
+    """Open for reading without ever blocking on a pipe left where a file is expected."""
+    handle = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise OSError(f"Not a regular file: {path}")
+        return os.fdopen(handle, "rb")
+    except BaseException:
+        os.close(handle)
+        raise
+
+
 def recent_files(base, pattern, since):
     """(path, mtime) of matching regular files changed since a time, newest first."""
     found = []
@@ -120,7 +137,7 @@ class LineCache:
 
     def read(self, path, needle, consume, factory):
         try:
-            with open(path, "rb") as stream:
+            with open_regular(path) as stream:
                 info = os.fstat(stream.fileno())
                 entry = self.files.get(path)
                 if entry is None or entry["inode"] != info.st_ino or info.st_size < entry["offset"]:
@@ -184,7 +201,7 @@ def statusline_record(payload, state, now):
 
 def load_json(path):
     try:
-        with open(path, "rb") as stream:
+        with open_regular(path) as stream:
             return mapping(json.loads(stream.read(STATUSLINE_INPUT_LIMIT)))
     except (OSError, ValueError, RecursionError):
         return {}
@@ -207,7 +224,12 @@ def newest(current, candidate):
     return current
 
 
-def claude_limits(state):
+def believable(value, now):
+    return value if value and value["observed_at"] <= now + CLOCK_SLACK else None
+
+
+def claude_limits(state, now=None):
+    now = time.time() if now is None else now
     result = {name: None for name in WINDOWS}
     try:
         paths = list((state / "claude").glob("*.json"))
@@ -217,8 +239,8 @@ def claude_limits(state):
         windows = mapping(load_json(path).get("windows"))
         for name in WINDOWS:
             raw = mapping(windows.get(name))
-            result[name] = newest(result[name], window(
-                raw.get("used_percent"), raw.get("resets_at"), raw.get("observed_at")))
+            result[name] = newest(result[name], believable(window(
+                raw.get("used_percent"), raw.get("resets_at"), raw.get("observed_at")), now))
     return result
 
 
@@ -254,7 +276,9 @@ def claude_tokens(config, since, cache):
     return token_report(today, since)
 
 
-def token_report(entries, since):
+def token_report(entries, since, now=None):
+    now = time.time() if now is None else now
+    entries = [entry for entry in entries if entry[0] <= now + CLOCK_SLACK]
     if not entries:
         return None
     totals = {name: sum(tokens[index] for _, tokens in entries) for index, name in enumerate(TOKEN_FIELDS)}
@@ -295,7 +319,7 @@ def codex_windows(value):
 
 def tail_lines(path):
     try:
-        with open(path, "rb") as stream:
+        with open_regular(path) as stream:
             size = os.fstat(stream.fileno()).st_size
             stream.seek(max(0, size - TAIL_BYTES))
             lines = stream.read(TAIL_BYTES).split(b"\n")
@@ -318,7 +342,7 @@ def codex_limits(config, now):
             except (ValueError, RecursionError):
                 continue
             for name, found in codex_windows(mapping(value)).items():
-                result[name] = newest(result[name], found)
+                result[name] = newest(result[name], believable(found, now))
     return result
 
 
@@ -369,7 +393,7 @@ def providers(paths=None, now=None, since=None, cache=None):
     found = []
     for name in PROVIDERS:
         if name == "claude":
-            limits, tokens = claude_limits(paths["state"]), claude_tokens(paths["claude"], since, cache)
+            limits, tokens = claude_limits(paths["state"], now), claude_tokens(paths["claude"], since, cache)
             used = (paths["claude"] / "projects", "*.jsonl")
         else:
             limits, tokens = codex_limits(paths["codex"], now), codex_tokens(paths["codex"], since, cache)

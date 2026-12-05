@@ -5,6 +5,8 @@ import io
 import json
 import os
 from pathlib import Path
+import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -132,7 +134,7 @@ class UsageTests(Temporary):
         devmon.statusline_record(self.payload(30, 5), state, NOW + 900)
         self.assertEqual(devmon.claude_limits(state)["five_hour"]["observed_at"], NOW)
         devmon.statusline_record(self.payload(35, 8), state, NOW + 1000)
-        self.assertEqual(devmon.claude_limits(state)["five_hour"]["used_percent"], 35)
+        self.assertEqual(devmon.claude_limits(state, NOW + 1000)["five_hour"]["used_percent"], 35)
 
     def test_an_idle_session_cannot_replace_a_newer_observation(self):
         state = self.paths["state"]
@@ -155,6 +157,32 @@ class UsageTests(Temporary):
         self.assertEqual(devmon.window_state(None, NOW), "unavailable")
         for bad in (True, float("nan"), -1, "5"):
             self.assertIsNone(devmon.window(bad, NOW, NOW))
+
+    def test_absurd_numbers_are_ignored_instead_of_crashing(self):
+        huge = 10 ** 400
+        self.assertIsNone(devmon.number(huge))
+        self.assertIsNone(devmon.window(huge, NOW, NOW))
+        self.assertIsNone(devmon.window(1, 2 ** 62, NOW))
+        path = self.paths["claude"] / "projects/p/a.jsonl"
+        line = claude_line("m1", NOW - 5, 3)
+        line["message"]["usage"]["input_tokens"] = huge
+        lines(path, line)
+        lines(self.paths["codex"] / "sessions/rollout-a.jsonl", codex_line(NOW - 5, 1, primary=huge))
+        devmon.providers(self.paths, now=NOW, since=SINCE)
+        devmon.statusline_record(self.payload(huge, 1), self.paths["state"], NOW)
+
+    def test_future_dated_records_do_not_hide_real_ones(self):
+        path = self.paths["codex"] / "sessions/rollout-a.jsonl"
+        lines(path, codex_line(NOW - 50, 1), codex_line(NOW + 86400, 2, primary=1))
+        os.utime(path, (NOW, NOW))
+        self.assertEqual(devmon.codex_limits(self.paths["codex"], NOW)["five_hour"]["observed_at"], NOW - 50)
+        self.assertEqual(devmon.codex_tokens(self.paths["codex"], SINCE, devmon.LineCache())["output"], 50)
+
+    def test_a_pipe_in_place_of_a_session_file_does_not_block(self):
+        self.paths["claude"].mkdir()
+        os.mkfifo(self.paths["claude"] / "pipe")
+        self.assertIsNone(devmon.LineCache().read(self.paths["claude"] / "pipe", b"x", None, dict))
+        self.assertEqual(devmon.tail_lines(self.paths["claude"] / "pipe"), [])
 
     def test_statusline_command_survives_bad_input(self):
         result = subprocess.run([sys.executable, "-B", SCRIPTS / "workspace.py", "--root", self.base / "none",
@@ -304,8 +332,89 @@ class MonitorTests(Temporary):
         (self.root / "alpha/cache").symlink_to(self.base)
         storage = top.Storage(workspace, self.root)
         storage.measure()
-        self.assertGreater(storage.sizes[("alpha", "checkout")], 0)
-        self.assertEqual(storage.sizes[("alpha", "cache")], 0)
+        self.assertGreater(storage.sizes[("alpha", "checkout")][0], 0)
+        self.assertEqual(storage.sizes[("alpha", "cache")], (0, True))
+
+    def test_unreadable_trees_are_shown_as_a_lower_bound(self):
+        if os.getuid() == 0:
+            self.skipTest("root reads everything")
+        locked = self.root / "alpha/checkout/locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        storage = top.Storage(workspace, self.root)
+        storage.measure()
+        self.assertFalse(storage.sizes[("alpha", "checkout")][1])
+        text = "\n".join(top.render(self.collect(), storage, [], devmon, NOW))
+        self.assertIn("≥", text)
+
+    def test_hostile_git_files_are_not_followed_or_read_whole(self):
+        git = self.root / "alpha/checkout/.git/config"
+        git.unlink()
+        os.mkfifo(git)
+        self.assertEqual(top.project_of(self.root / "alpha/checkout", self.root), (None, None))
+        git.unlink()
+        git.write_text("#" * top.GIT_FILE_LIMIT + '\n[remote "origin"]\n url = https://x/late.git\n')
+        self.assertEqual(top.project_of(self.root / "alpha/checkout", self.root), (None, "clone"))
+
+    def test_unlimited_containers_say_none(self):
+        row = next(line for line in top.render(self.collect(), None, [], devmon, NOW) if "ab" * 6 in line)
+        self.assertTrue(row.endswith("none"), row)
+
+
+class LiveTerminalTests(unittest.TestCase):
+    def run_top(self, action):
+        import pty
+        with tempfile.TemporaryDirectory() as temp:
+            pid, terminal = pty.fork()
+            if pid == 0:
+                os.environ.update(HOME=temp, XDG_RUNTIME_DIR="/nonexistent")
+                os.execv(sys.executable, [sys.executable, "-B", str(SCRIPTS / "workspace.py"), "--root",
+                                          temp + "/none", "top", "--interval", "600", "--no-storage"])
+            output, deadline, acted, status = b"", time.monotonic() + 15, False, None
+            while time.monotonic() < deadline and status is None:
+                if select.select([terminal], [], [], 0.05)[0]:
+                    try:
+                        output += os.read(terminal, 65536)
+                    except OSError:
+                        pass
+                if not acted and b"Linux workspace monitor" in output:
+                    acted = True
+                    action(pid, terminal)
+                done, code = os.waitpid(pid, os.WNOHANG)
+                status = code if done else None
+            if status is None:
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
+            try:
+                while select.select([terminal], [], [], 0.05)[0]:
+                    chunk = os.read(terminal, 65536)
+                    if not chunk:
+                        break
+                    output += chunk
+            except OSError:
+                pass
+            os.close(terminal)
+            return status, output
+
+    def setUp(self):
+        if not os.path.exists("/proc/stat"):
+            self.skipTest("Linux only")
+
+    def test_keys_do_not_shorten_the_interval_and_q_restores_the_terminal(self):
+        def type_keys(_, terminal):
+            os.write(terminal, b"abc\x1b[A")
+            time.sleep(0.5)
+            os.write(terminal, b"q")
+        status, output = self.run_top(type_keys)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(output.count(b"Linux workspace monitor"), 1)
+        self.assertIn(b"\x1b[?1049l", output)
+
+    def test_a_signal_ends_a_long_wait_at_once(self):
+        status, output = self.run_top(lambda pid, _: os.kill(pid, signal.SIGTERM))
+        self.assertEqual(status, 0, output)
+        self.assertIn(b"\x1b[?1049l", output)
 
 
 class PackagingTests(unittest.TestCase):

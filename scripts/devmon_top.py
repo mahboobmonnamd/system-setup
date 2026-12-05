@@ -26,6 +26,7 @@ CONTAINER = re.compile(r"^(.*?/(?:libpod|docker)-(?!conmon-)([0-9a-f]{12})[0-9a-
 CONTAINER_HELPER = re.compile(r"/libpod-conmon-")
 STORAGE_INTERVAL = 300
 USAGE_INTERVAL = 30
+GIT_FILE_LIMIT = 64 * 1024
 
 
 class System:
@@ -59,6 +60,17 @@ def read(path):
             return stream.read().decode("utf-8", "replace")
     except OSError:
         return None
+
+
+def read_checkout_file(path):
+    """A bounded prefix of a file a task controls: never a link, never a blocking pipe."""
+    handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise OSError(f"Not a regular file: {path}")
+        return os.read(handle, GIT_FILE_LIMIT).decode("utf-8", "replace")
+    finally:
+        os.close(handle)
 
 
 def integer(text):
@@ -209,16 +221,13 @@ def project_of(checkout, repositories):
     try:
         info = git.lstat()
         if stat.S_ISREG(info.st_mode):
-            target = Path(git.read_text(errors="replace").split(":", 1)[1].strip())
+            target = Path(read_checkout_file(git).split(":", 1)[1].strip())
             if target.is_relative_to(repositories):
                 return target.relative_to(repositories).parts[0], "worktree"
             return None, "worktree"
         if not stat.S_ISDIR(info.st_mode):
             return None, None
-        config = git / "config"
-        if not stat.S_ISREG(config.lstat().st_mode):
-            return None, "clone"
-        match = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*(\S+)', config.read_text(errors="replace"))
+        match = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*(\S+)', read_checkout_file(git / "config"))
     except (OSError, IndexError, ValueError):
         return None, None
     if not match:
@@ -333,7 +342,8 @@ class Collector:
             members = [p for p in processes.values() if p["class"] == "container" and p["owner"] == path]
             boxes.append({"id": CONTAINER.match(path + "/")[2], "processes": len(members),
                           "cpu": group_cpu(path), "memory": sample["memory"],
-                          "working_set": sample["working_set"], "memory_limit": sample["memory_limit"]})
+                          "working_set": sample["working_set"], "memory_limit": sample["memory_limit"],
+                          "unlimited": sample["unlimited"]})
         outside = {}
         for name in ("user", "system", "containers-helper"):
             members = [p for p in processes.values() if p["class"] == name]
@@ -379,22 +389,32 @@ class Storage:
                 yield ("project:" + path.name, "objects"), [path]
 
     def du(self, paths):
-        """Bytes allocated, or None when it could not be measured."""
+        """(bytes allocated, complete), or None when nothing could be measured.
+
+        du still totals what it saw when files vanish mid-build or a directory is
+        unreadable, such as a rootless container's, so a failed run is retried once and
+        then reported as a lower bound.
+        """
         present = [str(path) for path in paths if os.path.isdir(path) and not os.path.islink(path)]
         if not present:
-            return 0
+            return 0, True
         command = ["du", "-sxc", "-B1", "--", *present]
         if shutil.which("nice"):
             command = ["nice", "-n", "19", *command]
-        try:
-            self.child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-            output, _ = self.child.communicate(timeout=600)
-        except (OSError, subprocess.TimeoutExpired):
-            self.close_child()
-            return None
-        lines = output.strip().splitlines()
-        # Files vanish while builds run; du still totals what it saw.
-        return integer(lines[-1].split()[0]) if lines else None
+        result = None
+        for _ in range(2):
+            try:
+                self.child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                output, _errors = self.child.communicate(timeout=600)
+            except (OSError, subprocess.TimeoutExpired):
+                self.close_child()
+                return None
+            lines = output.strip().splitlines()
+            total_bytes = integer(lines[-1].split()[0]) if lines else None
+            result = None if total_bytes is None else (total_bytes, self.child.returncode == 0)
+            if self.stopped or (result and result[1]):
+                break
+        return result
 
     def measure(self):
         keys = set()
@@ -516,7 +536,12 @@ def render(snapshot, storage, usage, devmon, now, interval=None):
     def disk(key):
         if storage is None:
             return "-"
-        return size(sizes[key]) if key in sizes else "…"
+        measured = sizes.get(key, "pending")  # the storage thread may drop keys meanwhile
+        if measured == "pending":
+            return "…"
+        if measured is None:
+            return "-"
+        return ("" if measured[1] else "≥") + size(measured[0])
 
     projects = [f"{clean(name)} (objects {disk(('project:' + name, 'objects'))})" for name in snapshot["projects"]]
     lines.append("Registered projects: " + (", ".join(projects) or "none"))
@@ -557,7 +582,7 @@ def render(snapshot, storage, usage, devmon, now, interval=None):
         lines += ["  " + line for line in table(
             ["CONTAINER", "PROCS", "CPU", "WSET", "MEM", "LIMIT"],
             [[box["id"], box["processes"], percent(box["cpu"]), size(box["working_set"]), size(box["memory"]),
-              size(box["memory_limit"])] for box in snapshot["containers"]], {1, 2, 3, 4, 5})]
+              "none" if box["unlimited"] else size(box["memory_limit"])] for box in snapshot["containers"]], {1, 2, 3, 4, 5})]
     else:
         lines.append("  Containers: none running")
     for key, label in (("user", "Your other processes"), ("containers-helper", "Container monitors"),
@@ -611,30 +636,41 @@ def once(ws, devmon, root, with_storage):
     return 0
 
 
+class Interrupted(Exception):
+    pass
+
+
+def interrupt(*_):
+    raise Interrupted()
+
+
 def live(ws, devmon, root, interval, with_storage):
     collector, usage = Collector(ws, root), Usage(devmon)
     storage = Storage(ws, root) if with_storage else None
     keyboard = sys.stdin.fileno()
     saved = termios.tcgetattr(keyboard)
-    stopping = []
-    previous = {number: signal.signal(number, lambda *_: stopping.append(True))
-                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    numbers = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+    previous = {number: signal.getsignal(number) for number in numbers}
     try:
+        # Raising ends a long wait at once; a flag would wait out the whole interval.
+        for number in numbers:
+            signal.signal(number, interrupt)
         tty.setcbreak(keyboard)
         sys.stdout.write("\x1b[?1049h\x1b[?25l")
         collector.sample()
         if storage:
             storage.start()
-        wait = min(1.0, interval)
-        while not stopping:
-            if select.select([keyboard], [], [], wait)[0]:
+        due = time.monotonic() + min(1.0, interval)
+        while True:
+            if select.select([keyboard], [], [], max(0.0, due - time.monotonic()))[0]:
                 key = os.read(keyboard, 1)
                 if key in (b"q", b"Q", b""):
                     break
                 if key == b"r" and storage:
                     storage.wake.set()
-            if stopping:
-                break
+            # Keys never shorten the interval: rates over a few milliseconds are noise.
+            if time.monotonic() < due:
+                continue
             now = time.time()
             snapshot = collector.sample()
             terminal = shutil.get_terminal_size()
@@ -642,13 +678,20 @@ def live(ws, devmon, root, interval, with_storage):
                         terminal.columns, terminal.lines)
             sys.stdout.write("\x1b[H" + "\x1b[K\n".join(lines) + "\x1b[K\x1b[J")
             sys.stdout.flush()
-            wait = interval
+            due = time.monotonic() + interval
+    except Interrupted:
+        pass
     finally:
+        for number in numbers:
+            signal.signal(number, signal.SIG_IGN)
         if storage:
             storage.stop()
-        sys.stdout.write("\x1b[?25h\x1b[?1049l")
-        sys.stdout.flush()
-        termios.tcsetattr(keyboard, termios.TCSADRAIN, saved)
+        try:
+            sys.stdout.write("\x1b[?25h\x1b[?1049l")
+            sys.stdout.flush()
+            termios.tcsetattr(keyboard, termios.TCSADRAIN, saved)
+        except (OSError, termios.error):
+            pass  # the terminal is gone after a hangup
         for number, handler in previous.items():
             signal.signal(number, handler)
     return 0

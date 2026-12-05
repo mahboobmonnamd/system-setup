@@ -106,7 +106,7 @@ ws top --interval 10 --no-storage
 | MEM, LIMIT | cgroup `memory.current` and `memory.max`. MEM includes file cache, which counts against the limit |
 | WSET | MEM minus inactive file cache: closer to what the task cannot give back |
 | RUN | Age of the oldest running scope |
-| CHECKOUT, CACHE | Allocated disk measured with `du` at low priority, every five minutes. Shared Git objects are listed under the registered project |
+| CHECKOUT, CACHE | Allocated disk measured with `du` at low priority, every five minutes. Shared Git objects are listed under the registered project. `≥` marks a lower bound: part of the tree could not be read, such as files owned by a rootless container |
 
 Containers and your other processes are listed separately under OUTSIDE TASK LEASES: task limits do not cover them, so a task row is not a project's total consumption. A `-` means not measured, never zero.
 
