@@ -210,6 +210,20 @@ def write_search_index(output, routes):
     )
 
 
+def version_assets(output):
+    """Bust browser/CDN caches for site assets when each release changes them."""
+    assets = output / "assets"
+    version = lambda name: hashlib.sha256((assets / name).read_bytes()).hexdigest()[:12]
+    css, js, index = (version(name) for name in ("docs.css", "docs.js", "search-index.json"))
+    for page in output.glob("*.html"):
+        content = page.read_text(encoding="utf-8")
+        content = re.sub(r'href="assets/docs\.css(?:\?v=[^"]*)?"',
+                         f'href="assets/docs.css?v={css}"', content)
+        content = re.sub(r'src="assets/docs\.js(?:\?v=[^"]*)?"(?: data-search-version="[^"]*")?',
+                         f'src="assets/docs.js?v={js}" data-search-version="{index}"', content)
+        page.write_text(content, encoding="utf-8")
+
+
 def render_pages(output, branch):
     sections = {group: [entry for entry in entries if (ROOT / entry[0]).is_file()]
                 for group, entries in SECTIONS.items()}
@@ -217,6 +231,7 @@ def render_pages(output, branch):
     for source, route in routes.items():
         (output / route).write_text(render(source, route, sections, routes, branch), encoding="utf-8")
     write_search_index(output, routes.values())
+    version_assets(output)
 
 
 def build(output, branch):
