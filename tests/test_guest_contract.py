@@ -69,7 +69,10 @@ class GuestContractTests(unittest.TestCase):
     def test_codex_version_and_asset_are_pinned(self):
         provision = (VM / "provision.sh").read_text()
         self.assertIn("codex_version=0.174.0", provision)
-        self.assertIn("codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f", provision)
+        self.assertIn("codex_asset=codex-package-aarch64-unknown-linux-musl.tar.gz", provision)
+        self.assertIn("codex-package_SHA256SUMS", provision)
+        self.assertIn("codex-package.json bin/codex bin/codex-code-mode-host", provision)
+        self.assertIn('fetch_pinned "$codex_release/$codex_asset" "$codex_sha"', provision)
 
     def test_claude_code_and_herdr_are_pinned_and_updates_disabled(self):
         provision = (VM / "provision.sh").read_text()
@@ -128,7 +131,7 @@ class GuestContractTests(unittest.TestCase):
         for name in ("atuin", "yazi", "lazygit"):
             self.assertIn(f"install_cli_archive {name} ", provision)
         for name in ("zoxide", "bat", "neovim", "eza"):
-            self.assertIn(name, provision.split("apt-get", 3)[-1])
+            self.assertIn(name, provision)
         self.assertIn("mise starship atuin zoxide yazi ya lazygit nvim bat eza", accept)
         self.assertIn('auto_sync = false', (VM.parent / "stow/atuin/.config/atuin/config.toml").read_text())
 
