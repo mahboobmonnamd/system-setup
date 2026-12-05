@@ -136,6 +136,16 @@ class UsageTests(Temporary):
         devmon.statusline_record(self.payload(35, 8), state, NOW + 1000)
         self.assertEqual(devmon.claude_limits(state, NOW + 1000)["five_hour"]["used_percent"], 35)
 
+    def test_first_sight_of_an_idle_session_is_dated_by_its_last_reply(self):
+        state, transcript = self.paths["state"], self.base / "session.jsonl"
+        lines(transcript, claude_line("m1", NOW - 7200, 3), {"type": "mode", "timestamp": stamp(NOW)})
+        devmon.statusline_record(self.payload(10, 5, "busy"), state, NOW - 60)
+        devmon.statusline_record({**self.payload(9, 5, "idle"), "transcript_path": str(transcript)}, state, NOW)
+        self.assertEqual(devmon.claude_limits(state)["five_hour"]["used_percent"], 10)
+        # Its next reply is a current observation again.
+        devmon.statusline_record({**self.payload(12, 9, "idle"), "transcript_path": str(transcript)}, state, NOW)
+        self.assertEqual(devmon.claude_limits(state)["five_hour"]["observed_at"], NOW)
+
     def test_an_idle_session_cannot_replace_a_newer_observation(self):
         state = self.paths["state"]
         devmon.statusline_record(self.payload(10, 5, "idle"), state, NOW)
@@ -190,6 +200,51 @@ class UsageTests(Temporary):
                                 env={**os.environ, "HOME": str(self.base)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.base / "none").exists())
+
+
+class StatusLineSetupTests(Temporary):
+    def setup_line(self, **options):
+        return devmon.configure_statusline("ws statusline", paths=self.paths, **options)
+
+    def settings(self):
+        return json.loads((self.paths["claude"] / "settings.json").read_text())
+
+    def test_adds_only_the_status_line_and_removes_only_ours(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        path.write_text('{"model": "sonnet"}')
+        path.chmod(0o640)
+        self.setup_line()
+        self.assertEqual(self.settings(), {"model": "sonnet", "statusLine": {
+            "type": "command", "command": "ws statusline"}})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.setup_line(remove=True)
+        self.assertEqual(self.settings(), {"model": "sonnet"})
+
+    def test_creates_missing_settings(self):
+        self.setup_line()
+        self.assertEqual((self.paths["claude"] / "settings.json").stat().st_mode & 0o777, 0o600)
+
+    def test_your_status_line_broken_json_and_links_are_kept(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        for text in ('{"statusLine": {"type": "command", "command": "mine"}}', "{broken", "[]"):
+            path.write_text(text)
+            self.assertIn("kept", self.setup_line())
+            self.setup_line(remove=True)
+            self.assertEqual(path.read_text(), text)
+        path.unlink()
+        target = self.base / "dotfiles.json"
+        target.write_text("{}")
+        path.symlink_to(target)
+        self.assertIn("link", self.setup_line())
+        self.assertEqual(target.read_text(), "{}")
+
+    def test_a_deleted_status_line_is_not_offered_again(self):
+        self.setup_line(once=True)
+        (self.paths["claude"] / "settings.json").write_text("{}")
+        self.setup_line(once=True)
+        self.assertEqual(self.settings(), {})
 
 
 class FakeSystem(top.System):
@@ -425,6 +480,7 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(f'"{name}": REPO / "scripts/{name}"', controller)
             self.assertIn(f'"$assets/{name}"', provision)
         self.assertEqual(workspace.MONITOR_LIBRARY, Path("/usr/local/lib/devbox"))
+        self.assertIn("configure-statusline \\\n  --once --command '/usr/local/bin/ws statusline'", provision)
 
     def test_installed_command_name_loads_from_the_library(self):
         with tempfile.TemporaryDirectory() as temp:

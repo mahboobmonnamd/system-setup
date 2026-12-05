@@ -17,7 +17,8 @@ INSTALL = ROOT / "desktop/macos/install.sh"
 class DesktopBuildTests(unittest.TestCase):
     def test_app_builds_reads_a_real_snapshot_and_uninstalls(self):
         with tempfile.TemporaryDirectory() as temp:
-            env = {**os.environ, "DEST": temp}
+            # A private Claude directory keeps the account's own settings untouched.
+            env = {**os.environ, "DEST": temp, "CLAUDE_CONFIG_DIR": temp + "/claude", "HOME": temp}
 
             def run(*command, **options):
                 result = subprocess.run(command, capture_output=True, env=env, timeout=600, **options)
@@ -32,7 +33,10 @@ class DesktopBuildTests(unittest.TestCase):
             self.assertEqual(json.loads(snapshot)["guest"]["status"], "not_configured")
             checked = run(contents / "MacOS/DevMonitor", "--check", input=snapshot)
             self.assertIn(b"guest not_configured", checked)
+            line = json.loads((Path(temp) / "claude/settings.json").read_text())["statusLine"]["command"]
+            self.assertIn(b"limits not reported", run("/bin/sh", "-c", line, input=b"{}"))
             run(INSTALL, "--uninstall")
+            self.assertNotIn("statusLine", json.loads((Path(temp) / "claude/settings.json").read_text()))
             self.assertFalse((Path(temp) / "DevMonitor.app").exists())
 
 

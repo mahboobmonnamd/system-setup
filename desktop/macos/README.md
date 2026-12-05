@@ -22,15 +22,15 @@ Drag the widget where you want it. The menu-bar item shows the lowest remainder 
 - Providers with no local activity are hidden.
 - A notification is sent once per limit window when the remainder reaches 20% and 5%, from a current observation only.
 
-## Claude limits on the Mac
+## Claude limits
 
-For Claude Code running natively, add its status line to `~/.claude/settings.json` (replace NAME):
+Claude Code reports subscription limits only to its status line command. The installer sets one in `~/.claude/settings.json` if you have none, and `--uninstall` removes it. A status line of your own is kept; to record limits from it, pipe its input to:
 
-```json
-{ "statusLine": { "type": "command", "command": "/usr/bin/python3 -I /Users/NAME/Applications/DevMonitor.app/Contents/Resources/devmon.py statusline" } }
+```sh
+/usr/bin/python3 -I ~/Applications/DevMonitor.app/Contents/Resources/devmon.py statusline --quiet
 ```
 
-Inside the VM use `ws statusline`; see the [workspace guide](../../docs/guest-workspace.md#provider-usage). Codex needs no setup.
+Inside the VM, provisioning does the same with `ws statusline`; see the [workspace guide](../../docs/guest-workspace.md#provider-usage). Codex needs no setup.
 
 ## What crosses from the VM
 
