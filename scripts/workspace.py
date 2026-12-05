@@ -548,6 +548,64 @@ def export_all(root, root_fd):
                                *("./" + name for name in entries)]).returncode
 
 
+def repair_all(root, root_fd):
+    """Repair Git's worktree links after restoring a trusted archive."""
+    with ExitStack() as held:
+        if entry(".repositories", root_fd) is not None:
+            held.enter_context(registry(root, root_fd))
+        names = task_names(root_fd)
+        for name in names:
+            task = held.enter_context(directory(name, root_fd))
+            held.enter_context(lease(task, name))
+            require_idle(name)
+            if not marker("active", task):
+                raise WorkspaceError(f"Incomplete task {name}")
+        for name in names:
+            checkout = root / name / "checkout"
+            pointer = checkout / ".git"
+            if pointer.is_symlink():
+                raise WorkspaceError(f"Unsafe Git pointer: {pointer}")
+            if pointer.is_file():
+                raw = pointer.read_text().strip()
+                if not raw.startswith("gitdir: "):
+                    raise WorkspaceError(f"Invalid Git pointer: {pointer}")
+                old = Path(raw[8:].strip())
+                # Registered clones have exactly this metadata layout.
+                parts = old.parts
+                if len(parts) < 5 or parts[-5] != ".repositories" or parts[-3:-1] != (".git", "worktrees"):
+                    raise WorkspaceError(f"Unsupported Git pointer: {pointer}")
+                repo, record = parts[-4], parts[-1]
+                if not TASK_ID.fullmatch(repo) or not TASK_ID.fullmatch(record):
+                    raise WorkspaceError(f"Invalid worktree metadata: {pointer}")
+                common = root / ".repositories" / repo
+                target = common / ".git/worktrees" / record
+                if not target.is_dir() or not target.resolve().is_relative_to(root.resolve()):
+                    raise WorkspaceError(f"Missing worktree metadata: {target}")
+                # Verify the record identifies the original task before rewriting.
+                backlink = Path((target / "gitdir").read_text().strip())
+                if backlink.parts[-3:] != (name, "checkout", ".git"):
+                    raise WorkspaceError(f"Worktree record does not identify {name}")
+                pointer.write_text("gitdir: " + str(target) + "\n")
+                git_checked(["-C", str(common), "worktree", "repair", str(checkout)])
+            git_checked(["-C", str(checkout), "fsck", "--full"])
+            git_checked(["-C", str(checkout), "status", "--short"])
+    return 0
+
+
+def sessions(root, root_fd):
+    print("WORKSPACES")
+    list_tasks(root, root_fd)
+    print("\nHERDR SESSIONS", flush=True)
+    if shutil.which("herdr"):
+        subprocess.run(["herdr", "session", "list"], check=False)
+    else:
+        print("Herdr unavailable")
+    print("\nSAVED CONVERSATIONS")
+    print("In the original checkout: claude --resume or codex resume")
+    print("For a released task: ws reopen TASK before ws run TASK -- claude --resume")
+    return 0
+
+
 def monitor_module(name):
     here = Path(__file__).resolve()
     base = here.parent if here.suffix == ".py" else MONITOR_LIBRARY
@@ -613,6 +671,8 @@ def parse_args():
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     commands.add_parser("list", help="show tasks, their state and checkout paths")
     commands.add_parser("export-all", help="export all managed tasks and shared Git objects together")
+    commands.add_parser("repair-all", help="repair and validate restored managed Git worktrees")
+    commands.add_parser("sessions", help="show workspace and Herdr session inventories")
     top_parser = commands.add_parser("top", help="live read-only dashboard of workspaces, VM and provider usage")
     top_parser.add_argument("--interval", type=refresh_interval, default=2.0, help="refresh seconds (default 2)")
     top_parser.add_argument("--once", action="store_true", help="print one report and exit")
@@ -646,6 +706,10 @@ def main():
                 return list_tasks(root, root_fd)
             if args.action == "export-all":
                 return export_all(root, root_fd)
+            if args.action == "repair-all":
+                return repair_all(root, root_fd)
+            if args.action == "sessions":
+                return sessions(root, root_fd)
             if args.action == "clean":
                 return clean(args, root, root_fd)
             if args.action == "stop":
