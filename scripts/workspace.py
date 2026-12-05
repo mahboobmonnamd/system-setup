@@ -536,9 +536,13 @@ def export(args, root, task):
             raise WorkspaceError("The Git directory is stored elsewhere; copy it out of the guest by hand")
         require_no_scratch_worktree(root, args.task)
         require_no_nested_git(checkout)
-        for path in registered_worktrees(checkout, include_missing=True):
-            if not path.is_relative_to(base.resolve()):
-                raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
+        for sibling in base.iterdir():
+            if sibling.name not in {"checkout", "cache", "lease"} and sibling.is_dir() and not sibling.is_symlink():
+                if os.path.lexists(sibling / ".git"):
+                    raise WorkspaceError(f"Nested Git checkout must be backed up separately: {sibling}")
+                require_no_nested_git(sibling)
+        if registered_worktrees(checkout, include_missing=True):
+            raise WorkspaceError("This clone has a linked worktree; back up the repository and all links together")
         gitdir = checkout / ".git"
         require_self_contained_git(checkout, gitdir)
     entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
