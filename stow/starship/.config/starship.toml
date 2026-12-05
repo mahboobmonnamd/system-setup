@@ -3,9 +3,7 @@ palette = "catppuccin_latte"
 add_newline = true
 command_timeout = 1000
 format = """[────────────────────](#777b8c)
-${custom.root}${custom.devbox}${custom.ssh}${custom.mac}${custom.local_linux}
-$directory
-$git_branch$git_status$cmd_duration
+${custom.root}${custom.devbox}${custom.ssh}${custom.mac}${custom.local_linux}$directory$git_branch$git_status$cmd_duration
 $character"""
 
 # Check the root-owned provisioning marker and local account, not SSH presence
@@ -14,31 +12,31 @@ $character"""
 when = 'test "$(id -u)" = 0'
 command = 'printf "ROOT · %s" "$(hostname -s)"'
 shell = ["sh"]
-format = "[$output](bold #a51d36)"
+format = "[$output](bold #a51d36) "
 
 [custom.devbox]
 when = 'test "$(id -u)" != 0 && test -r /var/lib/devbox/ready && test "$(id -un)" = agent'
 command = 'printf "DEVBOX · %s@%s" "$(id -un)" "$(hostname -s)"'
 shell = ["sh"]
-format = "[$output](bold #006b75)"
+format = "[$output](bold #006b75) "
 
 [custom.ssh]
 when = 'test "$(id -u)" != 0 && ! { test -r /var/lib/devbox/ready && test "$(id -un)" = agent; } && { test -n "$SSH_CONNECTION" || test -n "$SSH_TTY"; }'
 command = 'printf "SSH · %s@%s" "$(id -un)" "$(hostname -s)"'
 shell = ["sh"]
-format = "[$output](bold #825400)"
+format = "[$output](bold #825400) "
 
 [custom.mac]
 when = 'test "$(id -u)" != 0 && test -z "$SSH_CONNECTION$SSH_TTY" && test "$(uname -s)" = Darwin'
-command = 'printf MAC'
+command = 'printf "MAC · %s" "$(hostname -s)"'
 shell = ["sh"]
-format = "[$output](bold #174ea6)"
+format = "[$output](bold #174ea6) "
 
 [custom.local_linux]
 when = 'test "$(id -u)" != 0 && test -z "$SSH_CONNECTION$SSH_TTY" && test "$(uname -s)" = Linux && ! { test -r /var/lib/devbox/ready && test "$(id -un)" = agent; }'
 command = 'printf "LINUX · %s@%s" "$(id -un)" "$(hostname -s)"'
 shell = ["sh"]
-format = "[$output](bold #495a78)"
+format = "[$output](bold #495a78) "
 
 [character]
 success_symbol = "[❯](bold #216e39)"
@@ -46,11 +44,12 @@ error_symbol = "[❯](bold #a51d36)"
 
 [directory]
 style = "bold #174ea6"
+format = "[$path]($style)[$read_only]($read_only_style) "
 truncation_length = 0
 truncate_to_repo = false
 
 [git_branch]
-format = "[$branch]($style) "
+format = "on [$symbol$branch]($style) "
 style = "bold #7839a0"
 
 [git_status]
