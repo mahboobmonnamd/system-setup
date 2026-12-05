@@ -43,6 +43,7 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 COMPATIBLE_DESTINATIONS = {
     "workspace.py": ("/usr/local/bin/guest-workspace", "0755"),
+    "ai_toolkit.sh": ("/usr/local/bin/ai-toolkit", "0755"),
     "devmon.py": ("/usr/local/lib/devbox/devmon.py", "0644"),
     "devmon_top.py": ("/usr/local/lib/devbox/devmon_top.py", "0644"),
     "starship.toml": ("/usr/local/share/devbox/starship.toml", "0644"),
@@ -53,6 +54,7 @@ COMPATIBLE_DESTINATIONS = {
 ASSETS = {
     "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
     "workspace.py": REPO / "scripts/workspace.py",
+    "ai_toolkit.sh": REPO / "scripts/ai_toolkit.sh",
     "devmon.py": REPO / "scripts/devmon.py",
     "devmon_top.py": REPO / "scripts/devmon_top.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
@@ -1125,7 +1127,7 @@ class ManagedVM:
             "/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
             "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/usr/bin/zsh",
             f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
-            "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
+            "PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin", "LANG=C.UTF-8",
             "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
         )
 

@@ -5,7 +5,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 agent_uid=$(id -u agent)
 run_agent() {
   sudo -n -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
-    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
+    PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
 
 getent -s files hosts "$(hostname)" >/dev/null
@@ -37,6 +37,19 @@ sudo -n test ! -S /run/podman/podman.sock
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 run_agent herdr --version
+run_agent uv --version
+[[ $(stat -c '%u:%a' /usr/local/bin/{uv,ai-toolkit} | sort -u) == 0:755 ]]
+# Optional toolkit failures are reported separately from mandatory VM admission.
+if run_agent uv tool list | grep -F 'serena-agent v2.1.0' >/dev/null; then
+  run_agent timeout 20 serena --help >/dev/null || echo "warning: Serena CLI check failed" >&2
+else
+  echo "warning: optional pinned Serena not installed" >&2
+fi
+if run_agent uv tool list | grep -F 'graphifyy v0.9.126' >/dev/null; then
+  run_agent timeout 20 graphify --help >/dev/null || echo "warning: Graphify CLI check failed" >&2
+else
+  echo "warning: optional pinned Graphify not installed" >&2
+fi
 for tool in mise starship atuin zoxide yazi ya lazygit nvim bat eza; do
   run_agent "$tool" --version
 done

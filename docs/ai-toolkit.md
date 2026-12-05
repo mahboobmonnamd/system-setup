@@ -1,25 +1,57 @@
-# Optional AI development toolkit
+# AI development toolkit
 
-The normal host and guest setup remains unchanged. Use native agents, Git, ripgrep,
-and language servers first. No custom skills, global project memory, background
-indexers, plugins or additional credentials are installed automatically.
+The next explicit Lima provisioning installs checksum-pinned uv and the pinned
+free local packages Serena (2.1.0) and Graphify (0.9.126), as the guest user.
+No automatic indexing, custom skills, external MCP registration, or background
+services are enabled. The Mac remains independent.
 
-Run these commands from a checkout of system-setup on the machine where the agent
-runs (Mac in native mode, Linux in guest mode). On the guest, clone this public
-repository under ~/Developer if needed; do not mount the Mac checkout.
+## Install and check
+
+Once current development sessions are finished, on the Mac:
+
+```sh
+git pull --ff-only
+devctl status
+devctl up
+devctl reconnect
+```
+
+This changes guest provisioning; keep your current Mac checkout until the idle
+maintenance window to preserve your existing reconnect workflow. The normal
+maintenance gate refuses active guest writers, agents and host sessions. Do not
+force-stop or reset the VM to install these tools.
+
+| Where | Command |
+|---|---|
+| Mac (inspect running Linux guest) | `make ai-toolkit` |
+| Linux | `ai-toolkit status` |
+| Mac (native agents, if installed) | `make ai-toolkit AI_TOOLKIT_NATIVE=1` |
+
+Optional package installation failures are reported as warnings in the
+provisioning log, without making the development VM unusable. Retry the
+individual installation while agents are idle, using the exact version:
+
+```sh
+# Inside Linux, outside a task lease
+ai-toolkit install serena 2.1.0
+ai-toolkit install graphify 0.9.126
+```
+
+Mac-native installations remain explicit and optional, using
+`make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install serena 2.1.0'`, for example.
 
 ## Documentation (optional global user configuration)
 
-Only enable external documentation services when permitted by your employer.
+Run the following inside Linux (or on the Mac with `make ai-toolkit ARGS=...` to target the running guest). Only enable external documentation services when permitted by your employer.
 Queries are sent to the respective external service. Do not include secrets or
 private source in queries. These commands use the native client configuration
 commands and preserve existing named entries. They do not change sandbox or network
 settings. Restart the client after adding a server.
 
 ```sh
-make ai-toolkit ARGS='docs claude openai'
-make ai-toolkit ARGS='docs codex openai'
-make ai-toolkit ARGS=status
+ai-toolkit docs claude openai
+ai-toolkit docs codex openai
+ai-toolkit status
 ```
 
 OpenAI Docs MCP is a free, read-only documentation service, useful for OpenAI
@@ -29,20 +61,12 @@ a server. Remove a user-level entry you added with that client's native MCP
 remove command (Claude: `claude mcp remove --scope user NAME`; Codex:
 `codex mcp remove NAME`).
 
-## Code intelligence (opt-in pilot)
+## Code intelligence (opt-in activation)
 
 Use [Serena](https://github.com/oraios/serena) for semantic navigation and
 [Graphify](https://github.com/Graphify-Labs/graphify) for code/document relationships.
-Review the exact upstream release before installing; substitute its numeric
-version below. Install outside a task lease so the tool environment is not a
-task-owned cache. Requires uv (already part of make dev on Mac; on Linux install
-via your approved package/runtime manager). The package version is explicit;
-transitive dependencies are resolved by uv. No agent skills are installed by setup.
-
-```sh
-make ai-toolkit ARGS='install serena VERSION'
-make ai-toolkit ARGS='install graphify VERSION'
-```
+The pinned packages are installed during explicit maintenance; their transitive
+dependencies are resolved by uv. No skills or indexes are installed automatically.
 
 The official packages are serena-agent and graphifyy. Use only their free local
 open-source features; no paid editions, hosted graph services, API keys, paid
