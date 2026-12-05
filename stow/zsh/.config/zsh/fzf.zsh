@@ -1,9 +1,17 @@
 # fzf configuration — Catppuccin Mocha colors, fd-powered search, previews.
 
 # Default input: fd (fast, respects .gitignore, includes hidden files)
-export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow --exclude .git'
-export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
-export FZF_ALT_C_COMMAND='fd --type d --hidden --follow --exclude .git'
+if (( $+commands[fd] )); then
+  _fzf_fd=fd
+elif (( $+commands[fdfind] )); then
+  _fzf_fd=fdfind
+fi
+if [[ -n $_fzf_fd ]]; then
+  export FZF_DEFAULT_COMMAND="$_fzf_fd --type f --hidden --follow --exclude .git"
+  export FZF_CTRL_T_COMMAND="$FZF_DEFAULT_COMMAND"
+  export FZF_ALT_C_COMMAND="$_fzf_fd --type d --hidden --follow --exclude .git"
+fi
+unset _fzf_fd
 
 # Look & feel: Catppuccin Latte (light) palette + rounded border.
 # Ctrl-/ toggles the preview pane in any fzf window.
@@ -18,13 +26,13 @@ export FZF_DEFAULT_OPTS="
 
 # Ctrl-T (insert file path): preview the file with bat
 export FZF_CTRL_T_OPTS="
-  --preview 'bat --color=always --style=numbers --line-range=:300 {}'
+  --preview 'head -n 300 -- {}'
   --preview-window=right:55%:wrap
 "
 
 # Alt-C (cd to directory): preview the tree with eza
 export FZF_ALT_C_OPTS="
-  --preview 'eza --tree --level=2 --color=always --icons {}'
+  --preview 'ls -la {}'
   --preview-window=right:50%
 "
 
