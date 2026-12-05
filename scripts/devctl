@@ -41,6 +41,7 @@ ASSETS = {
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
+    "guest.zsh": REPO / "vm/guest.zsh",
     **{name: REPO / "agents/global" / name for name in (
         "install.py", "instructions.md",
         "claude-architect.md", "claude-implementer.md", "claude-reader.md",
@@ -798,7 +799,9 @@ print(*map(int, subprocess.check_output(
             self.sync_clock()
             self.prepare_credentials(uid)
         if action == "shell":
-            return self.run_agent(["/bin/bash", "-i"], uid, interactive=True)
+            return self.run_agent(["/usr/bin/env", "SHELL=/usr/bin/zsh",
+                                   "ZDOTDIR=/home/agent/.config/devbox-zsh",
+                                   "/usr/bin/zsh", "-i"], uid, interactive=True)
         if action == "run":
             return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
                                   uid, interactive=True)

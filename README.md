@@ -105,6 +105,8 @@ Cleanup removes released caches, not source checkouts. Preserve and review work 
 
 ## 5. Useful commands
 
+See [light shell, cloud sessions and UI testing](docs/agent-workflow.md) for the interactive guest Zsh profile, mise, clipboard tests and macOS shortcuts.
+
 | Command | Purpose |
 |---|---|
 | `make guide` | Terminal learning exercises |

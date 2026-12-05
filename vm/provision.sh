@@ -51,6 +51,8 @@ codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
 codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
 claude_version=2.1.332
 claude_sha=50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0
+mise_version=2026.12.3
+mise_sha=6bb0706a6a4b227ea8e8994b160e7ee9659ebc5c2d1105c5eb28f9300fa5cdec
 herdr_version=0.9.5
 herdr_sha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
 scratch=$(mktemp -d)
@@ -121,7 +123,7 @@ apt_update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
-  openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap
+  openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap zsh zsh-autosuggestions zsh-syntax-highlighting fzf
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -196,6 +198,10 @@ fetch_pinned() {
 }
 
 # Install the published, checksum-verified standalone CLIs as root-owned files.
+fetch_pinned "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-arm64" \
+  "$mise_sha" "$scratch/mise" /usr/local/bin/mise
+install -o root -g root -m 0755 "$scratch/mise" /usr/local/bin/mise
+install -o root -g root -m 0644 "$assets/guest.zsh" /usr/local/share/devbox-guest.zsh
 fetch_pinned "https://github.com/openai/codex/releases/download/rust-v$codex_version/$codex_asset" \
   "$codex_sha" "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
 install -D -m 0644 "$scratch/$codex_asset" "/var/cache/devbox/$codex_asset"
@@ -265,6 +271,12 @@ as_agent bash -ec 'if [[ ! -e $HOME/.config/herdr/config.toml ]]; then
   install -d -m 0700 "$HOME/.config" "$HOME/.config/herdr"
   install -m 0600 /usr/local/share/devbox/herdr.toml "$HOME/.config/herdr/config.toml"
 fi'
+# Seed a separate opt-in interactive Zsh profile; never replace personal dotfiles.
+as_agent bash -ec 'mkdir -p "$HOME/.config/devbox-zsh"; if [[ ! -e "$HOME/.config/devbox-zsh/.zshrc" && ! -L "$HOME/.config/devbox-zsh/.zshrc" ]]; then
+  printf "%s\n" "source /usr/local/share/devbox-guest.zsh" > "$HOME/.config/devbox-zsh/.zshrc"
+fi'
+as_agent /usr/local/bin/mise --version >/dev/null
+as_agent /usr/bin/zsh -n /usr/local/share/devbox-guest.zsh
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2

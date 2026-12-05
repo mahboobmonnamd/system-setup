@@ -7,6 +7,7 @@ source "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/zinit/zinit.zsh"
 
 # Fish-style suggestions: as you type, the rest of a past command appears in
 # grey. Press the right arrow (→) to accept it.
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#74798b,italic'
 zinit light zsh-users/zsh-autosuggestions
 
 # Extra completion definitions for many CLI tools.

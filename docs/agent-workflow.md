@@ -1,0 +1,44 @@
+# Light terminal and agent workflow
+
+## Daily use
+The Mac and guest use a light Catppuccin Latte terminal palette. A short separator marks each interactive prompt, including after command output. Suggestions are muted italic text; the right arrow accepts the suggestion at the end of the input. Enter runs only the actual buffer. The guest has a dedicated Zsh profile under ~/.config/devbox-zsh; existing personal dotfiles are not overwritten. Bash remains available via bash and batch commands are unchanged. The guest uses the same terminal palette through cmux. Guest prompt intentionally uses native Zsh rather than installing another prompt binary.
+
+Yazi is already installed on the Mac by make dotfiles (Brewfile.shell), with the y alias. It is not provisioned in Linux by default; use the guest shell or project tools there.
+
+## Mise
+Mac: make dev. Guest: devup provisions the checksum-pinned ARM64 release. The digest is recorded from the [official release](https://github.com/jdx/mise/releases/tag/v2026.12.3). Both environments can use the same reviewed project mise.toml and lockfile, but install their own binaries. Review project configuration before trusting it; never auto-trust every checkout.
+```sh
+mise --version
+mise install
+mise exec -- node --version
+```
+
+## Claude cloud
+From the guest checkout, after signing in and granting the Claude GitHub app only the necessary repositories:
+```sh
+claude --help
+claude --cloud "Run the project tests"
+claude --teleport
+```
+Use https://claude.ai/code to monitor cloud sessions. The cloud environment is independent; teleport brings the session and branch into a local checkout, not SSH access. Check support on the pinned CLI before using these options. Remote Control is a separate feature for steering a local session. See [Claude cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web).
+
+## Browser testing (optional)
+Use project-pinned Playwright and Chromium, in the guest or a project-owned container with matching browser dependencies. No Mac browser profile, host port forwarding or container socket sharing. In a project already using Playwright:
+```sh
+npm ci
+npx --no-install playwright install chromium
+npx --no-install playwright test
+```
+If Linux libraries are missing, use the project-pinned Playwright container or have the trusted operator review and provision the system packages. The agent has no sudo; do not run repository commands as the guest administrator. Keep browser sandboxing enabled where supported; don't weaken guest AppArmor or firewall to make testing work. Capture screenshots, traces, console/network errors and assertions for actual user journeys. Native Mac apps need a separate trusted Mac test workflow. [Playwright docs](https://playwright.dev/docs/browsers).
+
+## Windows and clipboard
+Native macOS window management is the default; Loop remains optional. On supported macOS versions use Fn+Ctrl+Left/Right for tiling, Ctrl+Up for Mission Control, Cmd+Tab for apps. cmux: Cmd+T new tab, Cmd+D split, Cmd+Shift+D split down, Cmd+Shift+P palette. Herdr: Ctrl-b then ? for help, v or - to split, h/j/k/l to focus, [ for copy mode. Prefer upstream defaults.
+
+Manual clipboard: in a plain cmux tab connected to guest Herdr, hold Shift while dragging, then Cmd+C. Paste with Cmd+V. Claude /copy may request an OSC 52 clipboard write; approve only deliberate writes. Never run guest/SSH from Mac Herdr. Keep clipboard-read=deny and clipboard-write=ask. Do not strip arbitrary text or run escape sequences to repair copying.
+
+## Acceptance before merge
+- Mac and guest in cmux/Herdr: light background, readable ANSI colors and distinct suggestion before/after acceptance; separator once per interactive prompt; no extra output from devctl exec.
+- Fresh and existing guest: provision twice, qualify, check mise version, Zsh, Herdr pane startup, Bash availability, preserved personal dotfiles, and existing credential flow.
+- Copy plain text, multiline code, Unicode and Claude/Codex response into a plain editor; compare exact text. Paste multiline into each agent without unintended submission. Check that guest writes request permission and reads fail; record versions and results. If copied text still corrupts, capture a non-secret reproducible sample and isolate cmux vs Herdr vs agent. Clipboard behavior is not verified merely by this change.
+- Run a real Playwright journey and save evidence; verify cloud creation/teleport with a disposable branch.
+- Run repository unit tests, ShellCheck and config validators. No live qualification is claimed by this PR until recorded.

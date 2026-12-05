@@ -3,7 +3,14 @@
 # repos, node version in node projects, etc.). This file themes it and trims.
 
 palette = "catppuccin_latte"
-add_newline = true       # blank line between prompts — commands don't cramp
+add_newline = true
+# A fixed-width divider avoids wrapping narrow panes; plain text survives copy.
+format = """[────────────────────](#8c8fa1)\n${custom.environment}$directory$git_branch$git_status$cmd_duration\n$character"""
+
+[custom.environment]
+command = "uname -s"
+when = true
+format = "[$output](bold #495a78) "
 command_timeout = 1000   # wait up to 1s for slow git repos before skipping
 
 # ❯ green on success, red after a failed command — instant visual feedback
@@ -13,7 +20,7 @@ error_symbol = "[❯](red)"
 
 [directory]
 style = "bold blue"
-truncation_length = 0          # 0 = never truncate — show the full path
+truncation_length = 4          # 0 = never truncate — show the full path
 truncate_to_repo = false       # don't shorten to the repo root; show it all
 # Home still shows as ~ ; set home_symbol = "/Users/you" for a literal absolute path
 
