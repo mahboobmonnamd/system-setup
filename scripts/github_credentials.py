@@ -1,0 +1,143 @@
+#!/usr/bin/python3 -I
+"""Owner-routed GitHub credential cache for the unprivileged devbox account."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+RUNTIME = Path(f"/run/user/{os.getuid()}")
+GIT = "/usr/bin/git"
+TIMEOUT = 28800
+OWNER = re.compile(r"[a-z0-9][a-z0-9-]{0,38}", re.ASCII)
+
+
+def owner_name(value):
+    value = value.lower()
+    return value if OWNER.fullmatch(value) else None
+
+
+def socket(owner):
+    if not owner_name(owner):
+        raise ValueError("Invalid owner")
+    return RUNTIME / f"devbox-git-{owner}.sock"
+
+
+def cache(owner, operation, data=b""):
+    return subprocess.run(
+        [GIT, "credential-cache", f"--socket={socket(owner)}", f"--timeout={TIMEOUT}", operation],
+        input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+    ).stdout
+
+
+def clear():
+    # The old single-host cache must not survive migration.
+    for path in RUNTIME.glob("devbox-git*.sock"):
+        if not re.fullmatch(r"devbox-git(?:-[a-z0-9][a-z0-9-]{0,38})?\.sock", path.name):
+            continue
+        subprocess.run([GIT, "credential-cache", f"--socket={path}", "exit"],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=True)
+
+
+def provision():
+    profiles = json.load(sys.stdin)
+    if not isinstance(profiles, dict):
+        raise ValueError("Invalid profiles")
+    for owner, entry in profiles.items():
+        if owner_name(owner) != owner or not re.fullmatch(r"[A-Za-z0-9-]+", entry["username"]) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", entry["token"]):
+            raise ValueError("Invalid credential profile")
+    clear()
+    commands = [
+        ["--replace-all", "credential.https://github.com.helper", ""],
+        ["--add", "credential.https://github.com.helper", "/usr/local/bin/devbox-github helper"],
+        ["--replace-all", "credential.https://github.com.useHttpPath", "true"],
+    ]
+    for command in commands:
+        subprocess.run([GIT, "config", "--global", *command], check=True, stdout=subprocess.DEVNULL)
+    try:
+        for owner, entry in profiles.items():
+            data = f"protocol=https\nhost=github.com\nusername={entry['username']}\npassword={entry['token']}\n\n".encode()
+            cache(owner, "store", data)
+    except Exception:
+        clear()
+        raise
+
+
+def helper(operation):
+    # Git supplies the path only when credential.useHttpPath is enabled.
+    fields = dict(line.split("=", 1) for line in sys.stdin.read().splitlines() if "=" in line)
+    if fields.get("protocol") != "https" or fields.get("host", "").lower() != "github.com":
+        return
+    parts = fields.get("path", "").split("/")
+    owner = owner_name(parts[0]) if len(parts) >= 2 and parts[1] else None
+    if not owner or operation != "get":
+        return
+    data = b"protocol=https\nhost=github.com\n"
+    if fields.get("username"):
+        data += f"username={fields['username']}\n".encode()
+    sys.stdout.buffer.write(cache(owner, "get", data + b"\n"))
+
+
+def repo_owner(value):
+    match = re.fullmatch(r"(?:https://github\.com/|git@github\.com:)?([A-Za-z0-9-]+)/[^/\s]+(?:/)?", value)
+    return owner_name(match[1]) if match else None
+
+
+def gh(args):
+    # Explicit profile wins; otherwise an explicit --repo/-R or origin determines owner.
+    # Non-repository API operations require explicit selection.
+    explicit = os.environ.get("DEVBOX_GITHUB_OWNER")
+    selected = owner_name(explicit) if explicit else None
+    if explicit and not selected:
+        raise ValueError("Invalid DEVBOX_GITHUB_OWNER")
+    target = None
+    for i, arg in enumerate(args):
+        if arg in ("-R", "--repo") and i+1 < len(args):
+            target = repo_owner(args[i+1])
+        elif arg.startswith("--repo="):
+            target = repo_owner(arg.split("=", 1)[1])
+    if not selected:
+        selected = target
+    if not selected:
+        origin = subprocess.run([GIT, "remote", "get-url", "origin"], capture_output=True, text=True)
+        if origin.returncode == 0:
+            selected = repo_owner(origin.stdout.strip())
+    if not selected:
+        print("Choose a profile: DEVBOX_GITHUB_OWNER=OWNER gh ...", file=sys.stderr)
+        return 1
+    if target and target != selected:
+        print("Selected profile does not match the --repo owner.", file=sys.stderr)
+        return 1
+    data = cache(selected, "get", b"protocol=https\nhost=github.com\n\n")
+    token = next((line[9:] for line in data.splitlines() if line.startswith(b"password=")), None)
+    if not token:
+        print(f"No cached token for {selected}; re-enter devshell from Mac.", file=sys.stderr)
+        return 1
+    os.environ["GH_TOKEN"] = token.decode("ascii")
+    os.environ.pop("GITHUB_TOKEN", None)
+    os.execv("/usr/bin/gh", ["gh", *args])
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["provision"]:
+        provision()
+    elif args == ["clear"]:
+        clear()
+    elif len(args) == 2 and args[0] == "helper" and args[1] in {"get", "store", "erase"}:
+        helper(args[1])
+    elif args and args[0] == "gh":
+        return gh(args[1:])
+    else:
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+        print("Guest GitHub credential operation failed.", file=sys.stderr)
+        sys.exit(1)
