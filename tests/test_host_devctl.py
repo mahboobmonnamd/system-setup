@@ -386,6 +386,12 @@ class HostPolicyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("unreachable", result.stderr)
         self.assertFalse(result.stdout)
+        for fixture in ('{"sessions":[]}', '{"sessions":[{"name":"sleeping","running":false}]}'):
+            env["FIXTURE"] = fixture
+            result = subprocess.run(args, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(result.stdout)
+
 
     def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
         if not shutil.which("stow"):

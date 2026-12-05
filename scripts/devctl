@@ -550,7 +550,7 @@ class ManagedVM:
             if self.instance_dir.exists():
                 self.prepare_layout()
                 try:
-                    uid = self.require_ready(allow_pending=True)
+                    uid = self.require_ready(allow_pending=not choose_herdr)
                 except GuestNotRunning:
                     if reconnect:
                         raise
@@ -1300,9 +1300,8 @@ print(*map(int, subprocess.check_output(
         if action in {"shell", "reconnect"}:
             command = ["/usr/bin/zsh", "-i"]
             if action == "reconnect" and args == ["herdr"]:
-                command += ["-c", 'if (( $+functions[hr] )); then hr; else '
-                                     'print -u2 "Herdr picker unavailable. Use herdr session list, then attach by name."; '
-                                     'exec /usr/bin/zsh -i; fi']
+                command = ["/usr/bin/zsh", "-f", "-i", "-c",
+                           "source /usr/local/share/devbox/dotfiles/functions.zsh && hr"]
             return self.run_agent(command, uid, interactive=True)
         if action == "run":
             return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],

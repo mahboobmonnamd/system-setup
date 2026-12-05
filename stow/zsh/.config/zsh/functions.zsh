@@ -94,7 +94,7 @@ tm() {
 }
 
 # Herdr attach with optional session picker (tmux `tm` twin).
-#   hr                 → attach default, or fzf-pick when multiple sessions exist
+#   hr                 → attach a running session; pick when multiple sessions exist
 #   hr --session work  → pass through to herdr (any args)
 #   hn work / ha work  → create-or-attach / attach by name (aliases)
 hr() {
@@ -138,8 +138,8 @@ hr() {
 
   count="$(printf '%s\n' "$rows" | awk 'NF {n++} END {print n+0}')"
   if (( count == 0 )); then
-    command herdr
-    return $?
+    echo "No Herdr sessions to attach. To start a new one, use hn NAME." >&2
+    return 1
   elif (( count == 1 )); then
     selected="$rows"
   else
@@ -161,6 +161,10 @@ hr() {
   fi
   name="${selected%%$'\t'*}"
   [[ -z "$name" ]] && return 1
+  if [[ "$selected" != *$'\trunning\t'* ]]; then
+    echo "Herdr session is stopped; use hn NAME to start it intentionally." >&2
+    return 1
+  fi
   command herdr --session "$name"
 }
 
