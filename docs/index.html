@@ -1,33 +1,56 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Developer documentation — System Setup</title><link rel="stylesheet" href="assets/docs.css"></head>
-<body class=""><a class="skip" href="#main">Skip to content</a>
-<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a href="start.html">Get started</a><a href="daily.html">Daily use</a><a href="reference.html">Reference</a><a href="https://github.com/mahboobmonnamd/system-setup">GitHub ↗</a></nav></header>
-<main id="main" class="home simplified">
-  <section class="welcome">
-    <p class="eyebrow">APPLE SILICON · DEVELOPER WORKSTATION</p>
-    <h1>What would you like<br> to do today?</h1>
-    <p>Start with your goal. We'll walk you through just the steps you need.</p>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>System Setup — Developer reference</title><link rel="stylesheet" href="assets/docs.css"></head>
+<body><a class="skip" href="#main">Skip to content</a>
+<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a aria-current="page" href="index.html">Commands</a><a href="start.html">Setup guide</a><a href="guide/">Terminal keys</a><a href="https://github.com/mahboobmonnamd/system-setup">GitHub ↗</a></nav></header>
+<div class="desk-layout">
+<aside class="desk-nav" aria-label="Documentation shortcuts">
+  <p class="nav-group">WORKFLOW</p>
+  <a href="#sessions">Herdr &amp; sessions</a><a href="#workspaces">Workspaces</a><a href="#vm">VM &amp; maintenance</a><a href="#tools">Terminal tools</a>
+  <p class="nav-group">INSTALL &amp; RECOVER</p>
+  <a href="install.html">Full installation</a><a href="reset.html#guest-work">Guest backups</a><a href="operating-guide.html#terminal-clipboard">Clipboard</a><a href="install.html#github-and-agent-sign-in">Agent sign-in</a>
+  <p class="nav-group">REFERENCE</p>
+  <a href="guest-workspace.html">Workspace guide</a><a href="operating-guide.html">Operating guide</a><a href="development-modes.html">Development modes</a><a href="guest-contract.html">Security contract</a><a href="reference.html">All docs</a>
+</aside>
+<main id="main" class="desk">
+  <section class="desk-heading"><p class="eyebrow">DEVELOPER WORKSTATION</p><h1>Find what you need.</h1><p>Commands, shortcuts and detailed instructions — direct from the documentation.</p>
+    <form class="global-search" role="search" action="index.html">
+      <label class="sr-only" for="global-search">Search all documentation</label><input id="global-search" name="q" type="search" autocomplete="off" placeholder="Search commands, tools, backups, sessions…" aria-controls="search-results"><button type="submit">Search</button><kbd aria-hidden="true">/</kbd>
+    </form>
+    <p id="search-status" class="search-status" role="status" aria-live="polite">Search across commands, article content and terminal guides.</p>
+    <div id="search-results" class="search-results" hidden></div>
   </section>
-  <section class="journey-grid" aria-label="Choose a task">
-    <a class="journey-card featured" href="start.html">
-      <span class="journey-number">01</span><span class="journey-kicker">NEW HERE?</span>
-      <h2>Set up my Mac</h2><p>Install the essentials, choose your tools, then add an isolated Linux guest if you need one.</p>
-      <span class="journey-cta">Start the setup guide <span aria-hidden="true">→</span></span>
-    </a>
-    <a class="journey-card" href="daily.html">
-      <span class="journey-number">02</span><span class="journey-kicker">ALREADY SET UP?</span>
-      <h2>Start working</h2><p>Open your terminal, create or resume a workspace, and run Claude or Codex.</p>
-      <span class="journey-cta">Open daily workflow <span aria-hidden="true">→</span></span>
-    </a>
-    <a class="journey-card" href="recover.html">
-      <span class="journey-number">03</span><span class="journey-kicker">SOMETHING WRONG?</span>
-      <h2>Recover or update</h2><p>Find a detached session, check the VM, or safely back up before maintenance.</p>
-      <span class="journey-cta">Find recovery help <span aria-hidden="true">→</span></span>
-    </a>
+  <section class="command-center" aria-label="Daily developer commands">
+    <article class="command-panel">
+      <div class="panel-heading"><h2 id="sessions">Herdr &amp; sessions</h2><a href="guide/herdr.html">All keys ↗</a></div>
+      <p class="panel-description">Find, attach and leave running terminals.</p>
+      <div class="command-row"><div><strong>List Herdr sessions</strong><small>LINUX · Shows named servers</small></div><code>hl</code></div>
+      <div class="command-row"><div><strong>Attach to a running session</strong><small>LINUX · Replace NAME with its name</small></div><code>ha NAME</code></div>
+      <div class="command-row"><div><strong>Detach safely</strong><small>HERDR · Leaves agents running</small></div><div class="key-group"><kbd>Ctrl+B</kbd> <span>then</span> <kbd>Q</kbd></div></div>
+      <div class="panel-links"><a href="recover.html#step-1">Lost terminal?</a><a href="recover.html#step-2">Resume conversation</a></div>
+    </article>
+    <article class="command-panel">
+      <div class="panel-heading"><h2 id="workspaces">Workspaces</h2><a href="guest-workspace.html">Full guide ↗</a></div>
+      <p class="panel-description">Keep concurrent coding tasks in separate checkouts.</p>
+      <div class="command-row"><div><strong>List tasks</strong><small>LINUX · Check state and location</small></div><code>ws list</code></div>
+      <div class="command-row"><div><strong>Monitor resources</strong><small>LINUX · Read-only</small></div><code>ws top</code></div>
+      <div class="command-row"><div><strong>Start Claude in a task</strong><small>LINUX · Replace TASK; not a second writer</small></div><code>ws run TASK -- claude</code></div>
+      <div class="panel-links"><a href="guest-workspace.html#2-register-once-and-create-tasks">Register &amp; create</a><a href="guest-workspace.html#3-run-and-develop">Run Claude or Codex</a><a href="guest-workspace.html#4-inspect-stop-and-finish">Stop or finish</a></div>
+    </article>
+    <article class="command-panel">
+      <div class="panel-heading"><h2 id="vm">VM &amp; maintenance</h2><a href="operating-guide.html#control-and-cleanup">Details ↗</a></div>
+      <p class="panel-description">Inspect first. Keep maintenance separate from active work.</p>
+      <div class="command-row"><div><strong>Check guest status</strong><small>MAC · Read-only</small></div><code>devctl status</code></div>
+      <div class="command-row"><div><strong>Inspect supported commands</strong><small>MAC · Version-specific options</small></div><code>devctl --help</code></div>
+      <div class="command-row"><div><strong>View provisioning logs</strong><small>MAC · Diagnose failures</small></div><code>devctl logs</code></div>
+      <div class="panel-links"><a href="recover.html#step-1">Safe reconnect</a><a href="recover.html#step-3">Update or resize</a><a href="reset.html#guest-work">Backup &amp; restore</a></div>
+    </article>
+    <article class="command-panel">
+      <div class="panel-heading"><h2 id="tools">Terminal tools</h2><a href="guide/">Cheat sheets ↗</a></div>
+      <p class="panel-description">Jump directly to the tool you are using.</p>
+      <div class="tool-direct"><a href="guide/cmux.html"><strong>cmux</strong><span>Tabs &amp; splits</span></a><a href="guide/shell.html"><strong>Shell</strong><span>History &amp; search</span></a><a href="guide/nvim.html"><strong>Neovim</strong><span>Editor keys</span></a><a href="guide/lazygit.html"><strong>lazygit</strong><span>Git workflow</span></a><a href="guide/yazi.html"><strong>yazi</strong><span>File manager</span></a><a href="guide/git.html"><strong>Git</strong><span>Identities</span></a></div>
+    </article>
   </section>
-  <section class="quick-help" aria-label="Other resources">
-    <div><strong>Learning Herdr or cmux?</strong><p>Practice one terminal tool at a time.</p></div><a class="button secondary" href="guide/">Terminal guide →</a>
-    <div><strong>Need a specific command or setting?</strong><p>The complete documentation is always available.</p></div><a class="button secondary" href="reference.html">Browse reference →</a>
-  </section>
+  <div class="desk-bottom"><strong>New to the setup?</strong><a href="start.html">Installation walkthrough →</a><a href="daily.html">Daily workflow →</a><a href="recover.html">Recovery walkthrough →</a></div>
 </main>
+</div>
 <footer class="footer"><span>system-setup <span class="muted">/ developer workstation docs</span></span><a href="https://github.com/mahboobmonnamd/system-setup/issues">Report a docs issue ↗</a></footer><script src="assets/docs.js" defer></script></body></html>

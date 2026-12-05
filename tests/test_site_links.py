@@ -1,11 +1,12 @@
 """Keep the checked-in Pages HTML navigable and synchronized with Markdown."""
 import hashlib
+import json
 from html.parser import HTMLParser
 from pathlib import Path
 import re
 import unittest
 
-from site_links import check
+from site_links import Page, check
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = re.compile(rb"<!-- Source: ([^\r\n]+) SHA256: ([0-9a-f]{64}) -->")
@@ -40,6 +41,23 @@ class PagesTests(unittest.TestCase):
                 self.assertEqual(len(page.ids), len(set(page.ids)))
                 self.assertEqual(page.open, [page.ids[0]])
                 self.assertEqual(page.targets, page.ids[1:])
+
+    def test_search_index_points_to_real_sections_and_contains_commands(self):
+        docs = ROOT / "docs"
+        entries = json.loads((docs / "assets/search-index.json").read_text())
+        self.assertGreater(len(entries), 100)
+        pages = {}
+        for item in entries:
+            route, _, fragment = item["url"].partition("#")
+            target = docs / route
+            self.assertTrue(target.resolve().is_relative_to(docs))
+            self.assertTrue(target.is_file(), route)
+            if fragment:
+                if route not in pages:
+                    pages[route] = Page(target)
+                self.assertIn(fragment, pages[route].ids)
+        for needle in ("devctl status", "ha name", "ws list", "clipboard"):
+            self.assertTrue(any(needle in entry["text"].lower() for entry in entries), needle)
 
     def test_rendered_articles_match_their_sources(self):
         rendered = 0
