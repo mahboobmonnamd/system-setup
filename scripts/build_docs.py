@@ -94,7 +94,7 @@ def render(source, route, sections, routes, branch):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)} — System Setup</title><link rel="stylesheet" href="assets/docs.css"></head>
 <body><a class="skip" href="#main">Skip to content</a>
-<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a href="install.html">Install</a><a href="guide/">Terminal guide</a><a href="{GITHUB}">GitHub ↗</a></nav></header>
+<header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">&gt;_</span> system-setup <span class="brand-tag">DOCS</span></a><nav aria-label="Primary navigation"><a href="start.html">Get started</a><a href="daily.html">Daily use</a><a href="reference.html">Reference</a><a href="{GITHUB}">GitHub ↗</a></nav></header>
 <div class="docs-layout">
 <div><button type="button" class="nav-toggle" aria-controls="docs-nav" aria-expanded="false">Browse documentation</button>
 <nav id="docs-nav" class="sidebar" aria-label="Documentation"><label for="doc-filter">Find a document</label><input type="search" id="doc-filter" placeholder="Filter topics…">{"".join(navigation)}</nav></div>
