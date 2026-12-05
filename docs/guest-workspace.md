@@ -77,7 +77,7 @@ This refreshes GitHub credentials from Mac Keychain and attaches the terminal to
 
 ### Optional AI tools
 
-See [AI toolkit](ai-toolkit.md). Install tools once in an ordinary guest shell, then run analysis inside the leased checkout. Keep indexes per checkout, not in the shared Git object store or a global memory database.
+See [AI toolkit](ai-toolkit.md). Tools are installed automatically by guest provisioning; run analysis inside the leased checkout. Keep indexes per checkout, not in the shared Git object store or a global memory database.
 
 ## 4. Inspect, stop and finish
 

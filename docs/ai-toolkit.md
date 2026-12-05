@@ -1,53 +1,49 @@
-# Optional AI development toolkit
+# AI development toolkit
 
-The normal host and guest setup remains unchanged. Use native agents, Git, ripgrep,
-and language servers first. No custom skills, global project memory, background
-indexers, plugins or additional credentials are installed automatically.
+Lima provisioning installs uv, Serena and Graphify and seeds the free OpenAI Docs
+MCP entry for Claude and Codex. No separate clone of system-setup inside Linux,
+manual package installation, custom skills, paid services or background indexers
+are needed. The Mac remains agent-free.
 
-Run these commands from a checkout of system-setup on the machine where the agent
-runs (Mac in native mode, Linux in guest mode). On the guest, clone this public
-repository under ~/Developer if needed; do not mount the Mac checkout.
+## Install or update
 
-## Documentation (optional global user configuration)
-
-Only enable external documentation services when permitted by your employer.
-Queries are sent to the respective external service. Do not include secrets or
-private source in queries. These commands use the native client configuration
-commands and preserve existing named entries. They do not change sandbox or network
-settings. Restart the client after adding a server.
+From the Mac's system-setup checkout:
 
 ```sh
-make ai-toolkit ARGS='docs claude openai'
-make ai-toolkit ARGS='docs codex openai'
-make ai-toolkit ARGS=status
+git pull --ff-only
+devup
+devshell
 ```
 
-OpenAI Docs MCP is a free, read-only documentation service, useful for OpenAI
-development. It does not require a paid OpenAI API account. Use official library
-documentation directly for other libraries. Use official documentation directly if connectivity or policy blocks
-a server. Remove a user-level entry you added with that client's native MCP
-remove command (Claude: `claude mcp remove --scope user NAME`; Codex:
-`codex mcp remove NAME`).
+The existing lifecycle lock refuses updates while managed guest sessions are
+active; finish or detach safely and close the relevant host sessions before
+retrying. No forced stop, VM reset or source checkout migration is needed.
+Existing MCP entries are preserved. The documentation entry is seeded once per
+client so a deliberate later removal remains respected.
 
-## Code intelligence (opt-in pilot)
+Check the installed tools from the Mac with `make ai-toolkit` (or
+`make ai-toolkit ARGS=status`); this queries the ready guest through devctl.
+Inside Linux use `ai-toolkit status`. If you deliberately use native Mac agents,
+`make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS=status` checks that environment instead.
+Native setup remains optional and explicit; it is not part of guest provisioning.
 
-Use [Serena](https://github.com/oraios/serena) for semantic navigation and
-[Graphify](https://github.com/Graphify-Labs/graphify) for code/document relationships.
-Review the exact upstream release before installing; substitute its numeric
-version below. Install outside a task lease so the tool environment is not a
-task-owned cache. Requires uv (already part of make dev on Mac; on Linux install
-via your approved package/runtime manager). The package version is explicit;
-transitive dependencies are resolved by uv. No agent skills are installed by setup.
+## Documentation
 
-```sh
-make ai-toolkit ARGS='install serena VERSION'
-make ai-toolkit ARGS='install graphify VERSION'
-```
+OpenAI Docs MCP is free, read-only and useful for OpenAI development.
+Only use external documentation services where permitted by your employer.
+Do not send secrets or private source in queries. Use official documentation
+directly when connectivity or policy blocks a server. Remove the entry with
+`claude mcp remove --scope user openaiDeveloperDocs` or
+`codex mcp remove openaiDeveloperDocs` if not needed.
 
-The official packages are serena-agent and graphifyy. Use only their free local
-open-source features; no paid editions, hosted graph services, API keys, paid
-model APIs, or subscriptions are required by this toolkit. Existing agent
-subscriptions and model usage are separate.
+## Code intelligence (opt-in activation)
+
+Serena and Graphify are installed as the unprivileged guest user via uv,
+with exact package versions in the provisioning script; transitive
+dependencies are resolved by uv. Only their free local open-source features
+are included. Existing Claude/Codex subscriptions and model usage are separate.
+No automatic analysis or indexing occurs.
+
 Installation alone does not register either tool. Inside the intended checkout,
 after reviewing the installed version's help, enable Serena for Claude locally:
 
@@ -69,8 +65,7 @@ review it and run `graphify install --project --platform codex` (or
 Check generated files and permissions before accepting them; don't enable an
 automatic refresh hook during the pilot. Alternatively inspect `graphify --help`
 for standalone commands supported by that release.
- Use the upstream CLI help
-and inspect release documentation before enabling integration. Prefer Serena's
+Use the upstream CLI help and inspect release documentation before enabling integration. Prefer Serena's
 project-from-cwd mode and project/task-scoped settings; never activate an unrelated
 checkout. Graphify's optional upstream skill is not installed automatically.
 For Rust, use the project's pinned rust-analyzer toolchain; for TypeScript,
