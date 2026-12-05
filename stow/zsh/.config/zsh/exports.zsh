@@ -2,8 +2,12 @@
 # Keep secrets and machine overrides in env.local.zsh (gitignored).
 
 # --- Editors -----------------------------------------------------------------
-export EDITOR="${EDITOR:-nvim}"
-export VISUAL="${VISUAL:-nvim}"
+if command -v nvim >/dev/null 2>&1; then
+  export EDITOR="${EDITOR:-nvim}"
+else
+  export EDITOR="${EDITOR:-vi}"
+fi
+export VISUAL="${VISUAL:-$EDITOR}"
 
 # --- Theme / colors (Catppuccin Latte — light) -------------------------------
 # bat: built-in light theme matches the Latte terminal background
@@ -18,7 +22,7 @@ else
 fi
 
 # BSD ls colors (macOS) — only matters if you call /bin/ls directly
-export LSCOLORS='ExGxFxdaCxDaDahbadacec'
+[[ $OSTYPE != darwin* ]] || export LSCOLORS='ExGxFxdaCxDaDahbadacec'
 
 # eza metadata tones (dates/sizes stay muted on light bg)
 export EZA_COLORS='da=38;5;245:sb=38;5;245:sn=38;5;245:uu=38;5;245:un=38;5;245:gu=38;5;245:gn=38;5;245'
@@ -31,7 +35,7 @@ export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=247'
 
 # --- PATH --------------------------------------------------------------------
 # Rust: brew's rustup is keg-only — its rustc/cargo proxies live here
-[[ -d "$HOMEBREW_PREFIX/opt/rustup/bin" ]] && export PATH="$PATH:$HOMEBREW_PREFIX/opt/rustup/bin"
+[[ -n "$HOMEBREW_PREFIX" && -d "$HOMEBREW_PREFIX/opt/rustup/bin" ]] && export PATH="$PATH:$HOMEBREW_PREFIX/opt/rustup/bin"
 # `cargo install` binaries land here
 [[ -d "$HOME/.cargo/bin" ]] && export PATH="$HOME/.cargo/bin:$PATH"
 [[ -d "$HOME/.local/bin" ]] && export PATH="$HOME/.local/bin:$PATH"
