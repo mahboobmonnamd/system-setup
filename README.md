@@ -125,7 +125,7 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Isolated Linux agents (optional)
 
-Requires permission to run VMs, Rosetta and at least 40 GiB free. Guest allocation: 4 CPUs, 8 GiB RAM, 30 GiB disk. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
@@ -286,7 +286,7 @@ image_path=$("$HOME/Developer/system-setup/scripts/devctl" paste-image) &&
 
 Adjust the checkout path if necessary. Invoke the shortcut, wait for it to finish, then press Cmd+V in the intended agent pane. This deliberately replaces the Mac clipboard image with the guest pathname only after successful transfer; it does not type into or submit a prompt automatically. If the shortcut conflicts with an existing app shortcut, pick another key combination. Do not run it from Linux.
 
-The command transfers only an explicitly requested PNG (up to 20 MiB) into a private temporary guest directory outside repositories. It requires a running, admitted guest. No guest-to-host clipboard reads, shared mounts or continuous synchronization are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished; the OS may clean temporary files, but no specific retention interval is guaranteed. Verify on your own Mac with a recognizable screenshot and ask the agent to describe it; a visible pathname alone does not prove the image was read.
+This is a two-step fallback, not one-action paste. The command transfers only an explicitly requested PNG (up to 20 MiB) into a private temporary guest directory outside repositories. It requires a running, admitted guest. No guest-to-host clipboard reads, shared mounts or continuous synchronization are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; do not rely on this as guaranteed deletion. Verify on your own Mac with a recognizable screenshot and ask the agent to describe it; a visible pathname alone does not prove the image was read.
 
 ## 6. Verify the restored setup
 

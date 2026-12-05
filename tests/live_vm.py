@@ -40,6 +40,7 @@ def disposable_home(value):
     info = home.stat()
     require(info.st_uid == os.getuid() and stat.S_IMODE(info.st_mode) == 0o700,
             f"--home {home} must be owned by you with mode 0700")
+    require(not any(home.iterdir()), f"--home {home} must be empty")
     socket_path = home / ".devbox/lima/agent/ssh.sock.0123456789abcdef"
     require(len(os.fsencode(socket_path)) < 104,
             f"--home {home} is too long: the Lima socket path {socket_path} would reach 104 bytes. "
@@ -260,7 +261,7 @@ def multi_platform(driver, task):
         require(marker in result.stdout, f"Missing {marker.decode()}: {result.stdout!r}")
 
 
-def resource_limits(driver):
+def resource_limits(driver, expected_cpus, expected_memory, expected_disk):
     script = r"""
 set -eu
 cpus=$(nproc)
@@ -275,9 +276,6 @@ printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
 """
     result = guest(driver, "bash", "-c", script)
     cpus, memory_kib, disk_bytes = map(int, result.stdout.split())
-    template = (DEFAULT_DEVCTL.parents[1] / "vm/lima.yaml").read_text()
-    expected_cpus, expected_memory, expected_disk = (
-        int(re.search(rf"^{key}: (\d+)", template, re.M)[1]) for key in ("cpus", "memory", "disk"))
     require(cpus == expected_cpus, f"Expected {expected_cpus} CPUs, got {cpus}")
     memory_floor = (expected_memory - 0.5) * 1024**2
     require(memory_floor <= memory_kib <= expected_memory * 1024**2,
@@ -481,10 +479,10 @@ def main():
     driver = ["/usr/bin/python3", "-I", "-c", SHIM, str(home), str(args.devctl.resolve(strict=True))]
     print(f"Using disposable home {home} (guest under {home}/.devbox)", flush=True)
     task = f"live-smoke-{uuid.uuid4().hex[:12]}"
-    dev(driver, "up", timeout=1800)
+    dev(driver, "up", "--cpus", "4", "--memory-gib", "6", "--disk-gib", "30", timeout=1800)
     channels(driver)
     print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
-    resource_limits(driver)
+    resource_limits(driver, 4, 6, 30)
     print("PASS guest CPU, memory and root disk limits", flush=True)
     host_loopback(driver)
     no_auto_forward(driver)
@@ -503,7 +501,10 @@ def main():
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")
     require(guest(driver, "true", check=False).returncode != 0, "Stopped guest accepted exec")
+    dev(driver, "resize", "--cpus", "3", "--memory-gib", "5", "--disk-gib", "34")
+    require(b"stopped" in dev(driver, "status").stdout.lower(), "Resize started the guest")
     dev(driver, "up", timeout=1800)
+    resource_limits(driver, 3, 5, 34)
     check_restart(driver, task)
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
     archive = home / f"archive-{task}.tar.gz"

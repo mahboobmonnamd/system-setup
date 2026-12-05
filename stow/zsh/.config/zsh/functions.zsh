@@ -111,14 +111,15 @@ hr() {
 
   local json rows count selected name
   json="$(command herdr session list --json 2>/dev/null)" || {
-    command herdr
-    return $?
+    echo "Could not read Herdr sessions; try hl or ha NAME." >&2
+    return 1
   }
 
   if command -v jq >/dev/null 2>&1; then
     rows="$(
       printf '%s\n' "$json" | jq -r '
         .sessions
+        | if type != "array" then error("invalid Herdr session list") else . end
         | sort_by((.running | not), .name)
         | .[]
         | [
@@ -128,16 +129,20 @@ hr() {
           ]
         | @tsv
       '
-    )"
+    )" || { echo "Could not parse Herdr sessions; try hl or ha NAME." >&2; return 1; }
   else
-    # No jq: fall back to default attach (hl still lists sessions).
-    command herdr
-    return $?
+    echo "The Herdr picker needs jq; use hl or ha NAME." >&2
+    command herdr session list
+    return 1
   fi
 
   count="$(printf '%s\n' "$rows" | awk 'NF {n++} END {print n+0}')"
-  if (( count <= 1 )); then
+  if (( count == 0 )); then
     command herdr
+    return $?
+  elif (( count == 1 )); then
+    name="${rows%%$'\t'*}"
+    command herdr --session "$name"
     return $?
   fi
 
