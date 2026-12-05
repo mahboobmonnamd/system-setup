@@ -1,5 +1,6 @@
 """Keep the checked-in Pages HTML navigable and synchronized with Markdown."""
 import hashlib
+from html.parser import HTMLParser
 from pathlib import Path
 import re
 import unittest
@@ -13,6 +14,32 @@ SOURCE = re.compile(rb"<!-- Source: ([^\r\n]+) SHA256: ([0-9a-f]{64}) -->")
 class PagesTests(unittest.TestCase):
     def test_published_local_links(self):
         check(ROOT / "docs")
+
+    def test_guides_show_one_initial_step_and_link_to_the_next(self):
+        class Steps(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.ids = []
+                self.open = []
+                self.targets = []
+
+            def handle_starttag(self, tag, attrs):
+                fields = dict(attrs)
+                if tag == "details" and fields.get("class") == "step":
+                    self.ids.append(fields["id"])
+                    if "open" in fields:
+                        self.open.append(fields["id"])
+                if tag == "button" and "data-next" in fields:
+                    self.targets.append(fields["data-next"])
+
+        for name in ("start", "daily", "recover"):
+            with self.subTest(name=name):
+                page = Steps()
+                page.feed((ROOT / "docs" / (name + ".html")).read_text())
+                self.assertGreaterEqual(len(page.ids), 3)
+                self.assertEqual(len(page.ids), len(set(page.ids)))
+                self.assertEqual(page.open, [page.ids[0]])
+                self.assertEqual(page.targets, page.ids[1:])
 
     def test_rendered_articles_match_their_sources(self):
         rendered = 0
