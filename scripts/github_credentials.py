@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Owner-routed GitHub credential cache for the unprivileged devbox account."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -31,10 +32,12 @@ def cache(owner, operation, data=b""):
     ).stdout
 
 
-def clear():
+def clear(keep=()):
     # The old single-host cache must not survive migration.
     for path in RUNTIME.glob("devbox-git*.sock"):
         if not re.fullmatch(r"devbox-git(?:-[a-z0-9][a-z0-9-]{0,38})?\.sock", path.name):
+            continue
+        if path in keep:
             continue
         subprocess.run([GIT, "credential-cache", f"--socket={path}", "exit"],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -48,7 +51,7 @@ def provision():
     for owner, entry in profiles.items():
         if owner_name(owner) != owner or not re.fullmatch(r"[A-Za-z0-9-]+", entry["username"]) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", entry["token"]):
             raise ValueError("Invalid credential profile")
-    clear()
+    clear({socket(owner) for owner in profiles})
     commands = [
         ["--replace-all", "credential.https://github.com.helper", ""],
         ["--add", "credential.https://github.com.helper", "/usr/local/bin/devbox-github helper"],
@@ -72,12 +75,15 @@ def helper(operation):
         return
     parts = fields.get("path", "").split("/")
     owner = owner_name(parts[0]) if len(parts) >= 2 and parts[1] else None
-    if not owner or operation != "get":
+    if not owner or operation == "store":
         return
     data = b"protocol=https\nhost=github.com\n"
     if fields.get("username"):
         data += f"username={fields['username']}\n".encode()
-    sys.stdout.buffer.write(cache(owner, "get", data + b"\n"))
+    if operation == "erase":
+        cache(owner, "erase", data + b"\n")
+    else:
+        sys.stdout.buffer.write(cache(owner, "get", data + b"\n"))
 
 
 def repo_owner(value):
@@ -122,10 +128,14 @@ def gh(args):
 
 def main():
     args = sys.argv[1:]
-    if args == ["provision"]:
-        provision()
-    elif args == ["clear"]:
-        clear()
+    if args in (["provision"], ["clear"]):
+        # Serialize concurrent devshell entries; do not disrupt other owner caches.
+        with open(RUNTIME / "devbox-github.lock", "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args == ["provision"]:
+                provision()
+            else:
+                clear()
     elif len(args) == 2 and args[0] == "helper" and args[1] in {"get", "store", "erase"}:
         helper(args[1])
     elif args and args[0] == "gh":
