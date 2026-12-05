@@ -20,6 +20,32 @@ flock 9
 rm -f /var/lib/devbox/ready
 export DEBIAN_FRONTEND=noninteractive
 apt_options=(-o DPkg::Lock::Timeout=120 -o Acquire::Retries=3)
+
+# DPkg::Lock::Timeout covers package installation, not the APT lists lock.
+# Background Ubuntu updates can own that lock immediately after boot/resume.
+# Retry only genuine lock contention; never delete locks or kill their owners.
+apt_update() {
+  local output status attempt
+  for ((attempt=1; attempt<=25; attempt++)); do
+    if output=$(LC_ALL=C apt-get "${apt_options[@]}" update 2>&1); then
+      printf '%s\n' "$output"
+      return 0
+    else
+      status=$?
+    fi
+    printf '%s\n' "$output" >&2
+    if ! grep -Eq 'Could not get lock /var/lib/apt/lists/lock|Unable to lock directory /var/lib/apt/lists/' <<< "$output"; then
+      return "$status"
+    fi
+    if (( attempt == 25 )); then
+      echo "APT lists lock remains busy after retries; retry devup when the existing update completes." >&2
+      return "$status"
+    fi
+    echo "APT is busy; retrying in 5 seconds ($attempt/24)." >&2
+    sleep 5
+  done
+}
+
 codex_version=0.174.0
 codex_asset=codex-aarch64-unknown-linux-musl.tar.gz
 codex_sha=0e9d1672dababe7ff0acdb78126d44faefaba7481805e7f1adad6f96e371275f
@@ -62,7 +88,7 @@ install -m 0644 "$scratch/resolv.conf" /etc/resolv.conf.devbox
 mv -fT /etc/resolv.conf.devbox /etc/resolv.conf
 
 if ! command -v nft >/dev/null; then
-  apt-get "${apt_options[@]}" update
+  apt_update
   apt-get "${apt_options[@]}" install -y --no-install-recommends nftables
 fi
 nft --check -f "$assets/nftables.conf"
@@ -91,7 +117,7 @@ systemctl mask docker.service docker.socket containerd.service
 
 # netavark and aardvark-dns are only recommendations of Podman, but without them
 # Compose services cannot reach each other by name.
-apt-get "${apt_options[@]}" update
+apt_update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
