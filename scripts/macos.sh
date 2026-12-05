@@ -170,6 +170,9 @@ cat <<'CHECKLIST'
 
 Manual verification in System Settings (names vary by macOS release):
   Appearance: Light, not Auto; adjust text size under Displays/Accessibility.
+  Spotlight: on personal Macs with macOS 26.1+, enable clipboard history
+    and select 7 days. Clear history after accidental secret copies.
+    On work Macs follow employer retention policy.
   Desktop & Dock: use native window tiling; check desired Dock and hot corners.
   Menu Bar / Control Center: battery percentage, Wi-Fi and essential items.
   Lock Screen: require password immediately after screen saver/display sleep;
