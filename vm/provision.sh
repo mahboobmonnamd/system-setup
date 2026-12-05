@@ -126,7 +126,8 @@ apt_update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
-  openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap zsh zsh-autosuggestions zsh-syntax-highlighting fzf
+  openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap \
+  zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -204,7 +205,6 @@ fetch_pinned() {
 fetch_pinned "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-arm64" \
   "$mise_sha" "$scratch/mise" /usr/local/bin/mise
 install -o root -g root -m 0755 "$scratch/mise" /usr/local/bin/mise
-install -o root -g root -m 0644 "$assets/guest.zsh" /usr/local/share/devbox-guest.zsh
 fetch_pinned "https://github.com/starship/starship/releases/download/v$starship_version/$starship_asset" \
   "$starship_sha" "$scratch/$starship_asset" "/var/cache/devbox/$starship_asset"
 install -D -m 0644 "$scratch/$starship_asset" "/var/cache/devbox/$starship_asset"
@@ -243,7 +243,7 @@ install -o root -g root -m 0644 "$assets/install.py" "$assets/instructions.md" \
   "$assets"/claude-*.md "$assets"/codex-*.toml /usr/local/share/devbox/agents/
 
 if ! id agent >/dev/null 2>&1; then
-  useradd --create-home --user-group --shell /bin/bash agent
+  useradd --create-home --user-group --shell /usr/bin/zsh agent
 fi
 [[ $(id -u agent) != 0 && $(id -Gn agent) == agent ]]
 [[ $(getent passwd agent | cut -d: -f6) == /home/agent ]]
@@ -267,6 +267,63 @@ as_agent() {
   runuser -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
+# Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
+install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles
+for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh; do
+  install -o root -g root -m 0644 "$assets/$name" "/usr/local/share/devbox/dotfiles/$name"
+done
+# Keep user-owned files; only seed missing links and a marked source line.
+# Run all home-directory changes as the unprivileged account.
+as_agent /usr/bin/python3 -I - <<'DEVBOX_DOTFILES'
+from pathlib import Path
+import os
+import subprocess
+import tempfile
+
+home = Path.home()
+source = Path("/usr/local/share/devbox/dotfiles")
+config = home / ".config/zsh"
+config.mkdir(parents=True, exist_ok=True)
+for name in ("exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh"):
+    target = config / name
+    if not os.path.lexists(target):
+        target.symlink_to(source / name)
+    elif not target.is_symlink() or target.readlink() != source / name:
+        print(f"Kept existing {target}")
+
+rc = home / ".zshrc"
+line = 'source /usr/local/share/devbox/dotfiles/zshrc # system-setup shared shell'
+if rc.is_symlink():
+    print("Kept existing .zshrc symlink; add shared source manually if needed.")
+else:
+    previous = rc.read_text() if rc.exists() else ""
+    if line not in previous.splitlines():
+        mode = rc.stat().st_mode & 0o777 if rc.exists() else 0o600
+        fd, temporary = tempfile.mkstemp(prefix=".zshrc.", dir=home)
+        try:
+            with os.fdopen(fd, "w") as out:
+                out.write(line + "\n" + previous)
+            os.chmod(temporary, mode)
+            os.replace(temporary, rc)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+shared = str(source / "common.gitconfig")
+result = subprocess.run(["/usr/bin/git", "config", "--global", "--get-all", "include.path"],
+                        capture_output=True, text=True)
+if result.returncode not in (0, 1):
+    raise RuntimeError("Cannot read existing Git configuration")
+if shared not in result.stdout.splitlines():
+    subprocess.run(["/usr/bin/git", "config", "--global", "--add", "include.path", shared], check=True)
+DEVBOX_DOTFILES
+# Also use Zsh for new Herdr panes and login shells.
+usermod -s /usr/bin/zsh agent
+as_agent /usr/local/bin/mise --version >/dev/null
+as_agent /usr/local/bin/starship --version >/dev/null
+for name in zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh; do
+  as_agent /usr/bin/zsh -n "/usr/local/share/devbox/dotfiles/$name"
+done
 # Docker clients talk to the agent's own rootless Podman through a user socket.
 as_agent systemctl --user enable --now podman.socket
 # shellcheck disable=SC2016
@@ -280,13 +337,6 @@ as_agent bash -ec 'if [[ ! -e $HOME/.config/herdr/config.toml ]]; then
   install -d -m 0700 "$HOME/.config" "$HOME/.config/herdr"
   install -m 0600 /usr/local/share/devbox/herdr.toml "$HOME/.config/herdr/config.toml"
 fi'
-# Seed a separate opt-in interactive Zsh profile; never replace personal dotfiles.
-as_agent bash -ec 'mkdir -p "$HOME/.config/devbox-zsh"; if [[ ! -e "$HOME/.config/devbox-zsh/.zshrc" && ! -L "$HOME/.config/devbox-zsh/.zshrc" ]]; then
-  printf "%s\n" "source /usr/local/share/devbox-guest.zsh" > "$HOME/.config/devbox-zsh/.zshrc"
-fi'
-as_agent /usr/local/bin/mise --version >/dev/null
-as_agent /usr/local/bin/starship --version >/dev/null
-as_agent /usr/bin/zsh -n /usr/local/share/devbox-guest.zsh
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2
