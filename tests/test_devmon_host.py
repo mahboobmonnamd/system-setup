@@ -61,6 +61,18 @@ class GuestBoundaryTests(unittest.TestCase):
         clean = devmon.sanitize_guest(guest_report(generated=NOW - 5000), NOW)
         self.assertEqual(clean["providers"][0]["limits"]["five_hour"]["observed_at"], NOW - 60)
 
+    def test_the_guest_cannot_overflow_readers_or_date_readings_ahead(self):
+        hostile = guest_report()
+        hostile["providers"][0]["tokens_today"]["cache_read"] = 2 ** 62
+        hostile["providers"][0]["limits"]["five_hour"]["observed_at"] = NOW + 200
+        clean = devmon.sanitize_guest(hostile, NOW)["providers"][0]
+        self.assertIsNone(clean["tokens_today"])
+        self.assertEqual(clean["limits"]["five_hour"]["observed_at"], NOW)
+
+    def test_damaged_alert_memory_does_not_stop_refreshing(self):
+        memory = {"claude/five_hour": {"resets_at": NOW + 3600, "fired": 5}}
+        self.assertEqual(self.alerts(memory, 90), [20])
+
     def test_newest_limit_wins_and_tokens_add_up(self):
         merged = devmon.merge([("mac", [provider(10, NOW - 600)]), ("vm", [provider(70, NOW - 30)])], NOW, SINCE)
         five = merged[0]["limits"]["five_hour"]
@@ -112,6 +124,11 @@ class HostSnapshotTests(unittest.TestCase):
                          ("stopped", None, None))
         self.assertEqual(later["providers"][0]["limits"]["five_hour"]["observed_at"], NOW - 60)
         self.assertEqual(later["alerts"], [])
+
+    def test_a_deleted_guest_is_forgotten(self):
+        self.take({"status": "ok", "snapshot": guest_report()})
+        self.assertEqual(self.take({"status": "not_created"})["providers"], [])
+        self.assertEqual(self.take({"status": "stopped"})["providers"], [])
 
     def test_unreadable_replies_are_unavailable(self):
         for reply in ({"status": "invented"}, {"status": "ok"}, []):

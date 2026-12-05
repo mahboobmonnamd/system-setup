@@ -15,7 +15,7 @@ Allow notifications when asked. Rerun the script after updating the repository, 
 
 ## Use
 
-Drag the widget where you want it. The menu-bar item shows the lowest current remainder per provider, and its menu has details, Refresh Now, Hide/Show Widget and Keep Widget on Top.
+Drag the widget where you want it. The menu-bar item shows the lowest remainder per provider seen in the last 30 minutes (otherwise a dash), and its menu has details, Refresh Now, Hide/Show Widget and Keep Widget on Top.
 
 - Outer ring: five-hour limit remaining. Inner ring: weekly. A dashed ring means unavailable, or reset since last seen; a faded ring was observed more than 30 minutes ago.
 - "Screen refreshed" is how recently the app read local data (every 60 seconds; `defaults write io.github.system-setup.devmonitor refreshSeconds -int 120`). "Seen … ago" is when the provider's own tool recorded the limit. Only using that tool again makes it newer.
@@ -36,4 +36,4 @@ Inside the VM use `ws statusline`; see the [workspace guide](../../docs/guest-wo
 
 Every refresh, the Mac runs `scripts/devctl metrics`. It starts nothing, sends no credential and runs the root-owned `guest-workspace metrics` as the unprivileged guest account. The Mac rebuilds the reply from known numeric fields: provider percentages, reset and observation times, token totals, VM load and workspace counts. No names, paths, prompts, source or credentials are accepted. The app keeps the last reply and sent alerts in `~/Library/Application Support/DevMonitor/state.json`.
 
-Limits from the Mac and the VM are combined by taking the newest observation, which assumes both are signed in to the same account. Token totals are added.
+Limits from the Mac and the VM are combined by taking the newest observation, which assumes both are signed in to the same account. Token totals are added. A VM reading is only as trustworthy as the VM: anything running there can write the files it is read from. The menu says which machine each limit came from. The last VM reading is kept while the VM is stopped, for at most eight days.

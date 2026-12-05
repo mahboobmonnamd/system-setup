@@ -31,6 +31,7 @@ KEEP_OBSERVATIONS = 8 * 86400  # longer than the weekly window
 TAIL_BYTES = 512 * 1024
 STATUSLINE_INPUT_LIMIT = 1 << 20
 MAX_NUMBER = 1 << 62
+MAX_TOKENS = 10 ** 15  # far beyond a day of use; sums stay exact in every reader
 MAX_TIME = 4102444800  # year 2100: later values are not timestamps and cannot be displayed
 CLOCK_SLACK = 5 * 60  # an observation dated further ahead than this is not believed
 GUEST_OUTPUT_LIMIT = 64 * 1024
@@ -290,6 +291,8 @@ def token_report(entries, since, now=None):
     if not entries:
         return None
     totals = {name: sum(tokens[index] for _, tokens in entries) for index, name in enumerate(TOKEN_FIELDS)}
+    if any(amount > MAX_TOKENS for amount in totals.values()):
+        return None
     totals["observed_at"] = int(max(at for at, _ in entries))
     totals["since"] = int(since)
     return totals
@@ -430,7 +433,8 @@ def sanitize_guest(value, received_at):
 
     def local(at):
         at = count(at)
-        return None if at is None else max(0, at + shift)
+        # Never later than receipt: the guest cannot date a reading ahead of the Mac's own.
+        return None if at is None else max(0, min(int(received_at), at + shift))
 
     found = {}
     listed = value.get("providers")
@@ -445,8 +449,8 @@ def sanitize_guest(value, received_at):
             limits[slot] = believable(window(
                 raw.get("used_percent"), raw.get("resets_at"), local(raw.get("observed_at"))), received_at)
         raw = mapping(item.get("tokens_today"))
-        tokens = {field: count(raw.get(field)) for field in TOKEN_FIELDS}
-        if any(amount is None for amount in tokens.values()):
+        tokens = {field: number(raw.get(field), MAX_TOKENS) for field in TOKEN_FIELDS}
+        if any(not isinstance(amount, int) for amount in tokens.values()):
             tokens = None
         else:
             tokens.update(observed_at=local(raw.get("observed_at")), since=count(raw.get("since")))
@@ -522,7 +526,8 @@ def alerts(merged, memory):
             record = mapping(memory.get(key))
             previous = number(record.get("resets_at"))
             same = previous is not None and abs(value["resets_at"] - previous) <= SAME_WINDOW
-            fired = list(record.get("fired") or []) if same else []
+            fired = record.get("fired") if same else None
+            fired = list(fired) if isinstance(fired, list) else []
             crossed = [limit for limit in ALERT_THRESHOLDS
                        if value["remaining_percent"] <= limit and limit not in fired]
             if crossed:
@@ -541,6 +546,8 @@ def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None
     status, guest = query_guest(devctl, since, now)
     if guest:
         memory["guest"] = guest
+    elif status == "not_created":
+        memory.pop("guest", None)  # a deleted guest has nothing left to report
     last = None
     if not guest and status != "not_configured" and memory.get("guest"):
         # Keep showing what the guest last reported, with its original observation times.
@@ -548,6 +555,8 @@ def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None
             last = sanitize_guest(memory["guest"], count(mapping(memory["guest"]).get("generated_at")) or 0)
         except ValueError:
             pass
+    if last and now - last["generated_at"] > KEEP_OBSERVATIONS:
+        last = None
     reported = guest or last
     sources = [("mac", native)]
     if reported:

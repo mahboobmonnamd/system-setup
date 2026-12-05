@@ -431,10 +431,10 @@ class ManagedVM:
         self.lima("create", "--tty=false", "--name", INSTANCE, "-", input_bytes=self.template.read_bytes())
         (self.root / "creating").unlink()
 
-    def state(self):
+    def state(self, timeout=None):
         if not self.instance_dir.exists():
             return "Not created"
-        result = self.lima("list", "--json", INSTANCE, capture=True)
+        result = self.lima("list", "--json", INSTANCE, capture=True, timeout=timeout)
         entries = [json.loads(line) for line in result.stdout.splitlines()]
         if len(entries) != 1 or entries[0].get("name") != INSTANCE:
             raise HostError("Could not determine the managed Lima instance state.")
@@ -787,9 +787,9 @@ print(*map(int, subprocess.check_output(
         """
         if not self.instance_dir.exists():
             return {"status": "not_created"}
-        self.prepare_layout()
         try:
-            if self.state() != "Running":
+            self.prepare_layout()
+            if self.state(timeout=15) != "Running":
                 return {"status": "stopped"}
             stamp = self.root / "provision.sha256"
             if (not owned_file(stamp, optional=True) or
@@ -805,7 +805,8 @@ print(*map(int, subprocess.check_output(
             if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
                 return {"status": "unavailable"}
             return {"status": "ok", "snapshot": shared.sanitize_guest(json.loads(result.stdout), time.time())}
-        except (OSError, ValueError, RecursionError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        except (HostError, OSError, ValueError, RecursionError,
+                subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return {"status": "unavailable"}
 
     def prepare_credentials(self, uid):

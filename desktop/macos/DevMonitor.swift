@@ -4,6 +4,19 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
+let staleAfter: TimeInterval = 30 * 60  // STALE_AFTER in devmon.py
+
+/// How often this Mac re-reads local files and the VM. It does not make provider data newer.
+func refreshInterval() -> TimeInterval {
+    let configured = UserDefaults.standard.object(forKey: "refreshSeconds") as? Double ?? 60
+    return min(3600, max(15, configured))
+}
+
+/// False once refreshing has failed long enough that machine figures no longer describe now.
+func isCurrent(_ snapshot: Snapshot, now: Date) -> Bool {
+    now.timeIntervalSince1970 - snapshot.generated_at <= max(600, 3 * refreshInterval())
+}
+
 // MARK: - The shared format
 
 struct Snapshot: Decodable {
@@ -34,8 +47,19 @@ struct Limit: Decodable {
     let observed_at: Double?
     let source: String?
 
+    /// The state at the moment of drawing: a kept snapshot must age even if refreshing fails.
+    func current(_ now: Date) -> String {
+        guard state != "unavailable", let observed_at, let resets_at else { return "unavailable" }
+        let time = now.timeIntervalSince1970
+        if resets_at <= time { return "expired" }
+        return time - observed_at > staleAfter ? "stale" : "fresh"
+    }
+
     /// The remainder, only while the observed window is still running.
-    var remaining: Double? { state == "fresh" || state == "stale" ? remaining_percent : nil }
+    func remaining(_ now: Date) -> Double? {
+        let state = current(now)
+        return state == "fresh" || state == "stale" ? remaining_percent : nil
+    }
 }
 
 struct Tokens: Decodable {
@@ -104,10 +128,11 @@ func gigabytes(_ value: Double?) -> String {
 }
 
 func describe(_ label: String, _ limit: Limit, now: Date) -> String {
-    switch limit.state {
+    let state = limit.current(now)
+    switch state {
     case "fresh", "stale":
         guard let left = limit.remaining_percent, let reset = limit.resets_at else { return "\(label) unavailable" }
-        let stale = limit.state == "stale" ? " · stale" : ""
+        let stale = state == "stale" ? " · stale" : ""
         let origin = limit.source == "vm" ? "VM" : "Mac"
         return "\(label) \(Int(left.rounded(.down)))% left · resets \(clock(reset))\n"
             + "    seen \(age(limit.observed_at, now: now)) on \(origin)\(stale)"
@@ -118,17 +143,25 @@ func describe(_ label: String, _ limit: Limit, now: Date) -> String {
     }
 }
 
-func tokenText(_ provider: Provider, guest: Guest) -> String {
+func tokenText(_ provider: Provider, snapshot: Snapshot, now: Date) -> String {
+    let read = Date(timeIntervalSince1970: snapshot.generated_at)
+    guard Calendar.current.isDate(read, inSameDayAs: now) else { return "Tokens today not read yet" }
+    let guest = snapshot.guest
     let missing = guest.status != "ok" && guest.status != "not_configured"
     guard let tokens = provider.tokens_today else {
         return missing ? "No tokens observed today (VM not read)" : "No tokens observed today"
     }
-    let note = missing && !tokens.sources.contains("vm") ? " (VM not included)" : ""
+    var note = ""
+    if missing { note = tokens.sources.contains("vm") ? " (VM as of its last read)" : " (VM not included)" }
     return "Today: \(compact(tokens.input)) in · \(compact(tokens.output)) out · "
-        + "\(compact(tokens.cache_read + tokens.cache_write)) cache\(note)"
+        + "\(compact(tokens.cache_read)) cache read · \(compact(tokens.cache_write)) cache write\(note)"
 }
 
-func guestText(_ guest: Guest, now: Date) -> String {
+func guestText(_ snapshot: Snapshot, now: Date) -> String {
+    let guest = snapshot.guest
+    if guest.status != "not_configured" && !isCurrent(snapshot, now: now) {
+        return "Linux VM · no current reading"
+    }
     switch guest.status {
     case "ok":
         let cpu = guest.vm?.cpu_percent.map { "\(Int($0.rounded()))%" } ?? "–"
@@ -226,15 +259,16 @@ final class Model: ObservableObject {
 
 struct Ring: View {
     let limit: Limit
+    let now: Date
     let color: Color
     let diameter: CGFloat
 
     var body: some View {
         ZStack {
-            if let remaining = limit.remaining {
+            if let remaining = limit.remaining(now) {
                 Circle().stroke(color.opacity(0.18), lineWidth: 7)
                 Circle().trim(from: 0, to: min(1, remaining / 100))
-                    .stroke(color.opacity(limit.state == "stale" ? 0.4 : 1),
+                    .stroke(color.opacity(limit.current(now) == "stale" ? 0.4 : 1),
                             style: StrokeStyle(lineWidth: 7, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             } else {
@@ -248,7 +282,7 @@ struct Ring: View {
 
 struct ProviderRow: View {
     let provider: Provider
-    let guest: Guest
+    let snapshot: Snapshot
     let now: Date
 
     var color: Color { provider.id == "claude" ? .orange : .blue }
@@ -256,15 +290,15 @@ struct ProviderRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
-                Ring(limit: provider.limits.five_hour, color: color, diameter: 62)
-                Ring(limit: provider.limits.weekly, color: color, diameter: 42)
+                Ring(limit: provider.limits.five_hour, now: now, color: color, diameter: 62)
+                Ring(limit: provider.limits.weekly, now: now, color: color, diameter: 42)
             }
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(provider.name).font(.headline).foregroundColor(color)
                 Text(describe("5h", provider.limits.five_hour, now: now))
                 Text(describe("Week", provider.limits.weekly, now: now))
-                Text(tokenText(provider, guest: guest)).foregroundColor(.secondary)
+                Text(tokenText(provider, snapshot: snapshot, now: now)).foregroundColor(.secondary)
             }
             .font(.caption)
             .fixedSize(horizontal: false, vertical: true)
@@ -283,9 +317,9 @@ struct Widget: View {
                     if snapshot.providers.isEmpty {
                         Text("No local Claude or Codex activity found").font(.caption)
                     }
-                    ForEach(snapshot.providers) { ProviderRow(provider: $0, guest: snapshot.guest, now: context.date) }
+                    ForEach(snapshot.providers) { ProviderRow(provider: $0, snapshot: snapshot, now: context.date) }
                     Divider()
-                    Text(guestText(snapshot.guest, now: context.date)).font(.caption)
+                    Text(guestText(snapshot, now: context.date)).font(.caption)
                     Text("Screen refreshed \(age(snapshot.generated_at, now: context.date))")
                         .font(.caption2).foregroundColor(.secondary)
                 } else {
@@ -320,9 +354,6 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
         get { defaults.bool(forKey: "onTop") }
         set { defaults.set(newValue, forKey: "onTop") }
     }
-    /// How often this Mac re-reads local files and the VM. It does not make provider data newer.
-    var interval: Double { max(15, defaults.object(forKey: "refreshSeconds") as? Double ?? 60) }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.title = "◔"
@@ -348,9 +379,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
 
         model.changed = { [weak self] in self?.updated() }
         UNUserNotificationCenter.current().delegate = self
+        // The first read waits for the answer so that a first alert is not dropped, but not for long.
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in
             DispatchQueue.main.async { self.model.refresh() }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { self.model.refresh() }
+        let interval = refreshInterval()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             self?.model.refresh()
         }
@@ -370,9 +404,12 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
     }
 
     func updated() {
-        // Menu bar: the lowest current remainder per provider, or a dash.
+        // Menu bar: the lowest fresh remainder per provider, or a dash. Stale values stay in the menu.
+        let now = Date()
         let parts = (model.snapshot?.providers ?? []).map { provider -> String in
-            let values = [provider.limits.five_hour.remaining, provider.limits.weekly.remaining].compactMap { $0 }
+            let values = [provider.limits.five_hour, provider.limits.weekly]
+                .filter { $0.current(now) == "fresh" }
+                .compactMap { $0.remaining_percent }
             let text = values.min().map { "\(Int($0.rounded(.down)))%" } ?? "–"
             return "\(provider.name) \(text)"
         }
@@ -399,10 +436,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
             for provider in snapshot.providers {
                 information([provider.name, describe("5h", provider.limits.five_hour, now: now),
                              describe("Week", provider.limits.weekly, now: now),
-                             tokenText(provider, guest: snapshot.guest)].joined(separator: "\n"))
+                             tokenText(provider, snapshot: snapshot, now: now)].joined(separator: "\n"))
                 menu.addItem(.separator())
             }
-            information(guestText(snapshot.guest, now: now))
+            information(guestText(snapshot, now: now))
             information("Screen refreshed \(age(snapshot.generated_at, now: now))")
         }
         if let failure = model.failure { information("Refresh failed: \(failure)") }
