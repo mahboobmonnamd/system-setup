@@ -215,10 +215,26 @@ class HostPolicyTests(unittest.TestCase):
         with patch.object(self.vm, "prepare_layout"), \
                 patch.object(self.vm, "state", return_value="Running"), \
                 patch.object(self.vm, "require_ready", side_effect=devctl.HostError("provision")), \
+                patch.object(self.vm, "guest_maintenance") as maintenance, \
                 patch.object(self.vm, "archive") as archive, \
                 patch.object(self.vm, "agent_uid", return_value="1001"):
             self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
         archive.assert_called_once_with("task", Path("/x"), "1001")
+        maintenance.assert_called_once_with()
+
+    def test_archive_refuses_concurrent_host_writer_and_guest_workload(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        for action in ("archive", "archive-all"):
+            with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
+                with self.vm.lock(action):
+                    self.fail("archive admitted concurrent writer")
+            with patch.object(self.vm, "prepare_layout"), \
+                    patch.object(self.vm, "state", return_value="Running"), \
+                    patch.object(self.vm, "guest_maintenance", side_effect=devctl.HostError("busy")), \
+                    patch.object(self.vm, "archive") as archive:
+                with self.assertRaisesRegex(devctl.HostError, "busy"):
+                    self.vm.dispatch(action, [], task="task")
+                archive.assert_not_called()
 
     def test_interrupted_creation_preserves_existing_instance(self):
         self.vm.instance_dir.mkdir(mode=0o700)
@@ -346,6 +362,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_monitor_reconnect_selects_herdr_only_after_admission(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[]), \
                 patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
                 patch.object(self.vm, "up") as up:
             self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
@@ -356,6 +373,27 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "stopped"):
                 self.vm.enter_shell(reconnect=True, choose_herdr=True)
         up.assert_not_called()
+
+    def test_exact_terminal_reconnect_allows_compatible_pending_update(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, terminal=("_review", "term_ab")), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["terminal", "_review", "term_ab"], admitted_uid="1001")
+        self.assertEqual(devctl.parse_args(["reconnect", "--terminal=-dash:term_ab"]).terminal,
+                         ("-dash", "term_ab"))
+
+    def test_picker_uses_host_validated_direct_identity(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        row = dict(session="_review", terminal="term_ab", pane="w1:p1", provider="claude")
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "herdr_targets", return_value=[row]), \
+                patch("builtins.input", return_value="1"), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.vm.enter_shell(reconnect=True, choose_herdr=True)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["terminal", "_review", "term_ab"], admitted_uid="1001")
 
     @unittest.skipUnless(shutil.which("zsh") and shutil.which("jq"), "zsh and jq required")
     def test_herdr_picker_attaches_but_does_not_stop_or_open_unreachable_server(self):
@@ -376,11 +414,11 @@ class HostPolicyTests(unittest.TestCase):
         args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
         env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "herdr --session live")
+        self.assertEqual(result.stdout.strip(), "herdr --session=live client")
         env["HERDR_SESSION"] = "inherited"
         env["FIXTURE"] = '{"sessions":[{"name":"default","running":true,"default":true}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.strip(), "herdr --session default")
+        self.assertEqual(result.stdout.strip(), "herdr --session=default client")
         env["FIXTURE"] = '{"sessions":[{"name":"lost","running":false,"connection_error":"offline"}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
@@ -785,6 +823,24 @@ class HostPolicyTests(unittest.TestCase):
             lima.return_value.stdout = b"/etc/passwd"
             with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
                 self.vm.dispatch("paste-image", [])
+
+    def test_cmux_clipboard_captures_before_transfer_and_validates_before_delivery(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        from unittest.mock import Mock
+        helper = Mock()
+        events = []
+        helper.capture.side_effect = lambda root: events.append("capture") or ("surface", "generation")
+        helper.deliver.side_effect = lambda *args: events.append("deliver")
+        with patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(devctl, "host_helper", return_value=helper), \
+                patch.object(devctl, "clipboard_png", side_effect=lambda: events.append("image") or b"png"), \
+                patch.object(self.vm, "lima", side_effect=lambda *args, **kwargs:
+                             events.append("transfer") or subprocess.CompletedProcess([], 0, path)):
+            self.vm.dispatch("paste-image", ["cmux"])
+        self.assertEqual(events, ["capture", "image", "transfer", "deliver"])
+        helper.deliver.assert_called_once_with(self.vm.root, ("surface", "generation"), path.decode())
 
     def test_clipboard_receiver_writes_private_unique_images_and_rejects_non_images(self):
         import sys

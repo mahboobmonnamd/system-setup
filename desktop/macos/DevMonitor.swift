@@ -516,7 +516,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
             menu.addItem(entry)
         }
         if Bundle.main.url(forResource: "devctl-path", withExtension: "txt") != nil {
-            command("Choose Linux Herdr Session…", #selector(chooseGuestSession))
+            command("Choose Linux Agent Terminal…", #selector(chooseGuestSession))
         }
         command("Refresh Now", #selector(refresh), key: "r")
         command(visible ? "Hide Widget" : "Show Widget", #selector(toggleVisible))
@@ -525,12 +525,83 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
         command("Quit", #selector(quit), key: "q")
     }
 
-    // Explicit action only. Never start a VM or type into a previously focused terminal.
-    @objc func chooseGuestSession() {
+    // Explicit action only. This inventory is not polled or stored.
+    struct HerdrTarget: Decodable {
+        let session: String
+        let terminal: String
+        let pane: String
+        let provider: String
+    }
+
+    private func devctlPath() -> String? {
         guard let file = Bundle.main.url(forResource: "devctl-path", withExtension: "txt"),
               let path = try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines),
-              path.hasPrefix("/"), !path.contains("\n") else { return }
-        let quoted = "'" + path.replacingOccurrences(of: "'", with: "'\\''") + "'"
+              path.hasPrefix("/"), !path.contains("\n") else { return nil }
+        return path
+    }
+
+    @objc func chooseGuestSession() {
+        guard let path = devctlPath() else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { () throws -> [HerdrTarget] in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+                process.arguments = ["-I", path, "herdr-targets"]
+                let output = Pipe()
+                process.standardOutput = output
+                process.standardError = FileHandle.nullDevice
+                process.standardInput = FileHandle.nullDevice
+                try process.run()
+                let watchdog = DispatchWorkItem { process.terminate() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 40, execute: watchdog)
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                watchdog.cancel()
+                guard process.terminationStatus == 0 else { throw CocoaError(.executableLoad) }
+                return try JSONDecoder().decode([HerdrTarget].self, from: data)
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let targets) where !targets.isEmpty:
+                    self.selectTerminal(targets, path: path)
+                default:
+                    let alert = NSAlert()
+                    alert.messageText = "No direct Linux agent terminal available"
+                    alert.informativeText = "Open the attach-only Herdr picker or reconnect to a plain Linux shell. Neither starts or updates the VM."
+                    alert.addButton(withTitle: "Herdr Picker")
+                    alert.addButton(withTitle: "Plain Shell")
+                    alert.addButton(withTitle: "Cancel")
+                    let response = alert.runModal()
+                    if response == .alertFirstButtonReturn { self.openGuest(path, arguments: ["--herdr"]) }
+                    if response == .alertSecondButtonReturn { self.openGuest(path, arguments: []) }
+                }
+            }
+        }
+    }
+
+    private func selectTerminal(_ targets: [HerdrTarget], path: String) {
+        let alert = NSAlert()
+        alert.messageText = "Connect to Linux agent"
+        alert.informativeText = "Attaches to the selected terminal ID. Does not take over another client."
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 350, height: 28))
+        for target in targets {
+            popup.addItem(withTitle: "\(target.session) · \(target.pane) · \(target.provider)")
+        }
+        alert.accessoryView = popup
+        alert.addButton(withTitle: "Attach")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn,
+              targets.indices.contains(popup.indexOfSelectedItem) else { return }
+        let target = targets[popup.indexOfSelectedItem]
+        openGuest(path, arguments: ["--terminal=\(target.session):\(target.terminal)"])
+    }
+
+    // Open a new terminal instead of typing into any previously focused window.
+    private func openGuest(_ path: String, arguments: [String]) {
+        func quote(_ value: String) -> String {
+            "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        }
+        let command = (["exec", quote(path), "reconnect"] + arguments.map(quote)).joined(separator: " ")
         let source = """
         on run argv
           tell application "Terminal"
@@ -541,7 +612,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
         """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", source, "exec " + quoted + " reconnect --herdr"]
+        process.arguments = ["-e", source, command]
         process.terminationHandler = { process in
             if process.terminationStatus != 0 {
                 DispatchQueue.main.async { self.reportReconnectFailure() }

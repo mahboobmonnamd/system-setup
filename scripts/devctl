@@ -304,6 +304,13 @@ ObjC.unwrap(data.base64EncodedStringWithOptions(0));
     return data
 
 
+def host_helper(name):
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def monitor_format():
     """The shared metrics module, which validates whatever the guest sends back."""
     spec = importlib.util.spec_from_file_location("devmon", REPO / "scripts/devmon.py")
@@ -505,7 +512,7 @@ class ManagedVM:
                     self.lifecycle_busy = True
                 yield
             return
-        if action not in {"up", "stop", "archive-all", "resize"}:
+        if action not in {"up", "stop", "archive", "archive-all", "resize"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
                 with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
@@ -541,7 +548,7 @@ class ManagedVM:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def enter_shell(self, reconnect=False, choose_herdr=False):
+    def enter_shell(self, reconnect=False, choose_herdr=False, terminal=None):
         """Reuse a ready guest under shared locks; otherwise start it exclusively."""
         owned_directory(self.root, create=True, private=True)
         # Never upgrade a shared flock in place: release both before requesting
@@ -550,13 +557,26 @@ class ManagedVM:
             if self.instance_dir.exists():
                 self.prepare_layout()
                 try:
-                    uid = self.require_ready(allow_pending=not choose_herdr)
+                    uid = self.require_ready(allow_pending=True)
                 except GuestNotRunning:
                     if reconnect:
                         raise
                 else:
+                    if choose_herdr:
+                        targets = self.herdr_targets(uid)
+                        if targets:
+                            for index, row in enumerate(targets, 1):
+                                print(f"{index:2}. {row['session']} · {row['pane']} · {row['provider']}")
+                            selected = input("Choose terminal (Enter cancels): ").strip()
+                            if not selected:
+                                return 0
+                            if (not selected.isascii() or not selected.isdecimal() or len(selected) > 3
+                                    or not 1 <= int(selected) <= len(targets)):
+                                raise HostError("Invalid terminal selection")
+                            row = targets[int(selected) - 1]
+                            terminal = (row["session"], row["terminal"])
                     return self.dispatch("reconnect" if reconnect else "shell",
-                                         ["herdr"] if choose_herdr else [], admitted_uid=uid)
+                                         ["terminal", *terminal] if terminal else ["herdr"] if choose_herdr else [], admitted_uid=uid)
         if reconnect:
             raise HostError("No running guest to reconnect to; run devctl up explicitly.")
         try:
@@ -1258,6 +1278,21 @@ print(*map(int, subprocess.check_output(
         if not profiles:
             print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
 
+    @staticmethod
+    def navigation_command(*args):
+        source = (REPO / "scripts/herdr_navigation.py").read_text(encoding="utf-8")
+        return ["/usr/bin/python3", "-I", "-c", source, *args]
+
+    def herdr_targets(self, uid):
+        # Host-supplied code works with the pinned guest binary even during a
+        # compatible pending update; do not source potentially older hr code.
+        result = self.lima(*self.agent_args(self.navigation_command("list"), uid),
+                           capture=True, capture_stderr=True, timeout=25)
+        if len(result.stdout) > 64 * 1024:
+            raise HostError("Herdr target list too large")
+        navigation = host_helper("herdr_navigation")
+        return navigation.clean_targets(json.loads(result.stdout))
+
     def dispatch(self, action, args, task=None, force=False, destination=None,
                  admitted_uid=None, since=None, task_names=False):
         if action == "up":
@@ -1281,14 +1316,16 @@ print(*map(int, subprocess.check_output(
             # Recovering work must not depend on provisioning being current.
             if self.state() != "Running":
                 raise HostError("The managed guest is stopped. Run devctl up.")
-            if action == "archive-all":
-                with self.guest_maintenance():
-                    self.archive(task, destination, self.agent_uid())
-            else:
+            with self.guest_maintenance():
                 self.archive(task, destination, self.agent_uid())
             return 0
-        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image"})
+        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets"})
+        if action == "herdr-targets":
+            print(json.dumps(self.herdr_targets(uid)))
+            return 0
         if action == "paste-image":
+            clipboard = host_helper("cmux_clipboard") if args == ["cmux"] else None
+            target = clipboard.capture(self.root) if clipboard else None
             data = clipboard_png()
             result = self.lima(*self.agent_args(["/usr/bin/python3", "-I", "-c", CLIP_RECEIVER], uid),
                                input_bytes=data, capture=True, timeout=30)
@@ -1296,7 +1333,10 @@ print(*map(int, subprocess.check_output(
             expected = rb"/tmp/devbox-images-" + uid.encode("ascii") + rb"/image-[a-f0-9]{32}\.png"
             if not re.fullmatch(expected, path):
                 raise HostError("Guest returned an invalid image path")
-            print(path.decode("ascii"))
+            if clipboard:
+                clipboard.deliver(self.root, target, path.decode("ascii"))
+            else:
+                print(path.decode("ascii"))
             return 0
         if action == "credentials":
             return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
@@ -1306,12 +1346,19 @@ print(*map(int, subprocess.check_output(
         if action in {"shell", "reconnect"}:
             command = ["/usr/bin/zsh", "-i"]
             if action == "reconnect" and args == ["herdr"]:
-                command = ["/usr/bin/zsh", "-f", "-i", "-c",
-                           "source /usr/local/share/devbox/dotfiles/functions.zsh && hr"]
+                command = self.navigation_command("pick-server")
+            elif action == "reconnect" and len(args) == 3 and args[0] == "terminal":
+                command = self.navigation_command("attach", *args[1:])
+            if action == "reconnect" and len(args) == 3 and args[0] == "terminal":
+                with host_helper("cmux_clipboard").direct_connection(self.root, os.environ.get("CMUX_SURFACE_ID")):
+                    return self.run_agent(command, uid, interactive=True)
             return self.run_agent(command, uid, interactive=True)
         if action == "run":
-            return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
-                                  uid, interactive=True)
+            command = ["/usr/local/bin/guest-workspace", "run", task, "--", *args]
+            if args and args[0] in {"claude", "codex"}:
+                with host_helper("cmux_clipboard").direct_connection(self.root, os.environ.get("CMUX_SURFACE_ID")):
+                    return self.run_agent(command, uid, interactive=True)
+            return self.run_agent(command, uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
         return self.qualify()
@@ -1354,11 +1401,16 @@ def parse_args(argv):
                           ("status", "show guest state and disk use"),
                           ("logs", "show the last 80 provisioning log lines"),
                           ("shell", "reconnect to a running guest or start a stopped guest"),
-                          ("qualify", "run the guest security checks"),
-                          ("paste-image", "copy a Mac clipboard image into the running guest")):
+                          ("qualify", "run the guest security checks")):
         command_parser(command, help=text)
+    paste = command_parser("paste-image", help="transfer a clipboard image to the running guest")
+    paste.add_argument("--cmux", action="store_true", help="paste into the original registered direct cmux surface")
     reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
-    reconnect.add_argument("--herdr", action="store_true", help="show the Linux Herdr session picker")
+    navigation = reconnect.add_mutually_exclusive_group()
+    navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or server")
+    navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
+                            help="attach to a specific running Herdr terminal without takeover")
+    command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
     up = command_parser("up", help="create, start and provision the guest")
     resize = command_parser("resize", help="edit CPU, RAM or disk only while the VM is stopped")
     resize.add_argument("--auto", action="store_true",
@@ -1398,6 +1450,12 @@ def parse_args(argv):
     elif len(argv) == 2 and argv[0] == "help":
         argv = [argv[1], "--help"]
     parsed = parser.parse_args(argv)
+    if parsed.action == "reconnect" and parsed.terminal is not None:
+        name, separator, terminal = parsed.terminal.partition(":")
+        if (not separator or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name) or name in (".", "..")
+                or not re.fullmatch(r"term_[0-9a-f]{2,48}", terminal)):
+            reconnect.error("invalid Herdr session or terminal identity")
+        parsed.terminal = (name, terminal)
     if parsed.action in {"up", "resize"}:
         parsed.overrides = {key: getattr(parsed, key) for key in RESOURCE_FLAGS
                             if getattr(parsed, key) is not None}
@@ -1440,7 +1498,7 @@ def main(argv):
     if parsed.action == "shell":
         return vm.enter_shell()
     if parsed.action == "reconnect":
-        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr)
+        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr, terminal=parsed.terminal)
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
@@ -1459,7 +1517,7 @@ def main(argv):
         if parsed.action == "up" and parsed.overrides:
             vm.up(parsed.overrides)
             return 0
-        return vm.dispatch(parsed.action, getattr(parsed, "args", []),
+        return vm.dispatch(parsed.action, ["cmux"] if parsed.action == "paste-image" and parsed.cmux else getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination,
                            since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False))
 

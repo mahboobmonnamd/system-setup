@@ -27,6 +27,14 @@
       "palette": true,
       "command": "exec \"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect",
       "target": "newTabInCurrentPane"
+    },
+    "linux-agent-terminal": {
+      "type": "command",
+      "title": "Connect to Linux agent terminal (direct)",
+      "keywords": ["herdr", "agent", "clipboard", "linux"],
+      "palette": true,
+      "command": "exec \"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect --herdr",
+      "target": "newTabInCurrentPane"
     }
   }
 }

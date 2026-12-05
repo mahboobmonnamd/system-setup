@@ -26,6 +26,7 @@ DEFAULT_ROOT = Path.home() / ".local/share/agent-workspace"
 # Provisioning installs the monitor modules here; a repository checkout has them alongside.
 MONITOR_LIBRARY = Path("/usr/local/lib/devbox")
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+HERDR_SESSION = re.compile(r"[A-Za-z0-9_.-]{1,64}")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 CACHE_DIRS = {
     "XDG_CACHE_HOME": "xdg",
@@ -888,15 +889,15 @@ def sessions(root, root_fd):
             if not isinstance(session, dict):
                 continue
             name = session.get("name")
-            if not isinstance(name, str) or not TASK_ID.fullmatch(name):
+            if not isinstance(name, str) or name in (".", "..") or not HERDR_SESSION.fullmatch(name):
                 continue
             if session.get("running") is not True:
                 state = "unreachable" if session.get("connection_error") else "stopped"
                 print(name, state, sep="\t")
                 continue
-            print(name, "running — attach with ha " + name, sep="\t")
+            print(name, "running — attach with hr", sep="\t")
             try:
-                agents = herdr_query("--session", name, "agent", "list")["result"]["agents"]
+                agents = herdr_query("--session=" + name, "agent", "list")["result"]["agents"]
                 if not isinstance(agents, list):
                     raise ValueError("Invalid Herdr agent list")
             except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
@@ -909,8 +910,12 @@ def sessions(root, root_fd):
                 pane = agent.get("pane_id")
                 if not isinstance(pane, str) or not re.fullmatch(r"w[0-9]+:p[0-9]+", pane):
                     continue
+                terminal = agent.get("terminal_id")
+                terminal_text = f" · terminal {terminal}" if isinstance(terminal, str) and re.fullmatch(r"term_[0-9a-f]{2,48}", terminal) else ""
                 if not isinstance(metadata, dict):
-                    print(f"  {pane} — agent reported; no native conversation ID")
+                    provider = agent.get("agent")
+                    label = provider if provider in ("claude", "codex") else "agent reported"
+                    print(f"  {pane} — {label}; no native conversation ID{terminal_text}")
                     continue
                 provider = metadata.get("agent")
                 if provider not in ("claude", "codex"):
@@ -919,7 +924,7 @@ def sessions(root, root_fd):
                 task = workspace_for(agent.get("foreground_cwd"), checkouts)
                 if identifier:
                     live.add((provider, identifier))
-                print(f"  {pane} — {provider} · {task or 'workspace unknown'} · {identifier or 'ID unavailable'}")
+                print(f"  {pane} — {provider} · {task or 'workspace unknown'} · {identifier or 'ID unavailable'}{terminal_text}")
     print("\nSAVED CONVERSATIONS (matches by recorded checkout path)")
     for task, provider, identifier in sorted(set(saved_sessions(checkouts))):
         state = "reported by Herdr" if (provider, identifier) in live else "saved; live state unknown"

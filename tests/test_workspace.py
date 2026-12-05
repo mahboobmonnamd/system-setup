@@ -187,9 +187,9 @@ class WorkspaceTests(WorkspaceFixture):
         herdr.write_text(
             "#!/bin/sh\n"
             "if [ \"$1\" = session ]; then\n"
-            "  echo '{\"sessions\":[{\"name\":\"design\",\"running\":true}]}'; exit; fi\n"
+            "  echo '{\"sessions\":[{\"name\":\"design\",\"running\":true},{\"name\":\"_review\",\"running\":false},{\"name\":\".local\",\"running\":false,\"connection_error\":\"error\"}]}'; exit; fi\n"
             + "echo '" + json.dumps({"result": {"agents": [{
-                "pane_id": "w1:p1", "foreground_cwd": str(second),
+                "pane_id": "w1:p1", "terminal_id": "term_ab", "foreground_cwd": str(second),
                 "agent_session": {"agent": "codex", "kind": "id", "value": codex_id},
                 "title": "PRIVATE_PAYLOAD",
             }]}}) + "'\n")
@@ -197,9 +197,12 @@ class WorkspaceTests(WorkspaceFixture):
         self.env["PATH"] = f"{tools}:{self.env['PATH']}"
         output = self.cli("sessions")
         self.assertIn("design\trunning", output)
+        self.assertIn("_review\tstopped", output)
+        self.assertIn(".local\tunreachable", output)
         self.assertIn(f"claude-task\tclaude\t{claude_id}\tsaved", output)
         self.assertIn(f"codex-task\tcodex\t{codex_id}\treported by Herdr", output)
         self.assertNotIn("PRIVATE_PAYLOAD", output)
+        self.assertIn("terminal term_ab", output)
 
     def test_help_shows_workflow_without_creating_workspace_root(self):
         self.assertIn("Typical workflow:", subprocess.check_output(

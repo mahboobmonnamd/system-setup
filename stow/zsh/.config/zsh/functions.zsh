@@ -165,7 +165,8 @@ hr() {
     echo "Herdr session is stopped; use hn NAME to start it intentionally." >&2
     return 1
   fi
-  command herdr --session "$name"
+  # Pinned Herdr client mode connects to an existing server only.
+  command herdr --session="$name" client
 }
 
 if [[ $OSTYPE == darwin* ]]; then

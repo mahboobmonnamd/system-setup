@@ -25,7 +25,7 @@ Drag the widget where you want it. The menu-bar item shows the lowest remainder 
 - **Show VM Task Names** (off by default) lists active tasks in the menu with CPU, memory and run time.
 - A notification is sent once per limit window when the remainder reaches 20% and 5%, from a current observation only.
 
-**Choose Linux Herdr Session…** opens a new Terminal window and runs `devctl reconnect --herdr`. macOS may ask for permission to control Terminal. Select the named guest session there. This is a session picker, not a jump to an exact pane; it does not find windows by title, take over a pane, or start a stopped VM. If permission is denied, run the same command in a plain terminal yourself.
+**Choose Linux Agent Terminal…** requests a fresh, bounded inventory of running Herdr agent terminals and displays session, pane and provider. Choose one to open a new Terminal window attached to that exact Herdr terminal ID, without takeover. No titles, working directories or conversation IDs are collected. If direct IDs are unavailable, choose the attach-only Herdr picker or plain shell. macOS may ask for Terminal Automation permission; if denied, use `devctl reconnect --herdr` in a plain terminal. Compatible pending guest updates do not block reconnection; security-critical updates still do. For one-action screenshots use the direct connection in cmux instead (see the [clipboard workflow](../../README.md#paste-mac-screenshots-into-linux-agents)).
 
 ## Terminal monitoring (no desktop app required)
 

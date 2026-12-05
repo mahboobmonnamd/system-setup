@@ -275,24 +275,23 @@ No additional browser download is required for that channel. For macOS/iOS/Safar
 
 ### Paste Mac screenshots into Linux agents
 
-Normal text paste remains Cmd+V. cmux may paste a Mac-local `/var/folders/...` image path that Linux cannot read. For screenshots, copy the image on Mac, open a separate plain Mac terminal tab and run:
+Normal text paste remains Cmd+V. A copied screenshot needs to be transferred into Linux first. Set up a one-action image shortcut on Mac:
 
-```sh
-image_path=$(devctl paste-image) && printf '%s' "$image_path" | pbcopy
-```
+1. In cmux's command palette, choose **Connect to Linux agent terminal (direct)** and select a live Herdr agent. Alternatively, start an agent from a plain Mac cmux tab with `devctl run TASK -- claude` or `devctl run TASK -- codex`.
+2. In macOS Shortcuts, create a shortcut named **Paste image into Linux**, with a Run Shell Script action (no input). Enable it as a Quick Action/Services shortcut and assign Cmd+Shift+V if available.
 
-Return to the desired Claude or Codex prompt and press Cmd+V. Submit the prompt with your question. The pasted path now refers to a real PNG inside Linux. It is not necessarily displayed as an inline image token by the agent.
+   ```sh
+   "$HOME/Developer/system-setup/scripts/devctl" paste-image --cmux
+   ```
 
-Optional keyboard shortcut: in macOS Shortcuts, create a shortcut named "Paste image into Linux", add Run Shell Script with the following command, and assign Cmd+Shift+V if available:
+   Adjust the checkout path if necessary. Allow the shortcut to automate cmux when macOS asks. Use a cmux release with AppleScript terminal identity and input support; older releases fail closed.
+3. Copy a Mac screenshot. Focus the direct Claude or Codex terminal, invoke the shortcut, and wait. The Linux pathname is inserted in that prompt without changing the Mac clipboard or pressing Enter. Add your question and submit it yourself.
 
-```sh
-image_path=$("$HOME/Developer/system-setup/scripts/devctl" paste-image) &&
-  printf '%s' "$image_path" | /usr/bin/pbcopy
-```
+A direct Herdr terminal attachment is the same live agent, not a new conversation or checkout. A full-screen Herdr browser can switch inner panes without changing the outer cmux surface, so the shortcut refuses that ambiguous target. Connect to the intended terminal directly once before using the shortcut. If it reports a focus/connection change, select the intended target and retry. The surface is checked immediately before delivery; the final input is addressed to the original UUID, never another focused surface. There is no atomic compare-and-paste API, so a connection that exits at exactly the last moment can lose the paste or leave the literal path in the original surface; it will not submit a command.
 
-Adjust the checkout path if necessary. Invoke the shortcut, wait for it to finish, then press Cmd+V in the intended agent pane. This deliberately replaces the Mac clipboard image with the guest pathname only after successful transfer; it does not type into or submit a prompt automatically. If the shortcut conflicts with an existing app shortcut, pick another key combination. Do not run it from Linux.
+For older cmux or an unregistered terminal, the explicit manual fallback is `devctl paste-image` in a separate Mac shell, followed by copying and pasting its Linux pathname yourself.
 
-This is a two-step fallback, not one-action paste. The command transfers only an explicitly requested PNG (up to 20 MiB) into a private temporary guest directory outside repositories. It requires a running, admitted guest. No guest-to-host clipboard reads, shared mounts or continuous synchronization are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; do not rely on this as guaranteed deletion. Verify on your own Mac with a recognizable screenshot and ask the agent to describe it; a visible pathname alone does not prove the image was read.
+Only an explicitly requested PNG (up to 20 MiB) is transferred into a private temporary guest directory outside repositories. It requires a running, admitted guest. No shared mounts, guest-to-host clipboard reads, continuous synchronization, or unrestricted cmux socket access are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; this is not guaranteed deletion. Verify on your Mac that both agents correctly describe a recognizable screenshot, not merely that the path appears.
 
 ## 6. Verify the restored setup
 
