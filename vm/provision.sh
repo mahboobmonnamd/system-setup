@@ -209,22 +209,11 @@ install -o root -g root -m 0755 "$scratch/codex-aarch64-unknown-linux-musl" /usr
 install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
 install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
-# gh uses the same in-memory credential as Git. Do not persist a second token.
+# Git and gh share owner-specific in-memory caches; no token is persisted here.
+install -o root -g root -m 0755 "$assets/github_credentials.py" /usr/local/bin/devbox-github
 cat > /usr/local/bin/gh <<'DEVBOX_GH'
-#!/usr/bin/python3 -I
-import os
-import subprocess
-import sys
-
-socket = f"/run/user/{os.getuid()}/devbox-git.sock"
-result = subprocess.run(["/usr/bin/git", "credential-cache", f"--socket={socket}", "get"],
-                        input=b"protocol=https\nhost=github.com\n\n", capture_output=True)
-if result.returncode == 0:
-    for line in result.stdout.splitlines():
-        if line.startswith(b"password="):
-            os.environ["GH_TOKEN"] = line[9:].decode("ascii")
-            break
-os.execv("/usr/bin/gh", ["gh", *sys.argv[1:]])
+#!/bin/sh
+exec /usr/local/bin/devbox-github gh "$@"
 DEVBOX_GH
 chmod 0755 /usr/local/bin/gh
 
