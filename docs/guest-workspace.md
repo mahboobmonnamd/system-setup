@@ -81,11 +81,22 @@ This refreshes GitHub credentials from Mac Keychain and attaches the terminal to
 |---|---|
 | `ws list` | Show tasks, states and checkout paths |
 | `ws stop feature-one` | Stop the task's leased processes; save work first |
+| `ws reopen feature-one` | Reactivate a released checkout without changing source |
 | `ws finish feature-one` | Release an idle task and declare its build cache disposable |
 | `ws clean` | Remove eligible released caches after seven days |
 | `ws clean --min-age-days 0` | Remove eligible released caches immediately |
 
-Finish and clean preserve source checkouts. Review, push and back up unpublished work before deleting any checkout yourself. Rootless containers and separate systemd user scopes are outside the task limits and must be stopped separately. All tasks share the fixed VM capacity.
+Finish and clean preserve source checkouts. Do not use finish to pause a conversation. Detach Herdr to keep the process alive; exit an agent to stop execution, then use its native resume command in the same checkout. If already released, use ws reopen first.
+
+### Session recovery
+
+From a Linux shell, use `ws list` for checkouts and `hl` (herdr session list) for terminal sessions. These are different inventories. Attach a named Herdr session with `ha NAME`. For a stopped Claude conversation, reopen the workspace if needed and run `ws run TASK -- claude --resume`. For Codex use `ws run TASK -- codex resume`. Select the saved conversation, not a workspace ID. A VM restart stops running processes; conversation recovery is not process checkpointing. Do not launch a second writer in an active checkout. Preserve original checkout paths and agent history when recovering work.
+
+### Updates
+
+For a host-only change use the relevant Mac installation or reload command; do not run devup. Guest provisioning and ordinary stop refuse when agent-owned workloads are detected, including detached Herdr and remote-control processes. Save work and explicitly stop those workloads first. The check is conservative and point-in-time, so do not start remote tasks during maintenance. Never force-stop merely to apply an update.
+
+ Review, push and back up unpublished work before deleting any checkout yourself. Rootless containers and separate systemd user scopes are outside the task limits and must be stopped separately. All tasks share the fixed VM capacity.
 
 ### Live resource monitoring
 
