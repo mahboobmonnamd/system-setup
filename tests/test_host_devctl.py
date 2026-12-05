@@ -66,6 +66,46 @@ class HostPolicyTests(unittest.TestCase):
                     with self.vm.lock(action):
                         pass
 
+    def test_devshell_reuses_ready_guest_while_another_session_is_open(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=7) as dispatch:
+            self.assertEqual(self.vm.enter_shell(), 7)
+        up.assert_not_called()
+        dispatch.assert_called_once_with("shell", [])
+
+    def test_devshell_creates_guest_before_admission(self):
+        with patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.assertEqual(self.vm.enter_shell(), 0)
+        up.assert_called_once_with()
+        dispatch.assert_called_once_with("shell", [])
+
+    def test_devshell_updates_outdated_guest_when_idle(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
+                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.assertEqual(self.vm.enter_shell(), 0)
+        up.assert_called_once_with()
+        dispatch.assert_called_once_with("shell", [])
+
+    def test_devshell_never_updates_over_active_session(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
+                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch") as dispatch, \
+                patch.object(self.vm, "report_blocking_sessions") as report:
+            with self.assertRaisesRegex(devctl.HostError, "No sessions were terminated"):
+                self.vm.enter_shell()
+        up.assert_not_called()
+        dispatch.assert_not_called()
+        report.assert_called_once_with()
+
+    def test_devshell_does_not_enter_after_failed_startup(self):
+        with patch.object(self.vm, "up", side_effect=devctl.HostError("provision failed")), \
+                patch.object(self.vm, "dispatch") as dispatch:
+            with self.assertRaisesRegex(devctl.HostError, "provision failed"):
+                self.vm.enter_shell()
+        dispatch.assert_not_called()
+
     def test_status_takes_no_lock_even_while_a_session_runs(self):
         with self.vm.lock("shell"), self.vm.lock("status"):
             pass
@@ -122,6 +162,7 @@ class HostPolicyTests(unittest.TestCase):
         self.vm.instance_dir.mkdir(mode=0o700)
         with patch.object(self.vm, "prepare_layout"), \
                 patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "sync_clock"), patch.object(self.vm, "prepare_credentials"), \
                 patch.object(self.vm, "run_agent", return_value=7) as run_agent:
             self.assertEqual(self.vm.dispatch("run", ["claude"], task="feature"), 7)
         run_agent.assert_called_once_with(
@@ -315,6 +356,7 @@ class HostPolicyTests(unittest.TestCase):
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "report_provision_failure"), \
                 patch.object(self.vm, "lima", side_effect=failure) as lima:
             with self.assertRaisesRegex(devctl.HostError, "timed out"):
                 self.vm.provision()
@@ -417,8 +459,9 @@ class HostPolicyTests(unittest.TestCase):
                                         capture_output=True, text=True)
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
-        self.assertEqual([line for line in manifest if line and not line.startswith("#")],
+        self.assertEqual([line for line in manifest if line.startswith(('brew ', 'cask '))],
                          ['brew "herdr"', 'cask "cmux"'])
+        self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"', "\\n".join(manifest))
         # Lima is separate so a Mac that may not run VMs still gets a working host.
         vm = (ROOT / "brew/Brewfile.vm").read_text().splitlines()
         self.assertEqual([line for line in vm if line and not line.startswith("#")], ['brew "lima"'])
