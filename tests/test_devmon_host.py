@@ -42,6 +42,9 @@ def guest_report(generated=NOW, **changes):
     return {**report, **changes}
 
 
+terminal = load("devmon_terminal", ROOT / "desktop/macos/status.py")
+
+
 class TerminalReportTests(unittest.TestCase):
     def test_fresh_stale_unknown_and_guest_status(self):
         merged = devmon.merge([("mac", [provider(25, NOW - 60)]),
@@ -49,12 +52,12 @@ class TerminalReportTests(unittest.TestCase):
         report = {"generated_at": NOW, "providers": merged,
                   "guest": {"status": "ok", "vm": {"cpu_percent": 20},
                             "workspaces": {"active": 2, "containers": 0}}}
-        output = devmon.format_snapshot(report)
+        output = terminal.format_snapshot(report)
         for expected in ("75% left", "10% left", "stale", "unavailable", "CPU: 20%",
                          "Active workspaces: 2"):
             self.assertIn(expected, output)
         report["guest"] = {"status": "stopped", "last_report_at": NOW - 600}
-        output = devmon.format_snapshot(report)
+        output = terminal.format_snapshot(report)
         self.assertIn("VM was not started", output)
         self.assertIn("Last guest observation", output)
         self.assertNotIn("CPU:", output)

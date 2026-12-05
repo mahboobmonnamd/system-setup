@@ -74,7 +74,7 @@ monitor:
 	bash desktop/macos/install.sh
 
 monitor-status:
-	@python3 -I scripts/devmon.py snapshot --devctl scripts/devctl --text
+	@python3 -I desktop/macos/status.py
 
 dotfiles: shell-tools stow
 

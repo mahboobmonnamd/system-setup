@@ -37,7 +37,7 @@ Drag the widget where you want it. The menu-bar item shows the lowest remainder 
 | Linux VM | `ws metrics` | Guest metrics as JSON |
 | Mac | `scripts/devctl metrics` | Guest metrics as JSON, without starting it |
 
-The guest CLI is included with workspace tools during provisioning. For only Mac-side usage, run `python3 scripts/devmon.py snapshot --text`. Omit `--text` for JSON. Terminal reports do not send notifications or change the widget's stored alert state.
+The guest CLI is included with workspace tools during provisioning. For only Mac-side usage, run `python3 -I desktop/macos/status.py --mac-only`. Add `--json` for JSON. Terminal reports do not send notifications or change the widget's stored alert state.
 
 ## Claude limits
 

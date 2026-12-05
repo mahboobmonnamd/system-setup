@@ -635,56 +635,6 @@ def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None
     }
 
 
-def format_snapshot(report):
-    """Human-readable view of the same snapshot used by the Mac widget."""
-    def stamp(value):
-        return datetime.datetime.fromtimestamp(value).astimezone().strftime("%a %H:%M %Z")
-
-    def gib(value):
-        return "—" if value is None else f"{value / 1024**3:.1f} GiB"
-
-    guest = report["guest"]
-    lines = ["DevMonitor", f"Read at: {stamp(report['generated_at'])}", "", "AI usage"]
-    if not report["providers"]:
-        lines.append("  No provider observations found")
-    for provider in report["providers"]:
-        lines.append(f"  {provider['id'].capitalize() if provider['id'] != 'codex' else 'Codex'}")
-        for slot, label in (("five_hour", "5 hours"), ("weekly", "Week")):
-            limit = provider["limits"][slot]
-            state = limit["state"]
-            detail = state
-            if state in ("fresh", "stale"):
-                detail = (f"{math.floor(limit['remaining_percent'])}% left · resets {stamp(limit['resets_at'])}"
-                          f" · seen {stamp(limit['observed_at'])} ({limit['source']}, {state})")
-            elif state == "expired":
-                detail = "unknown (reset since last observation)"
-            lines.append(f"    {label:8} {detail}")
-        tokens = provider["tokens_today"]
-        if tokens:
-            lines.append("    Tokens today: " + " · ".join(
-                f"{tokens[key]:,} {key.replace('_', ' ')}" for key in TOKEN_FIELDS)
-                + f" ({', '.join(tokens['sources'])})")
-    status = guest["status"]
-    lines.extend(["", f"Linux VM: {status.replace('_', ' ')}"])
-    if status == "ok":
-        vm, workspaces = guest["vm"], guest["workspaces"]
-        cpu = vm.get("cpu_percent")
-        lines.append("  CPU: " + ("—" if cpu is None else f"{cpu:.0f}%"))
-        for title, key in (("Memory", "memory"), ("Storage", "disk")):
-            lines.append(f"  {title}: {gib(vm.get(key + '_used'))} / {gib(vm.get(key + '_total'))}")
-        active, containers = workspaces.get("active"), workspaces.get("containers")
-        lines.append(f"  Active workspaces: {active if active is not None else '—'}"
-                     f" · containers: {containers if containers is not None else '—'}")
-        for task in guest.get("active_tasks") or []:
-            lines.append(f"    {task['name']} · memory {gib(task.get('memory'))}")
-    elif status != "not_configured":
-        lines.append("  No current guest metrics; VM was not started.")
-        if guest.get("last_report_at"):
-            lines.append(f"  Last guest observation: {stamp(guest['last_report_at'])}")
-        lines.append("  Token totals may omit current guest activity.")
-    return "\n".join(lines)
-
-
 def statusline(args):
     """Status line command for Claude Code. It must never break the session."""
     try:
@@ -784,7 +734,6 @@ def main(argv=None):
     commands.add_parser("usage", help="print this machine's provider usage as JSON")
     combined = commands.add_parser("snapshot", help="print this Mac's usage combined with guest totals")
     combined.add_argument("--devctl", type=Path, help="system-setup's scripts/devctl; omit to skip the guest")
-    combined.add_argument("--text", action="store_true", help="show a readable terminal report instead of JSON")
     combined.add_argument("--state", type=Path, help="remember the last guest report and sent alerts here")
     setup = commands.add_parser("configure-statusline",
                                 help="add our status line to Claude Code's settings if it has none")
@@ -808,11 +757,8 @@ def main(argv=None):
         return statusline(args)
     if args.action == "snapshot":
         report = host_snapshot(devctl=args.devctl, state_file=args.state, task_names=args.task_names)
-        if args.text:
-            print(format_snapshot(report))
-        else:
-            json.dump(report, sys.stdout, allow_nan=False)
-            print()
+        json.dump(report, sys.stdout, allow_nan=False)
+        print()
         return 0
     now = time.time()
     json.dump(document("native", providers(now=now), now), sys.stdout)

@@ -349,14 +349,15 @@ struct ProviderRow: View {
 
 struct Widget: View {
     @ObservedObject var model: Model
+    private let icon = Bundle.main.url(forResource: "DevMonitor", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    if let icon = Bundle.main.url(forResource: "DevMonitor", withExtension: "icns"),
-                       let image = NSImage(contentsOf: icon) {
-                        Image(nsImage: image).resizable().frame(width: 32, height: 32)
+                    if let icon {
+                        Image(nsImage: icon).resizable().frame(width: 32, height: 32)
                             .accessibilityHidden(true)
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -372,7 +373,7 @@ struct Widget: View {
                     }
                     ForEach(snapshot.providers) { ProviderRow(provider: $0, snapshot: snapshot, now: context.date) }
                     Divider()
-                    Label("Linux VM", systemImage: "server.rack").font(.headline)
+                    Label("Resources", systemImage: "server.rack").font(.headline)
                     Text(guestText(snapshot, now: context.date)).font(.caption).monospacedDigit()
                     Text("Last refreshed \(age(snapshot.generated_at, now: context.date))")
                         .font(.caption2).foregroundColor(.secondary)
