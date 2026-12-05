@@ -133,9 +133,11 @@ Requires permission to run VMs and Rosetta. New guest sizes are chosen from the 
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm
+make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
 devshell
 ```
+
+Start the optional monitor with `open ~/Applications/DevMonitor.app`. Use `make monitor-status` on Mac or `ws top` in Linux for terminal monitoring. Update only the Mac app with `make monitor`; this never provisions the guest. See [DevMonitor](desktop/macos/README.md).
 
 Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
 

@@ -291,26 +291,37 @@ final class Model: ObservableObject {
 
 // MARK: - Widget
 
-struct Ring: View {
+struct LimitRow: View {
+    let label: String
     let limit: Limit
     let now: Date
     let color: Color
-    let diameter: CGFloat
 
     var body: some View {
-        ZStack {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label).foregroundColor(.secondary)
+                Spacer()
+                Text(limit.remaining(now).map { "\(Int($0.rounded(.down)))% left" } ?? "Unknown")
+                    .fontWeight(.semibold).monospacedDigit()
+            }
             if let remaining = limit.remaining(now) {
-                Circle().stroke(color.opacity(0.18), lineWidth: 7)
-                Circle().trim(from: 0, to: min(1, remaining / 100))
-                    .stroke(color.opacity(limit.current(now) == "stale" ? 0.4 : 1),
-                            style: StrokeStyle(lineWidth: 7, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                ProgressView(value: remaining, total: 100)
+                    .tint(remaining <= 20 ? .red : color)
+                    .opacity(limit.current(now) == "stale" ? 0.5 : 1)
+                    .accessibilityLabel(label + " remaining")
+                if let reset = limit.resets_at {
+                    Text("Resets \(clock(reset)) · \(limit.current(now))")
+                        .foregroundColor(.secondary)
+                }
+                Text("Seen \(age(limit.observed_at, now: now)) · \(limit.source == "vm" ? "VM" : "Mac")")
+                    .foregroundColor(.secondary)
             } else {
-                // Dashed: no current value, which is different from nothing left.
-                Circle().stroke(Color.secondary.opacity(0.35), style: StrokeStyle(lineWidth: 3, dash: [3, 5]))
+                Text(limit.current(now) == "expired" ? "Reset since last observation" : "No limit reported")
+                    .foregroundColor(.secondary)
             }
         }
-        .frame(width: diameter, height: diameter)
+        .font(.caption)
     }
 }
 
@@ -322,22 +333,17 @@ struct ProviderRow: View {
     var color: Color { provider.id == "claude" ? .orange : .blue }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                Ring(limit: provider.limits.five_hour, now: now, color: color, diameter: 62)
-                Ring(limit: provider.limits.weekly, now: now, color: color, diameter: 42)
-            }
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(provider.name).font(.headline).foregroundColor(color)
-                Text(describe("5h", provider.limits.five_hour, now: now))
-                Text(describe("Week", provider.limits.weekly, now: now))
-                Text(tokenText(provider, snapshot: snapshot, now: now)).foregroundColor(.secondary)
-            }
-            .font(.caption)
-            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 9) {
+            Label(provider.name, systemImage: "circle.fill")
+                .font(.headline).foregroundColor(color)
+            LimitRow(label: "5-hour limit", limit: provider.limits.five_hour, now: now, color: color)
+            LimitRow(label: "Weekly limit", limit: provider.limits.weekly, now: now, color: color)
+            Text(tokenText(provider, snapshot: snapshot, now: now))
+                .font(.caption).foregroundColor(.secondary)
         }
+        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -347,14 +353,28 @@ struct Widget: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    if let icon = Bundle.main.url(forResource: "DevMonitor", withExtension: "icns"),
+                       let image = NSImage(contentsOf: icon) {
+                        Image(nsImage: image).resizable().frame(width: 32, height: 32)
+                            .accessibilityHidden(true)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("DevMonitor").font(.headline)
+                        Text("AI usage & Linux resources").font(.caption2).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if model.refreshing { ProgressView().controlSize(.small) }
+                }
                 if let snapshot = model.snapshot {
                     if snapshot.providers.isEmpty {
                         Text("No local Claude or Codex activity found").font(.caption)
                     }
                     ForEach(snapshot.providers) { ProviderRow(provider: $0, snapshot: snapshot, now: context.date) }
                     Divider()
-                    Text(guestText(snapshot, now: context.date)).font(.caption)
-                    Text("Screen refreshed \(age(snapshot.generated_at, now: context.date))")
+                    Label("Linux VM", systemImage: "server.rack").font(.headline)
+                    Text(guestText(snapshot, now: context.date)).font(.caption).monospacedDigit()
+                    Text("Last refreshed \(age(snapshot.generated_at, now: context.date))")
                         .font(.caption2).foregroundColor(.secondary)
                 } else {
                     Text(model.failure == nil ? "Reading…" : "No data").font(.caption)
@@ -390,7 +410,11 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.title = "◔"
+        let symbol = NSImage(systemSymbolName: "waveform.path.ecg", accessibilityDescription: "DevMonitor")
+        symbol?.isTemplate = true
+        item.button?.image = symbol
+        item.button?.imagePosition = .imageLeading
+        item.button?.title = symbol == nil ? "DevMonitor" : ""
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
@@ -447,8 +471,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
             let text = values.min().map { "\(Int($0.rounded(.down)))%" } ?? "–"
             return "\(provider.name) \(text)"
         }
-        var title = parts.isEmpty ? "◔" : parts.joined(separator: "  ")
-        if let snapshot = model.snapshot, let activity = activityTitle(snapshot, now: now) { title += " · " + activity }
+        var title = parts.isEmpty ? (item.button?.image == nil ? "DevMonitor" : "") : parts.joined(separator: "  ")
+        if let snapshot = model.snapshot, let activity = activityTitle(snapshot, now: now) { title += (title.isEmpty ? "" : " · ") + activity }
         item.button?.title = (model.failure == nil ? "" : "! ") + title
         // Grow downwards so the widget stays where it was placed.
         DispatchQueue.main.async {
@@ -480,7 +504,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
                let tasks = snapshot.guest.active_tasks {
                 tasks.forEach { information(taskText($0)) }
             }
-            information("Screen refreshed \(age(snapshot.generated_at, now: now))")
+            information("Last refreshed \(age(snapshot.generated_at, now: now))")
         }
         if let failure = model.failure { information("Refresh failed: \(failure)") }
         menu.addItem(.separator())

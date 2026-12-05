@@ -42,6 +42,24 @@ def guest_report(generated=NOW, **changes):
     return {**report, **changes}
 
 
+class TerminalReportTests(unittest.TestCase):
+    def test_fresh_stale_unknown_and_guest_status(self):
+        merged = devmon.merge([("mac", [provider(25, NOW - 60)]),
+                              ("vm", [provider(90, NOW - 2000, name="codex")])], NOW, SINCE)
+        report = {"generated_at": NOW, "providers": merged,
+                  "guest": {"status": "ok", "vm": {"cpu_percent": 20},
+                            "workspaces": {"active": 2, "containers": 0}}}
+        output = devmon.format_snapshot(report)
+        for expected in ("75% left", "10% left", "stale", "unavailable", "CPU: 20%",
+                         "Active workspaces: 2"):
+            self.assertIn(expected, output)
+        report["guest"] = {"status": "stopped", "last_report_at": NOW - 600}
+        output = devmon.format_snapshot(report)
+        self.assertIn("VM was not started", output)
+        self.assertIn("Last guest observation", output)
+        self.assertNotIn("CPU:", output)
+
+
 class GuestBoundaryTests(unittest.TestCase):
     def test_only_known_numeric_fields_cross_from_the_guest(self):
         hostile = guest_report(note="PRIVATE", vm={"cpu_percent": "PRIVATE", "cpus": True, "path": "/PRIVATE"},

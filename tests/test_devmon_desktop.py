@@ -1,5 +1,7 @@
 import json
 import os
+import plistlib
+import struct
 from pathlib import Path
 import subprocess
 import sys
@@ -9,6 +11,27 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALL = ROOT / "desktop/macos/install.sh"
+
+
+class DesktopAssetTests(unittest.TestCase):
+    def test_icon_source_and_bundle_metadata(self):
+        directory = INSTALL.parent
+        data = (directory / "DevMonitor.png").read_bytes()
+        self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack(">II", data[16:24]), (1024, 1024))
+        self.assertEqual(plistlib.loads((directory / "Info.plist").read_bytes())["CFBundleIconFile"],
+                         "DevMonitor.icns")
+
+    def test_monitor_opt_in_and_independent_update(self):
+        def dry(*args):
+            return subprocess.run(["make", "-n", *args], cwd=ROOT, check=True,
+                                  capture_output=True, text=True).stdout
+        self.assertNotIn("install.sh", dry("vm", "MONITOR=0"))
+        self.assertIn("desktop/macos/install.sh", dry("vm", "MONITOR=1"))
+        output = dry("monitor")
+        self.assertIn("desktop/macos/install.sh", output)
+        self.assertNotIn("brew bundle", output)
+        self.assertNotIn("devctl", output)
 
 
 @unittest.skipUnless(sys.platform == "darwin" and
@@ -28,6 +51,7 @@ class DesktopBuildTests(unittest.TestCase):
             run(INSTALL, "--mac-only")
             contents = Path(temp) / "DevMonitor.app/Contents"
             self.assertFalse((contents / "Resources/devctl-path.txt").exists())
+            self.assertEqual((contents / "Resources/DevMonitor.icns").read_bytes()[:4], b"icns")
             snapshot = run("/usr/bin/python3", "-I", contents / "Resources/devmon.py",
                            "snapshot", "--state", Path(temp) / "state.json")
             self.assertEqual(json.loads(snapshot)["guest"]["status"], "not_configured")

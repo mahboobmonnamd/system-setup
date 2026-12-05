@@ -47,6 +47,14 @@ bundle="$build/DevMonitor.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
 xcrun swiftc -O -parse-as-library -target "$(uname -m)-apple-macos13.0" \
   -o "$bundle/Contents/MacOS/DevMonitor" "$source_dir/DevMonitor.swift"
+# Native Finder/app icon; menu bar uses a separate monochrome template symbol.
+iconset="$build/DevMonitor.iconset"
+mkdir -p "$iconset"
+for size in 16 32 128 256 512; do
+  /usr/bin/sips -z "$size" "$size" "$source_dir/DevMonitor.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  /usr/bin/sips -z "$((size * 2))" "$((size * 2))" "$source_dir/DevMonitor.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+/usr/bin/iconutil -c icns "$iconset" -o "$bundle/Contents/Resources/DevMonitor.icns"
 cp "$source_dir/Info.plist" "$bundle/Contents/Info.plist"
 cp "$repo/scripts/devmon.py" "$bundle/Contents/Resources/devmon.py"
 if [[ $mode != --mac-only ]]; then

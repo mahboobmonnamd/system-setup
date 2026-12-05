@@ -7,23 +7,37 @@ A menu-bar item and small desktop widget for Claude Code and Codex limits, today
 From this repository on the Mac, with the Xcode Command Line Tools:
 
 ```sh
-desktop/macos/install.sh              # or --mac-only to leave the VM out
+make vm MONITOR=1                     # optional: install Lima and DevMonitor together
+# Or, for an independent host-only install/update:
+make monitor                          # or desktop/macos/install.sh --mac-only
 open ~/Applications/DevMonitor.app
 ```
 
-Allow notifications when asked. Rerun the script after updating the repository, and again if you move it: the app remembers where `scripts/devctl` is. Installing or restarting this app never updates a guest. If metrics report a pending guest update, run `devctl up` later during idle maintenance. `--uninstall` removes the app. To start it at login, add it under System Settings → General → Login Items.
+Neither install command starts the guest. Quit an existing DevMonitor before updating it, then open the new app. Allow notifications when asked. Rerun the script after updating the repository, and again if you move it: the app remembers where `scripts/devctl` is. Installing or restarting this app never updates a guest. If metrics report a pending guest update, run `devctl up` later during idle maintenance. `--uninstall` removes the app. To start it at login, add it under System Settings → General → Login Items.
 
 ## Use
 
 Drag the widget where you want it. The menu-bar item shows the lowest remainder per provider seen in the last 30 minutes (otherwise a dash) and the number of active VM workspaces (`VM –` when the VM cannot be read), and its menu has details, Refresh Now, Hide/Show Widget and Keep Widget on Top.
 
-- Outer ring: five-hour limit remaining. Inner ring: weekly. A dashed ring means unavailable, or reset since last seen; a faded ring was observed more than 30 minutes ago.
-- "Screen refreshed" is how recently the app read local data (every 60 seconds; `defaults write io.github.system-setup.devmonitor refreshSeconds -int 120`). "Seen … ago" is when the provider's own tool recorded the limit. Only using that tool again makes it newer.
+- Labeled bars show five-hour and weekly allowance remaining, with reset times and data source. Faded bars are stale; unknown is not zero.
+- "Last refreshed" is how recently the app read local data (every 60 seconds; `defaults write io.github.system-setup.devmonitor refreshSeconds -int 120`). "Seen … ago" is when the provider's own tool recorded the limit. Only using that tool again makes it newer.
 - A provider is hidden until there is a limit or token reading for it.
 - **Show VM Task Names** (off by default) lists active tasks in the menu with CPU, memory and run time.
 - A notification is sent once per limit window when the remainder reaches 20% and 5%, from a current observation only.
 
 **Choose Linux Herdr Session…** opens a new Terminal window and runs `devctl reconnect --herdr`. macOS may ask for permission to control Terminal. Select the named guest session there. This is a session picker, not a jump to an exact pane; it does not find windows by title, take over a pane, or start a stopped VM. If permission is denied, run the same command in a plain terminal yourself.
+
+## Terminal monitoring (no desktop app required)
+
+| Where | Command | What it shows |
+|---|---|---|
+| Mac | `make monitor-status` | Read-only Claude/Codex and VM summary |
+| Linux VM | `ws top` | Live workspace resources, CPU, memory and storage |
+| Linux VM | `ws top --once` | One resource report |
+| Linux VM | `ws metrics` | Guest metrics as JSON |
+| Mac | `scripts/devctl metrics` | Guest metrics as JSON, without starting it |
+
+The guest CLI is included with workspace tools during provisioning. For only Mac-side usage, run `python3 scripts/devmon.py snapshot --text`. Omit `--text` for JSON. Terminal reports do not send notifications or change the widget's stored alert state.
 
 ## Claude limits
 
