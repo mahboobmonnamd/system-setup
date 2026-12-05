@@ -51,6 +51,16 @@ class WorkspaceFixture(unittest.TestCase):
         return Path(self.cli("start", self.repo, task))
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_reopen_preserves_dirty_checkout(self):
+        checkout = self.start()
+        (checkout / "tracked").write_text("pending change")
+        self.cli("finish", "task")
+        self.cli("reopen", "task")
+        self.cli("reopen", "task")
+        self.assertEqual(self.cli("run", "task", "--", "cat", "tracked"), "pending change")
+        self.assertIn("active", self.cli("list"))
+        self.assertNotIn("released", self.cli("list"))
+
     def test_clean_accepts_a_task_whose_scratch_storage_was_never_created(self):
         # Short task paths keep temporary files under the cache, so /tmp/aw-* may never exist.
         self.start()
