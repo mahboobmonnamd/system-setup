@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -17,6 +18,8 @@ import time
 
 
 DEFAULT_ROOT = Path.home() / ".local/share/agent-workspace"
+# Provisioning installs the monitor modules here; a repository checkout has them alongside.
+MONITOR_LIBRARY = Path("/usr/local/lib/devbox")
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 CACHE_DIRS = {
@@ -492,6 +495,37 @@ def export(args, root, task):
     return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
 
 
+def monitor_module(name):
+    here = Path(__file__).resolve()
+    base = here.parent if here.suffix == ".py" else MONITOR_LIBRARY
+    spec = importlib.util.spec_from_file_location(name, base / f"{name}.py")
+    if spec is None or not (base / f"{name}.py").is_file():
+        raise WorkspaceError(f"Monitor module {name} is missing from {base}; run devup on the Mac")
+    module = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def monitor(args, root):
+    """Read-only commands: they create no directory and take no lease."""
+    devmon = monitor_module("devmon")
+    if args.action == "statusline":
+        return devmon.statusline(args)
+    top = monitor_module("devmon_top")
+    return getattr(top, args.action)(sys.modules[__name__], devmon, args, root)
+
+
+def refresh_interval(value):
+    seconds = float(value)
+    if not 1 <= seconds <= 3600:
+        raise argparse.ArgumentTypeError("interval must be between 1 and 3600 seconds")
+    return seconds
+
+
 HELP = """
 Registered repositories share Git objects through task worktrees; legacy URL/path tasks\nare independent clones. Each task has its own disposable cache. A run holds an exclusive
 lease in its own systemd scope, limited to 75% of guest memory and 8192 processes, and
@@ -524,6 +558,14 @@ def parse_args():
     clean_parser = commands.add_parser("clean", help="remove caches of released tasks; checkouts stay")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     commands.add_parser("list", help="show tasks, their state and checkout paths")
+    top_parser = commands.add_parser("top", help="live read-only dashboard of workspaces, VM and provider usage")
+    top_parser.add_argument("--interval", type=refresh_interval, default=2.0, help="refresh seconds (default 2)")
+    top_parser.add_argument("--once", action="store_true", help="print one report and exit")
+    top_parser.add_argument("--no-storage", action="store_true", help="do not measure checkout and cache sizes")
+    metrics_parser = commands.add_parser("metrics", help="print aggregate guest metrics as JSON, without names")
+    metrics_parser.add_argument("--since", type=int, help="count today's tokens from this Unix time")
+    line_parser = commands.add_parser("statusline", help="Claude Code status line: record subscription limits")
+    line_parser.add_argument("--quiet", action="store_true", help="record only; print nothing")
     for action, text in (("stop", "stop every process in the task's scopes"),
                          ("export", "write a gzip tar of the checkout to standard output")):
         commands.add_parser(action, help=text).add_argument("task", type=task_id)
@@ -535,6 +577,8 @@ def main():
     root = args.root.expanduser().absolute()
     root = root.parent.resolve() / root.name
     try:
+        if args.action in {"top", "metrics", "statusline"}:
+            return monitor(args, root)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with directory(root) as root_fd:
             if args.action == "register":

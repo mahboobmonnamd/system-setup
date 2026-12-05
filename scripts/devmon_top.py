@@ -1,0 +1,687 @@
+"""Read-only Linux workspace dashboard behind `ws top` and `ws metrics`.
+
+Loaded by workspace.py, which is passed in as `ws`. It reads systemd, cgroup v2 and
+/proc, and never takes a task lease: lock state comes from /proc/locks, so watching
+cannot make `ws run` fail. It runs no Git command inside a checkout.
+"""
+
+import json
+import os
+from pathlib import Path
+import re
+import select
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+
+
+SCOPE = re.compile(r"agent-task:([A-Za-z0-9][A-Za-z0-9_.-]{0,79}):(\d+)\.scope")
+CONTAINER = re.compile(r"^(.*?/(?:libpod|docker)-(?!conmon-)([0-9a-f]{12})[0-9a-f]*\.scope)(?:/|$)")
+CONTAINER_HELPER = re.compile(r"/libpod-conmon-")
+STORAGE_INTERVAL = 300
+USAGE_INTERVAL = 30
+
+
+class System:
+    """Where the kernel interfaces are, so tests can substitute fixture trees."""
+
+    def __init__(self, proc=Path("/proc"), cgroup=Path("/sys/fs/cgroup")):
+        self.proc, self.cgroup = Path(proc), Path(cgroup)
+        self.ticks = os.sysconf("SC_CLK_TCK")
+        self.page = os.sysconf("SC_PAGE_SIZE")
+
+    def monotonic(self):
+        return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+    def systemctl(self, ws):
+        """Properties of live task scopes, or None when systemd cannot be asked."""
+        if not ws.user_manager():
+            return None
+        try:
+            result = subprocess.run(
+                ["systemctl", "--user", "show", "agent-task:*.scope", "-p", "Id", "-p", "ControlGroup",
+                 "-p", "ActiveState", "-p", "ActiveEnterTimestampMonotonic"],
+                capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return result.stdout if result.returncode == 0 else None
+
+
+def read(path):
+    try:
+        with open(path, "rb") as stream:
+            return stream.read().decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def integer(text):
+    try:
+        return int(text.strip())
+    except (AttributeError, ValueError):
+        return None
+
+
+def fields(text):
+    result = {}
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            result[parts[0].rstrip(":")] = integer(parts[1])
+    return result
+
+
+def clean(text):
+    """Names come from processes and directories: no terminal control sequences."""
+    return "".join(character if character.isprintable() else "?" for character in str(text))
+
+
+# --- Collection ------------------------------------------------------------
+
+def vm_sample(system, disk_path):
+    stat_text = read(system.proc / "stat") or ""
+    first = stat_text.split("\n", 1)[0].split()
+    cpu = None
+    if first[:1] == ["cpu"]:
+        values = [int(value) for value in first[1:9]]  # guest time is already inside user
+        cpu = (sum(values), sum(values[3:5]))  # total, idle + iowait
+    cpus = sum(1 for line in stat_text.splitlines() if re.match(r"cpu\d", line)) or None
+    memory = fields(read(system.proc / "meminfo"))
+    total, available = memory.get("MemTotal"), memory.get("MemAvailable")
+    result = {
+        "cpu_ticks": cpu, "cpus": cpus,
+        "memory_total": None if total is None else total * 1024,
+        "memory_used": None if total is None or available is None else (total - available) * 1024,
+        "disk_total": None, "disk_used": None,
+    }
+    try:
+        usage = shutil.disk_usage(disk_path)
+        result["disk_total"], result["disk_used"] = usage.total, usage.used
+    except OSError:
+        pass
+    return result
+
+
+def cpu_percent(before, after):
+    if not before or not after or after[0] <= before[0]:
+        return None
+    total = after[0] - before[0]
+    return max(0.0, min(100.0, 100.0 * (total - (after[1] - before[1])) / total))
+
+
+def parse_scopes(text):
+    found = []
+    for block in text.split("\n\n"):
+        values = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        match = SCOPE.fullmatch(values.get("Id", ""))
+        if match and values.get("ActiveState") == "active" and values.get("ControlGroup", "").startswith("/"):
+            entered = integer(values.get("ActiveEnterTimestampMonotonic"))
+            found.append({"task": match[1], "unit": values["Id"], "cgroup": values["ControlGroup"],
+                          "entered": entered / 1e6 if entered else None})
+    return found
+
+
+def cgroup_sample(system, path):
+    base = system.cgroup / path.lstrip("/")
+    current = integer(read(base / "memory.current"))
+    inactive = fields(read(base / "memory.stat")).get("inactive_file")
+    limit = (read(base / "memory.max") or "").strip()
+    return {
+        "cpu_usec": fields(read(base / "cpu.stat")).get("usage_usec"),
+        "memory": current,
+        # What the kernel cannot simply drop: current minus inactive file cache.
+        "working_set": None if current is None or inactive is None else max(0, current - inactive),
+        "memory_limit": integer(limit),
+        "unlimited": limit == "max",
+    }
+
+
+def process_samples(system):
+    found = {}
+    try:
+        names = os.listdir(system.proc)
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit():
+            continue
+        base = system.proc / name
+        text = read(base / "stat")
+        group = read(base / "cgroup")
+        if not text or group is None or ")" not in text:
+            continue
+        comm = text[text.find("(") + 1:text.rfind(")")]
+        rest = text[text.rfind(")") + 2:].split()
+        statm = (read(base / "statm") or "").split()
+        try:
+            owner = os.stat(base).st_uid
+            ticks = int(rest[11]) + int(rest[12])
+            started = int(rest[19])
+        except (OSError, IndexError, ValueError):
+            continue
+        unified = next((line[3:] for line in group.splitlines() if line.startswith("0::")), "")
+        found[(int(name), started)] = {
+            "pid": int(name), "name": clean(comm), "ticks": ticks, "uid": owner, "cgroup": unified,
+            "rss": int(statm[1]) * system.page if len(statm) > 1 else 0, "state": rest[0],
+        }
+    return found
+
+
+def classify(process, uid):
+    for part in process["cgroup"].split("/"):
+        match = SCOPE.fullmatch(part)
+        if match:
+            return "lease", match[1]
+    match = CONTAINER.match(process["cgroup"])
+    if match:
+        return "container", match[1]
+    if CONTAINER_HELPER.search(process["cgroup"]):
+        return "containers-helper", None
+    return ("user", None) if process["uid"] == uid else ("system", None)
+
+
+def held_locks(system):
+    """(major, minor, inode) of files under an exclusive flock, without touching them."""
+    text = read(system.proc / "locks")
+    if text is None:
+        return None
+    found = set()
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 6 and parts[1] == "FLOCK" and parts[3] == "WRITE":
+            try:
+                major, minor, inode = parts[5].split(":")
+                found.add((int(major, 16), int(minor, 16), int(inode)))
+            except ValueError:
+                continue
+    return found
+
+
+def project_of(checkout, repositories):
+    """The registered repository a worktree belongs to, or a clone's repository name."""
+    git = checkout / ".git"
+    try:
+        info = git.lstat()
+        if stat.S_ISREG(info.st_mode):
+            target = Path(git.read_text(errors="replace").split(":", 1)[1].strip())
+            if target.is_relative_to(repositories):
+                return target.relative_to(repositories).parts[0], "worktree"
+            return None, "worktree"
+        if not stat.S_ISDIR(info.st_mode):
+            return None, None
+        config = git / "config"
+        if not stat.S_ISREG(config.lstat().st_mode):
+            return None, "clone"
+        match = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*(\S+)', config.read_text(errors="replace"))
+    except (OSError, IndexError, ValueError):
+        return None, None
+    if not match:
+        return None, "clone"
+    # Only the last path component: a URL may carry credentials.
+    name = re.split(r"[/:]", match[1].rstrip("/"))[-1]
+    if "@" in name:
+        return None, "clone"
+    return name[:-4] if name.endswith(".git") else name, "clone"
+
+
+def task_inventory(ws, system, root):
+    projects, tasks = [], []
+    repositories = root / ".repositories"
+    try:
+        with ws.directory(root) as root_fd:
+            names = ws.task_names(root_fd)
+            locks = held_locks(system)
+            for name in names:
+                record = {"name": name, "state": "invalid", "leased": None, "project": None, "kind": None}
+                try:
+                    with ws.directory(name, root_fd) as task:
+                        if not ({"checkout", "lease", "active", "released"} & set(os.listdir(task))):
+                            record["state"] = "unmanaged"
+                        else:
+                            record["state"] = ("released" if ws.marker("released", task) else
+                                               "active" if ws.marker("active", task) else "incomplete")
+                            lease = ws.entry("lease", task)
+                            if locks is not None:
+                                record["leased"] = bool(lease) and (
+                                    os.major(lease.st_dev), os.minor(lease.st_dev), lease.st_ino) in locks
+                            record["project"], record["kind"] = project_of(
+                                root / name / "checkout", repositories)
+                except (OSError, ws.WorkspaceError):
+                    pass
+                tasks.append(record)
+    except FileNotFoundError:
+        pass  # no workspace has been created yet
+    try:
+        projects = sorted(path.name for path in repositories.iterdir()
+                          if ws.TASK_ID.fullmatch(path.name) and path.is_dir() and not path.is_symlink())
+    except OSError:
+        pass
+    return projects, tasks
+
+
+class Collector:
+    """Successive samples; CPU figures are the difference between the last two."""
+
+    def __init__(self, ws, root, system=None):
+        self.ws, self.root, self.system = ws, root, system or System()
+        self.previous = None
+
+    def sample(self):
+        system = self.system
+        at = system.monotonic()
+        vm = vm_sample(system, self.root if self.root.exists() else self.root.anchor)
+        projects, tasks = task_inventory(self.ws, system, self.root)
+        text = system.systemctl(self.ws)
+        scopes = None if text is None else parse_scopes(text)
+        groups = {scope["cgroup"]: cgroup_sample(system, scope["cgroup"]) for scope in scopes or []}
+        processes = process_samples(system)
+        uid = os.getuid()
+        containers = {}
+        for key, process in processes.items():
+            process["class"], process["owner"] = classify(process, uid)
+            if process["class"] == "container" and process["owner"] not in containers:
+                containers[process["owner"]] = cgroup_sample(system, process["owner"])
+        current = {"at": at, "vm": vm, "groups": {**groups, **containers}, "processes": processes}
+        previous, self.previous = self.previous, current
+        elapsed = at - previous["at"] if previous else 0
+        vm["cpu_percent"] = cpu_percent(previous["vm"]["cpu_ticks"] if previous else None, vm["cpu_ticks"])
+
+        def group_cpu(path):
+            """Percent of one CPU; unknown until the same cgroup has been seen twice."""
+            before = previous["groups"].get(path) if previous else None
+            now = current["groups"][path]["cpu_usec"]
+            if not before or elapsed <= 0 or now is None or before["cpu_usec"] is None:
+                return None
+            return max(0.0, (now - before["cpu_usec"]) / (elapsed * 1e6) * 100)
+
+        for key, process in processes.items():
+            before = previous["processes"].get(key) if previous else None
+            process["cpu"] = None if not before or elapsed <= 0 else max(
+                0.0, (process["ticks"] - before["ticks"]) / system.ticks / elapsed * 100)
+
+        names = {task["name"] for task in tasks}
+        for scope in scopes or []:
+            if scope["task"] not in names:  # a scope whose directory is gone is still running
+                names.add(scope["task"])
+                tasks.append({"name": scope["task"], "state": "missing", "leased": None,
+                              "project": None, "kind": None})
+        for task in tasks:
+            mine = [scope for scope in scopes or [] if scope["task"] == task["name"]]
+            members = sorted((p for p in processes.values()
+                              if p["class"] == "lease" and p["owner"] == task["name"]),
+                             key=lambda p: p["rss"], reverse=True)
+            task["scopes"] = None if scopes is None else len(mine)
+            task["members"] = members
+            samples = [groups[scope["cgroup"]] for scope in mine]
+            task["processes"] = len(members) if mine else None
+            task["cpu"] = total([group_cpu(scope["cgroup"]) for scope in mine])
+            task["memory"] = total([sample["memory"] for sample in samples])
+            task["working_set"] = total([sample["working_set"] for sample in samples])
+            task["memory_limit"] = total([sample["memory_limit"] for sample in samples])
+            task["unlimited"] = any(sample["unlimited"] for sample in samples)
+            started = [scope["entered"] for scope in mine if scope["entered"] is not None]
+            task["duration"] = max(0.0, at - min(started)) if started else None
+
+        boxes = []
+        for path, sample in containers.items():
+            members = [p for p in processes.values() if p["class"] == "container" and p["owner"] == path]
+            boxes.append({"id": CONTAINER.match(path + "/")[2], "processes": len(members),
+                          "cpu": group_cpu(path), "memory": sample["memory"],
+                          "working_set": sample["working_set"], "memory_limit": sample["memory_limit"]})
+        outside = {}
+        for name in ("user", "system", "containers-helper"):
+            members = [p for p in processes.values() if p["class"] == name]
+            outside[name] = {
+                "processes": len(members), "rss": sum(p["rss"] for p in members),
+                "cpu": None if not previous else sum(p["cpu"] or 0 for p in members),
+                "top": sorted(members, key=lambda p: (p["cpu"] or 0, p["rss"]), reverse=True)[:5],
+            }
+        return {"vm": vm, "projects": projects, "tasks": tasks, "scopes_known": scopes is not None,
+                "containers": sorted(boxes, key=lambda box: box["id"]), "outside": outside}
+
+
+def total(values):
+    """A sum only when every part is known; a partial total would understate."""
+    return sum(values) if values and all(value is not None for value in values) else None
+
+
+class Storage:
+    """Disk use via du at low priority, away from the refresh loop."""
+
+    def __init__(self, ws, root):
+        self.ws, self.root = ws, root
+        self.sizes, self.measured_at = {}, None
+        self.child = None
+        self.wake = threading.Event()
+        self.stopped = False
+
+    def targets(self):
+        try:
+            names = os.listdir(self.root)
+        except OSError:
+            return
+        for name in sorted(names):
+            if self.ws.TASK_ID.fullmatch(name):
+                yield (name, "checkout"), [self.root / name / "checkout"]
+                yield (name, "cache"), [self.root / name / "cache", self.ws.short_temporary(self.root, name)]
+        try:
+            repositories = sorted((self.root / ".repositories").iterdir())
+        except OSError:
+            return
+        for path in repositories:
+            if self.ws.TASK_ID.fullmatch(path.name):
+                yield ("project:" + path.name, "objects"), [path]
+
+    def du(self, paths):
+        """Bytes allocated, or None when it could not be measured."""
+        present = [str(path) for path in paths if os.path.isdir(path) and not os.path.islink(path)]
+        if not present:
+            return 0
+        command = ["du", "-sxc", "-B1", "--", *present]
+        if shutil.which("nice"):
+            command = ["nice", "-n", "19", *command]
+        try:
+            self.child = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            output, _ = self.child.communicate(timeout=600)
+        except (OSError, subprocess.TimeoutExpired):
+            self.close_child()
+            return None
+        lines = output.strip().splitlines()
+        # Files vanish while builds run; du still totals what it saw.
+        return integer(lines[-1].split()[0]) if lines else None
+
+    def measure(self):
+        keys = set()
+        for key, paths in self.targets():
+            if self.stopped:
+                return
+            keys.add(key)
+            self.sizes[key] = self.du(paths)
+        for key in set(self.sizes) - keys:
+            del self.sizes[key]
+        self.measured_at = time.time()
+
+    def run(self):
+        while not self.stopped:
+            self.measure()
+            self.wake.wait(STORAGE_INTERVAL)
+            self.wake.clear()
+
+    def start(self):
+        threading.Thread(target=self.run, daemon=True).start()
+
+    def close_child(self):
+        child = self.child
+        if child and child.poll() is None:
+            child.kill()
+            child.wait()
+
+    def stop(self):
+        self.stopped = True
+        self.wake.set()
+        self.close_child()
+
+
+# --- Rendering -------------------------------------------------------------
+
+def size(value):
+    if value is None:
+        return "-"
+    for unit, scale in (("G", 1 << 30), ("M", 1 << 20), ("K", 1 << 10)):
+        if value >= scale:
+            return f"{value / scale:.1f}{unit}"
+    return f"{value}B"
+
+
+def percent(value):
+    return "-" if value is None else f"{value:.0f}%"
+
+
+def duration(seconds):
+    if seconds is None:
+        return "-"
+    seconds = int(seconds)
+    days, seconds = divmod(seconds, 86400)
+    hours, seconds = divmod(seconds, 3600)
+    minutes, seconds = divmod(seconds, 60)
+    if days:
+        return f"{days}d{hours:02}h"
+    return f"{hours}h{minutes:02}m" if hours else f"{minutes}m{seconds:02}s"
+
+
+def tokens(value):
+    for unit, scale in (("B", 10 ** 9), ("M", 10 ** 6), ("k", 10 ** 3)):
+        if value >= scale:
+            return f"{value / scale:.1f}{unit}"
+    return str(value)
+
+
+def table(headings, rows, right):
+    widths = [max(len(str(row[i])) for row in [headings, *rows]) for i in range(len(headings))]
+    return ["  ".join(str(cell).rjust(widths[i]) if i in right else str(cell).ljust(widths[i])
+                      for i, cell in enumerate(row)).rstrip() for row in [headings, *rows]]
+
+
+def usage_lines(devmon, found, now):
+    if found is None:
+        return ["  reading…"]
+    if not found:
+        return ["  No local Claude Code or Codex activity found."]
+    lines = []
+    for provider in found:
+        parts = []
+        for name, label in (("five_hour", "5h"), ("weekly", "week")):
+            value = provider["limits"][name]
+            state = devmon.window_state(value, now)
+            if state == "unavailable":
+                parts.append(f"{label} unavailable")
+                continue
+            seen = duration(max(0, now - value["observed_at"]))
+            if state == "expired":
+                parts.append(f"{label} unknown (reset since seen {seen} ago)")
+                continue
+            reset = time.strftime("%a %H:%M", time.localtime(value["resets_at"]))
+            mark = ", STALE" if state == "stale" else ""
+            parts.append(f"{label} {devmon.remaining_percent(value):.0f}% left, resets {reset}"
+                         f" (seen {seen} ago{mark})")
+        lines.append(f"  {provider['id'].title():<7}" + " · ".join(parts))
+        today = provider["tokens_today"]
+        lines.append("         today, observed here: " + (
+            "no tokens" if not today else
+            f"input {tokens(today['input'])} · output {tokens(today['output'])} · "
+            f"cache read {tokens(today['cache_read'])} · cache write {tokens(today['cache_write'])}"))
+    return lines
+
+
+def render(snapshot, storage, usage, devmon, now, interval=None):
+    vm = snapshot["vm"]
+    head = "Linux workspace monitor · " + time.strftime("%H:%M:%S", time.localtime(now))
+    if interval:
+        head += f" · every {interval:g}s · q quit · r remeasure disk"
+    share = lambda used, whole: "-" if used is None or not whole else f"{100 * used / whole:.0f}%"
+    lines = [head,
+             f"VM  CPU {percent(vm.get('cpu_percent'))} of {vm['cpus'] or '?'} CPUs · "
+             f"memory {size(vm['memory_used'])} / {size(vm['memory_total'])} "
+             f"({share(vm['memory_used'], vm['memory_total'])}) · "
+             f"disk {size(vm['disk_used'])} / {size(vm['disk_total'])} "
+             f"({share(vm['disk_used'], vm['disk_total'])})", ""]
+    sizes = storage.sizes if storage else {}
+
+    def disk(key):
+        if storage is None:
+            return "-"
+        return size(sizes[key]) if key in sizes else "…"
+
+    projects = [f"{clean(name)} (objects {disk(('project:' + name, 'objects'))})" for name in snapshot["projects"]]
+    lines.append("Registered projects: " + (", ".join(projects) or "none"))
+    leased = sum(1 for task in snapshot["tasks"] if task["leased"] or task["scopes"])
+    lines += ["", f"WORKSPACES  {len(snapshot['tasks'])} total, {leased} with a live lease or processes"]
+    if not snapshot["scopes_known"]:
+        lines.append("  systemd user manager unavailable: lease processes cannot be measured")
+    rows = []
+    for task in snapshot["tasks"]:
+        lease = "?" if task["leased"] is None else "held" if task["leased"] else "-"
+        if task["scopes"] and task["leased"] is False:
+            lease = "orphan"  # processes still running after the lease was dropped
+        limit = "none" if task["unlimited"] else size(task["memory_limit"])
+        project = task["project"] or "-"
+        if task["kind"] == "clone":
+            project += " (clone)"
+        rows.append([task["name"], clean(project), task["state"], lease,
+                     "-" if task["processes"] is None else task["processes"], percent(task["cpu"]),
+                     size(task["working_set"]), size(task["memory"]), limit, duration(task["duration"]),
+                     disk((task["name"], "checkout")), disk((task["name"], "cache"))])
+    if rows:
+        lines += ["  " + line for line in table(
+            ["TASK", "PROJECT", "STATE", "LEASE", "PROCS", "CPU", "WSET", "MEM", "LIMIT", "RUN", "CHECKOUT", "CACHE"],
+            rows, {4, 5, 6, 7, 8, 9, 10, 11})]
+    else:
+        lines.append("  No tasks. Create one with: ws start <project> <task>")
+    lines.append("  CPU: 100% is one CPU. MEM counts against LIMIT and includes file cache; WSET excludes inactive cache.")
+
+    members = [(task["name"], process) for task in snapshot["tasks"] for process in task["members"][:5]]
+    if members:
+        lines += ["", "LEASED PROCESSES  largest five per task, by resident memory"]
+        lines += ["  " + line for line in table(
+            ["TASK", "PID", "NAME", "CPU", "RSS"],
+            [[name, p["pid"], p["name"], percent(p["cpu"]), size(p["rss"])] for name, p in members], {1, 3, 4})]
+
+    lines += ["", "OUTSIDE TASK LEASES  not covered by task limits"]
+    if snapshot["containers"]:
+        lines += ["  " + line for line in table(
+            ["CONTAINER", "PROCS", "CPU", "WSET", "MEM", "LIMIT"],
+            [[box["id"], box["processes"], percent(box["cpu"]), size(box["working_set"]), size(box["memory"]),
+              size(box["memory_limit"])] for box in snapshot["containers"]], {1, 2, 3, 4, 5})]
+    else:
+        lines.append("  Containers: none running")
+    for key, label in (("user", "Your other processes"), ("containers-helper", "Container monitors"),
+                       ("system", "System processes")):
+        group = snapshot["outside"][key]
+        if not group["processes"]:
+            continue
+        line = f"  {label}: {group['processes']}, CPU {percent(group['cpu'])}, RSS sum {size(group['rss'])}"
+        if key == "user":
+            line += " · " + ", ".join(f"{p['name']} {size(p['rss'])}" for p in group["top"])
+        lines.append(line)
+
+    lines += ["", "PROVIDER USAGE  this guest only"]
+    lines += usage_lines(devmon, usage, now)
+    if storage is not None:
+        age = "measuring…" if storage.measured_at is None else f"measured {duration(now - storage.measured_at)} ago"
+        lines += ["", f"Checkout and cache sizes: {age}"]
+    return lines
+
+
+def fit(lines, width, height):
+    if len(lines) > height:
+        lines = lines[:height - 1] + [f"… {len(lines) - height + 1} more lines; enlarge the pane or use --once"]
+    return [line[:width] for line in lines]
+
+
+# --- Entry points ----------------------------------------------------------
+
+class Usage:
+    def __init__(self, devmon):
+        self.devmon, self.cache = devmon, devmon.LineCache()
+        self.value, self.at = None, 0.0
+
+    def get(self, now):
+        if now - self.at >= USAGE_INTERVAL:
+            self.value, self.at = self.devmon.providers(now=now, cache=self.cache), now
+        return self.value
+
+
+def once(ws, devmon, root, with_storage):
+    collector = Collector(ws, root)
+    collector.sample()
+    time.sleep(1)
+    snapshot = collector.sample()
+    storage = None
+    if with_storage:
+        storage = Storage(ws, root)
+        storage.measure()
+    now = time.time()
+    print("\n".join(render(snapshot, storage, devmon.providers(now=now), devmon, now)))
+    return 0
+
+
+def live(ws, devmon, root, interval, with_storage):
+    collector, usage = Collector(ws, root), Usage(devmon)
+    storage = Storage(ws, root) if with_storage else None
+    keyboard = sys.stdin.fileno()
+    saved = termios.tcgetattr(keyboard)
+    stopping = []
+    previous = {number: signal.signal(number, lambda *_: stopping.append(True))
+                for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        tty.setcbreak(keyboard)
+        sys.stdout.write("\x1b[?1049h\x1b[?25l")
+        collector.sample()
+        if storage:
+            storage.start()
+        wait = min(1.0, interval)
+        while not stopping:
+            if select.select([keyboard], [], [], wait)[0]:
+                key = os.read(keyboard, 1)
+                if key in (b"q", b"Q", b""):
+                    break
+                if key == b"r" and storage:
+                    storage.wake.set()
+            if stopping:
+                break
+            now = time.time()
+            snapshot = collector.sample()
+            terminal = shutil.get_terminal_size()
+            lines = fit(render(snapshot, storage, usage.get(now), devmon, now, interval),
+                        terminal.columns, terminal.lines)
+            sys.stdout.write("\x1b[H" + "\x1b[K\n".join(lines) + "\x1b[K\x1b[J")
+            sys.stdout.flush()
+            wait = interval
+    finally:
+        if storage:
+            storage.stop()
+        sys.stdout.write("\x1b[?25h\x1b[?1049l")
+        sys.stdout.flush()
+        termios.tcsetattr(keyboard, termios.TCSADRAIN, saved)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+    return 0
+
+
+def aggregate(ws, devmon, root, since=None, system=None, pause=0.5):
+    """Totals only: no task, project, process, path or container names leave the guest."""
+    collector = Collector(ws, root, system)
+    collector.sample()
+    time.sleep(pause)
+    snapshot = collector.sample()
+    now = time.time()
+    vm = snapshot["vm"]
+    known = snapshot["scopes_known"]
+    return devmon.document(
+        "linux-vm", devmon.providers(now=now, since=since), now,
+        vm={key: vm.get(key) for key in
+            ("cpu_percent", "cpus", "memory_used", "memory_total", "disk_used", "disk_total")},
+        workspaces={
+            "projects": len(snapshot["projects"]),
+            "tasks": len(snapshot["tasks"]),
+            "active": sum(1 for task in snapshot["tasks"] if task["leased"] or task["scopes"]) if known else None,
+            "containers": len(snapshot["containers"]),
+        })
+
+
+def top(ws, devmon, args, root):
+    if args.once or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return once(ws, devmon, root, not args.no_storage)
+    return live(ws, devmon, root, args.interval, not args.no_storage)
+
+
+def metrics(ws, devmon, args, root):
+    json.dump(aggregate(ws, devmon, root, since=args.since), sys.stdout, allow_nan=False)
+    print()
+    return 0
