@@ -27,6 +27,8 @@ make macos
 exec zsh -l
 ```
 
+On macOS 26+, the personal profile also includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`.
+
 Use a reviewed revision. Personal installs OrbStack and OpenTofu; work installs Terraform, with optional company-approved applications. No package is automatically uninstalled. See [application choices](docs/applications.md) and [reset/recovery](docs/reset.md).
 
 ## 2. Git on Mac
