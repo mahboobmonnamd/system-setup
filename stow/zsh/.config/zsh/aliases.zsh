@@ -8,10 +8,17 @@ alias ...='cd ../..'
 alias ....='cd ../../..'
 
 # --- eza views (ls itself stays untouched) ---------------------------------
+if (( $+commands[eza] )); then
 alias ll='eza -la --icons --group-directories-first --git'  # long + hidden + git
 alias la='eza -a --icons --group-directories-first'         # all, short
 alias lt='eza --tree --level=2 --icons'                     # tree, 2 levels
 alias lta='eza --tree --level=2 --icons -a'                 # tree + hidden
+else
+  alias ll='ls -la'
+  alias la='ls -a'
+  (( ! $+commands[tree] )) || alias lt='tree -L 2'
+  (( ! $+commands[tree] )) || alias lta='tree -a -L 2'
+fi
 
 # --- Pretty printers (own names) -------------------------------------------
 alias json='jq .'
@@ -46,7 +53,7 @@ alias hksv='herdr server stop'          # stop server (all panes; ≈ tksv)
 alias hrs='herdr server'                # server subcommands
 alias hrr='herdr server reload-config'  # after editing ~/.config/herdr/config.toml
 alias herdrconf='$EDITOR ~/.config/herdr/config.toml'
-alias cmuxconf='$EDITOR ~/.config/cmux/cmux.json'
+[[ $OSTYPE != darwin* ]] || alias cmuxconf='$EDITOR ~/.config/cmux/cmux.json'
 
 # --- Git (gst/gco/glog are not system commands, safe as new names) ---------
 alias gst='git status -sb'
@@ -95,10 +102,12 @@ alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
 # Extra git helpers (gco-fzf, gbd-fzf, gpr, gundo, gstats) live in functions.zsh
 
 # Isolated guest shortcuts (run from plain cmux, not host Herdr).
+if [[ $OSTYPE == darwin* ]]; then
 alias devshell='devctl shell'
 alias devstatus='devctl status'
 alias devlist='LIMA_HOME="$HOME/.devbox/lima" limactl list'
 alias devup='devctl up'
 alias devqualify='devctl qualify'
+fi
 alias functionconfig='$EDITOR ~/.config/zsh/functions.zsh'
 alias exportconfig='$EDITOR ~/.config/zsh/exports.zsh'

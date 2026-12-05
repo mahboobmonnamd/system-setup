@@ -164,6 +164,7 @@ hr() {
   fi
 }
 
+if [[ $OSTYPE == darwin* ]]; then
 # --- Obsidian notes vault (override paths in env.local.zsh) -------------------
 : "${OBSIDIAN_VAULT:=$HOME/Documents/Notes}"
 : "${OBSIDIAN_DAILY_DIR:=Daily}"
@@ -204,3 +205,5 @@ devctl() {
   fi
   "$setup/scripts/devctl" "$@"
 }
+
+fi
