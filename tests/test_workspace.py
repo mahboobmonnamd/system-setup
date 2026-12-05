@@ -272,6 +272,45 @@ subprocess.run(["git", "diff", "--check"], check=True)
         self.assertIn('return "baseline"', (self.repo / "src/message.py").read_text())
 
 
+class RegisteredRepositoryTests(WorkspaceFixture):
+    def test_registered_tasks_share_objects_but_not_working_files(self):
+        self.cli("register", "project", self.repo)
+        self.assertIn("project", self.cli("repos"))
+        a = Path(self.cli("start", "project", "one"))
+        b = Path(self.cli("start", "project", "two"))
+        self.assertTrue((a / ".git").is_file())
+        self.assertEqual(self.git(a, "rev-parse", "--git-common-dir"),
+                         self.git(b, "rev-parse", "--git-common-dir"))
+        self.assertEqual(self.git(a, "branch", "--show-current"), "workspace/one")
+        (a / "tracked").write_text("changed")
+        self.assertEqual((b / "tracked").read_text(), "baseline")
+        self.cli("run", "one", "--", "true")
+        self.cli("finish", "one")
+        self.cli("clean", "--min-age-days", "0")
+        self.assertEqual((a / "tracked").read_text(), "changed")
+        self.assertEqual(self.git(b, "status", "--porcelain"), "")
+        self.assertNotIn(".repositories", self.cli("list"))
+
+    def test_clone_option_and_legacy_checkout_are_preserved(self):
+        old = self.start("old")
+        self.cli("register", "project", self.repo)
+        clone = Path(self.cli("start", "project", "independent", "--clone"))
+        self.assertTrue((clone / ".git").is_dir())
+        self.assertTrue((old / ".git").is_dir())
+        self.cli("run", "old", "--", "true")
+        self.cli("register", "project", self.repo, success=False)
+        self.cli("start", "unknown", "missing", success=False)
+
+    def test_fetch_picks_latest_remote_branch_and_export_refuses_linked_tree(self):
+        self.cli("register", "project", self.repo)
+        self.git(self.repo, "switch", "-c", "topic")
+        (self.repo / "tracked").write_text("new")
+        self.git(self.repo, "commit", "-am", "Update")
+        checkout = Path(self.cli("start", "project", "fresh", "--ref", "topic"))
+        self.assertEqual((checkout / "tracked").read_text(), "new")
+        self.cli("export", "fresh", success=False)
+
+
 class ProcessControlTests(WorkspaceFixture):
     """Fake systemd user manager: records scope launches and tracks unit state files."""
 

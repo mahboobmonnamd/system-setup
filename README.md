@@ -12,7 +12,7 @@ Terminal-first Apple Silicon Mac setup for human development and isolated AI cod
 - [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
 - [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
 
-Use only a reviewed, merged revision of this repository. While PR #13 is open, a normal clone of main does **not** contain the new setup. Do not erase relying on an unmerged branch or green CI alone.
+Use only a reviewed, merged revision of this repository. Do not erase relying on an unmerged branch or green CI alone.
 
 ## 1. Clean Mac prerequisites
 
@@ -48,7 +48,52 @@ exec zsh -l
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
-Open cmux from Applications; use a plain cmux tab for guest access (never a host Herdr pane). Verify light appearance, font, blue underlined suggestions, MAC prompt and separator. On a personal Mac open OrbStack once and complete its setup, open Loop and grant only its required Accessibility permission, and sign into the applications you use. Restore documents selectively, not old system settings wholesale. Review the manual checklist printed by `make macos` (firewall, FileVault, security updates, lock screen, sharing, login items). Log out/in if needed. Optional Touch ID for sudo: `make touchid`. On personal Macs with macOS Tahoe 26.1 or later, set System Settings → Spotlight → Clipboard history to 7 days. This is a manual preference, not a guest clipboard permission. Avoid retaining secrets; clear clipboard history after accidental sensitive copies. On work Macs follow employer retention policy.
+### Optional Mac preferences
+
+Run after installing your chosen application profile. The default `make macos` preserves pinned Dock apps. Choose the options you want:
+
+| Command | Effect |
+|---|---|
+| `CURATED_DOCK=1 make macos` | Replace pinned apps with installed cmux, Brave, Obsidian, Bitwarden, OrbStack and System Settings; back up existing Dock settings |
+| `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
+| `CURATED_DOCK=1 HOT_CORNERS=1 make macos` | Apply both options |
+| `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true make macos` | Example custom Dock appearance; defaults are size 56, bottom, no autohide |
+| `SCREENSHOT_TARGET=file make macos` | Save screenshots to ~/Screenshots instead of clipboard; verify in Screenshot Options |
+| `make touchid` | Optional Touch ID for sudo |
+
+These commands rerun general macOS preferences; no applications are uninstalled. Log out and back in if necessary.
+
+### Manual macOS checklist
+
+- [ ] Appearance: Light, not Auto; adjust display/accessibility text size.
+- [ ] Network → Firewall: turn on; review incoming exceptions.
+- [ ] Privacy & Security: FileVault on; review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only for specific needs.
+- [ ] Lock Screen: require password immediately after sleep/screensaver; choose a practical idle timeout.
+- [ ] General → Software Update: enable automatic security/system data updates.
+- [ ] General → Sharing: turn off Remote Login, Screen Sharing and other unneeded services.
+- [ ] General → Login Items & Extensions: keep only needed background items.
+- [ ] Spotlight: on personal Macs with Tahoe 26.1+, enable clipboard history and select 7 days. Clear history after accidental secret copies; work Macs follow employer policy. This does not change terminal clipboard permissions.
+- [ ] Battery: select 80% charge limit where supported (Apple Silicon, Tahoe 26.4+), otherwise optimized charging.
+- [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
+- [ ] Menu Bar / Control Center: verify battery percentage, Wi-Fi and essential items.
+- [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).
+- [ ] Finder: add Developer, Documents, Downloads and Screenshots to Favorites.
+- [ ] Focus / Notifications: configure Development, Meetings and Personal as desired; retain urgent contacts and calendar reminders.
+- [ ] Spotlight search privacy: exclude only known disposable caches if necessary, not the entire home or Developer directory.
+- [ ] Browser: separate personal and development profiles; do not store agent credentials in personal browser profiles.
+
+### First launch checklist
+
+- [ ] cmux: open from Applications; verify light theme, font, MAC prompt, separator and blue underlined suggestions. Use a plain cmux tab for guest access, never host Herdr.
+- [ ] OrbStack (personal): complete initial setup and verify Docker access.
+- [ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
+- [ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.
+- [ ] Obsidian (personal): open or selectively restore your vault.
+- [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
+- [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
+
+Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents, tmux and additional clipboard managers remain optional, not prerequisites.
+
 
 ```sh
 brew --version
@@ -121,6 +166,10 @@ DEVBOX_GITHUB_OWNER=OWNER gh auth status
 
 Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
 
+### Codex first-login notice
+
+On Codex 0.174.0, `Running without the shared background server: GCP sign-in requires embedded mode` can appear during initial onboarding when no authentication is saved and the provider setup wizard is enabled. It is not a daemon failure or a requirement to use Google Cloud. Complete ChatGPT sign-in with `codex login --device-auth`, check `codex login status`, then launch plain `codex` and check `/status`. Do not disable the daemon merely to suppress this notice. If normal startup still fails after login, record the exact error and version. [Version-specific startup implementation](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/startup_orchestration.rs).
+
 ### Renew expired credentials
 
 | Symptom | Recovery |
@@ -172,7 +221,27 @@ git switch -c feature/task-one
 claude
 ```
 
-Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For task leases/resource limits and disposable caches see [operating guide](docs/operating-guide.md). Ordinary checkouts require their own backups. Use standard agent permissions first.
+Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For autonomous implementation and review, prefer managed task worktrees: register each repository once, then create a task using `ws start REPOSITORY TASK`. Follow the [workspace setup and usage guide](docs/guest-workspace.md), including the linked-worktree backup limitation. `ws` and `workspace` are installed automatically by `devshell`; the original `guest-workspace` command remains supported. Ordinary checkouts are useful for manual exploration. Ordinary checkouts require their own backups. Use standard agent permissions first.
+
+### Managed workspace quick start
+
+```text
+ws register <project> <repository-url>
+ws start <project> <task>
+ws run <task> -- <command>
+```
+
+Replace the angle-bracket placeholders; do not type the brackets. `<project>` is a short alias you choose, `<repository-url>` is the GitHub HTTPS clone URL (format: `https://github.com/OWNER/REPO.git`), `<task>` is a unique task name, and `<command>` is the program to run.
+
+Example:
+
+```sh
+ws register nerik https://github.com/seyal-org/nerik.git
+ws start nerik feature-one
+ws run feature-one -- claude
+```
+
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; for live resource usage use `systemd-cgtop` inside Linux. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 

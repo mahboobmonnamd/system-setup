@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manage independent guest task checkouts and disposable caches."""
+"""Manage registered Git repositories, task worktrees and disposable caches."""
 
 import argparse
 from contextlib import contextmanager
@@ -176,7 +176,90 @@ def discard_temporary(root, name):
         shutil.rmtree(path, ignore_errors=True)
 
 
+def git_env():
+    env = os.environ.copy()
+    for name in GIT_LOCATION_VARIABLES:
+        env.pop(name, None)
+    return env
+
+
+def git_checked(command, *, capture=False):
+    result = subprocess.run(["git", *command], env=git_env(),
+                            stdout=subprocess.PIPE if capture else sys.stderr, text=True)
+    if result.returncode:
+        raise WorkspaceError("Git operation failed; inspect the preceding diagnostic")
+    return result.stdout.strip() if capture else None
+
+
+@contextmanager
+def registry(root, root_fd):
+    # Hidden reserved directory cannot collide with valid task names.
+    mkdir(".repositories", root_fd)
+    with directory(".repositories", root_fd) as repos, lease(repos, "repository registry", wait=True):
+        yield root / ".repositories"
+
+
+def register(args, root, root_fd):
+    with registry(root, root_fd) as repos:
+        target = repos / args.name
+        if os.path.lexists(target):
+            raise WorkspaceError(f"Repository {args.name} is already registered or incomplete")
+        # A normal no-checkout clone retains remote-tracking refs and push semantics.
+        git_checked(["clone", "--no-local", "--no-checkout", "--", args.url, str(target)])
+    print(target)
+    return 0
+
+
+def repositories(root, root_fd):
+    with registry(root, root_fd) as repos:
+        for path in sorted(repos.iterdir()):
+            if TASK_ID.fullmatch(path.name) and path.is_dir() and not path.is_symlink():
+                print(path.name, path, sep="\t")
+    return 0
+
+
+def linked_start(args, root, root_fd):
+    with registry(root, root_fd) as repos:
+        repo = repos / args.repo
+        if not repo.is_dir() or repo.is_symlink():
+            raise WorkspaceError(f"Unknown repository {args.repo}; register it first")
+        # Fetch on task creation, without changing the registered clone's branch.
+        git_checked(["-C", str(repo), "fetch", "--prune", "origin"])
+        ref = args.ref or "refs/remotes/origin/HEAD"
+        if args.ref and not args.ref.startswith("refs/"):
+            candidate = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify",
+                                        "--quiet", "--end-of-options",
+                                        f"refs/remotes/origin/{ref}^{{commit}}"],
+                                       env=git_env(), capture_output=True, text=True)
+            if candidate.returncode == 0:
+                ref = f"refs/remotes/origin/{ref}"
+        commit = git_checked(["-C", str(repo), "rev-parse", "--verify",
+                              "--end-of-options", ref + "^{commit}"], capture=True)
+        checkout = root / args.task / "checkout"
+        os.mkdir(args.task, 0o700, dir_fd=root_fd)
+        with directory(args.task, root_fd) as task, lease(task, args.task, wait=True):
+            # A unique branch is created immediately; never force or reuse an existing branch.
+            git_checked(["-C", str(repo), "worktree", "add", "-b", f"workspace/{args.task}",
+                         str(checkout), commit])
+            mark("active", task)
+        print(checkout)
+    return 0
+
+
 def start(args, root, root_fd):
+    # Old URL/path invocations remain independent clones. Registered aliases default to worktrees.
+    if TASK_ID.fullmatch(args.repo) and not args.clone:
+        return linked_start(args, root, root_fd)
+    if args.clone and TASK_ID.fullmatch(args.repo):
+        with registry(root, root_fd) as repos:
+            repo = repos / args.repo
+            if not repo.is_dir() or repo.is_symlink():
+                raise WorkspaceError(f"Unknown repository {args.repo}")
+            args.repo = git_checked(["-C", str(repo), "remote", "get-url", "origin"], capture=True)
+    return clone_start(args, root, root_fd)
+
+
+def clone_start(args, root, root_fd):
     checkout = root / args.task / "checkout"
     os.mkdir(args.task, 0o700, dir_fd=root_fd)
     with directory(args.task, root_fd) as task, lease(task, args.task, wait=True) as lock:
@@ -198,7 +281,12 @@ def start(args, root, root_fd):
 def registered_worktrees(checkout):
     """Existing linked worktrees, read from Git's own records rather than by running Git,
     so a damaged repository cannot hide one from cleanup. Unreadable records refuse."""
-    records = checkout / ".git" / "worktrees"
+    gitdir = checkout / ".git"
+    if gitdir.is_file() and not gitdir.is_symlink():
+        # Linked worktrees keep records in the shared common directory.
+        common = git_checked(["-C", str(checkout), "rev-parse", "--git-common-dir"], capture=True)
+        gitdir = (checkout / common).resolve()
+    records = gitdir / "worktrees"
     if not os.path.lexists(records):
         return []
     if records.is_symlink() or not records.is_dir():
@@ -294,7 +382,7 @@ def task_names(root_fd):
 
 def list_tasks(root, root_fd):
     # Entries that are not tasks are shown too, so nothing in the root uses space unseen.
-    for name in sorted(set(os.listdir(root_fd)) - set(task_names(root_fd))):
+    for name in sorted(set(os.listdir(root_fd)) - set(task_names(root_fd)) - {".repositories"}):
         print(name, "unmanaged", root / name, sep="\t")
     for name in task_names(root_fd):
         info = entry(name, root_fd)
@@ -405,7 +493,7 @@ def export(args, root, task):
 
 
 HELP = """
-Each task is an independent clone with its own disposable cache. A run holds an exclusive
+Registered repositories share Git objects through task worktrees; legacy URL/path tasks\nare independent clones. Each task has its own disposable cache. A run holds an exclusive
 lease in its own systemd scope, limited to 75% of guest memory and 8192 processes, and
 sends build and cache output to the task's cache. Containers and user services run outside
 that scope. Nothing deletes a checkout. finish, clean and export refuse while a task is in
@@ -419,10 +507,15 @@ def parse_args():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     commands = parser.add_subparsers(dest="action", required=True)
-    start_parser = commands.add_parser("start", help="clone a repository into a new task and print its path")
+    register_parser = commands.add_parser("register", help="register a repository once")
+    register_parser.add_argument("name", type=task_id)
+    register_parser.add_argument("url")
+    commands.add_parser("repos", help="list registered repositories")
+    start_parser = commands.add_parser("start", help="create a task from a registered repository or legacy clone URL")
     start_parser.add_argument("repo")
     start_parser.add_argument("task", type=task_id)
-    start_parser.add_argument("--ref", help="branch or tag to clone")
+    start_parser.add_argument("--ref", help="starting branch or tag (commit also supported for worktrees)")
+    start_parser.add_argument("--clone", action="store_true", help="use an independent clone instead of a worktree")
     run_parser = commands.add_parser("run", help="run one foreground command in the task: run TASK -- COMMAND")
     run_parser.add_argument("task", type=task_id)
     run_parser.add_argument("command", nargs=argparse.REMAINDER)
@@ -444,6 +537,10 @@ def main():
     try:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         with directory(root) as root_fd:
+            if args.action == "register":
+                return register(args, root, root_fd)
+            if args.action == "repos":
+                return repositories(root, root_fd)
             if args.action == "start":
                 return start(args, root, root_fd)
             if args.action == "list":
