@@ -779,8 +779,8 @@ print(*map(int, subprocess.check_output(
             print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
                   "use it. See docs/reset.md before deleting it.")
 
-    def metrics(self, since=None):
-        """Aggregate guest totals for the desktop monitor.
+    def metrics(self, since=None, task_names=False):
+        """Aggregate guest totals for the desktop monitor, and task names only on request.
 
         Read-only and unlocked, so polling never blocks up or stop. It starts nothing,
         sends no credential and runs one fixed command as the unprivileged account.
@@ -800,11 +800,14 @@ print(*map(int, subprocess.check_output(
                        "/usr/bin/python3", "-I", "/usr/local/bin/guest-workspace", "metrics"]
             if since is not None:
                 command += ["--since", str(since)]
+            if task_names:
+                command.append("--task-names")
             result = self.lima(*self.admin_args(*command), capture=True, capture_stderr=True, timeout=30)
             shared = monitor_format()
             if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
                 return {"status": "unavailable"}
-            return {"status": "ok", "snapshot": shared.sanitize_guest(json.loads(result.stdout), time.time())}
+            report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
+            return {"status": "ok", "snapshot": report}
         except (HostError, OSError, ValueError, RecursionError,
                 subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return {"status": "unavailable"}
@@ -822,7 +825,7 @@ print(*map(int, subprocess.check_output(
         if not profiles:
             print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
 
-    def dispatch(self, action, args, task=None, force=False, destination=None, since=None):
+    def dispatch(self, action, args, task=None, force=False, destination=None, since=None, task_names=False):
         if action == "up":
             self.up()
             return 0
@@ -833,7 +836,7 @@ print(*map(int, subprocess.check_output(
             self.status()
             return 0
         if action == "metrics":
-            print(json.dumps(self.metrics(since)))
+            print(json.dumps(self.metrics(since, task_names)))
             return 0
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
@@ -894,6 +897,7 @@ def parse_args(argv):
                       help="end every open guest session, killing the guest if it does not shut down")
     metrics = subcommands.add_parser("metrics", help="print aggregate guest metrics as JSON; starts nothing")
     metrics.add_argument("--since", type=int, help="count today's tokens from this Unix time")
+    metrics.add_argument("--task-names", action="store_true", help="also list active tasks by name")
     run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
                                  help="attach the terminal to one leased task command")
     run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
@@ -949,7 +953,7 @@ def main(argv):
     with vm.lock(parsed.action, force=force):
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination,
-                           since=getattr(parsed, "since", None))
+                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False))
 
 
 if __name__ == "__main__":

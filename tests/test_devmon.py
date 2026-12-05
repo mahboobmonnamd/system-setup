@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import select
 import shlex
 import signal
@@ -76,6 +77,12 @@ class Temporary(unittest.TestCase):
 
 class UsageTests(Temporary):
     def test_unused_providers_are_omitted(self):
+        self.assertEqual(devmon.providers(self.paths, now=NOW, since=SINCE), [])
+
+    def test_a_provider_without_any_reading_is_hidden(self):
+        path = self.paths["codex"] / "sessions/rollout-empty.jsonl"
+        lines(path, {"timestamp": stamp(NOW - 5), "type": "event_msg", "payload": {
+            "type": "token_count", "info": None, "rate_limits": {"limit_id": "premium"}}})
         self.assertEqual(devmon.providers(self.paths, now=NOW, since=SINCE), [])
 
     def test_claude_tokens_count_each_response_once_across_files_and_reads(self):
@@ -456,6 +463,36 @@ class MonitorTests(Temporary):
         git.unlink()
         git.write_text("#" * top.GIT_FILE_LIMIT + '\n[remote "origin"]\n url = https://x/late.git\n')
         self.assertEqual(top.project_of(self.root / "alpha/checkout", self.root), (None, "clone"))
+
+    def test_containers_are_named_and_podman_is_asked_once(self):
+        system = FakeSystem(self.base, self.units)
+        calls = []
+        system.container_names = lambda: calls.append(1) or {"ab" * 6: "postgres-dev"}
+        collector = top.Collector(workspace, self.root, system, with_names=True)
+        collector.sample()
+        snapshot = collector.sample()
+        self.assertEqual((snapshot["containers"][0]["name"], len(calls)), ("postgres-dev", 1))
+        self.assertIn("postgres-dev", "\n".join(top.render(snapshot, None, [], devmon, NOW)))
+
+    def test_totals_never_ask_podman_and_list_tasks_only_on_request(self):
+        system = FakeSystem(self.base, self.units)
+        system.container_names = lambda: self.fail("podman was asked")
+        with patch.object(devmon, "providers", return_value=[]):
+            report = top.aggregate(workspace, devmon, self.root, system=system, pause=0, task_names=True)
+        self.assertEqual([task["name"] for task in report["active_tasks"]], ["alpha"])
+        self.assertNotIn("beta", json.dumps(report))
+
+    def test_meters_warn_in_text_and_colour_does_not_change_the_text(self):
+        found = [{"id": "claude", "tokens_today": None, "limits": {
+            "five_hour": devmon.window(96, NOW + 600, NOW), "weekly": devmon.window(85, NOW + 600, NOW)}}]
+        plain = top.usage_lines(devmon, found, NOW)
+        self.assertIn("4% left", plain[0])
+        self.assertIn("at or below 5%", plain[0])
+        self.assertIn("at or below 20%", plain[1])
+        painted = top.colorize(plain)
+        self.assertIn("\x1b[31m", painted[0])
+        self.assertIn("\x1b[33m", painted[1])
+        self.assertEqual([re.sub(r"\x1b\[[0-9;]*m", "", line) for line in painted], plain)
 
     def test_unlimited_containers_say_none(self):
         row = next(line for line in top.render(self.collect(), None, [], devmon, NOW) if "ab" * 6 in line)

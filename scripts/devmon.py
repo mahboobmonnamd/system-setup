@@ -15,6 +15,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shlex
 import stat
 import subprocess
@@ -40,6 +41,9 @@ GUEST_TIMEOUT = 45
 GUEST_STATUSES = ("ok", "not_configured", "not_created", "stopped", "needs_provisioning", "unavailable")
 VM_FIELDS = ("cpus", "memory_used", "memory_total", "disk_used", "disk_total")
 WORKSPACE_FIELDS = ("projects", "tasks", "active", "containers")
+TASK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")  # TASK_ID in workspace.py
+TASK_FIELDS = ("memory", "memory_limit", "processes", "duration")
+TASK_LIMIT = 20
 ALERT_THRESHOLDS = (20, 5)  # percent remaining
 SAME_WINDOW = 15 * 60  # reported reset times of one window may differ slightly
 
@@ -434,7 +438,7 @@ def codex_tokens(config, since, cache):
 # --- Shared format ---------------------------------------------------------
 
 def providers(paths=None, now=None, since=None, cache=None):
-    """Providers with something observed on this machine; unused ones are omitted."""
+    """Providers with a limit or token reading on this machine; others are omitted."""
     paths = paths or locations()
     now = time.time() if now is None else now
     since = midnight(now) if since is None else since
@@ -443,11 +447,9 @@ def providers(paths=None, now=None, since=None, cache=None):
     for name in PROVIDERS:
         if name == "claude":
             limits, tokens = claude_limits(paths["state"], now), claude_tokens(paths["claude"], since, cache)
-            used = (paths["claude"] / "projects", "*.jsonl")
         else:
             limits, tokens = codex_limits(paths["codex"], now), codex_tokens(paths["codex"], since, cache)
-            used = (paths["codex"] / "sessions", "rollout-*.jsonl")
-        if tokens or any(limits.values()) or recent_files(used[0], used[1], now - KEEP_OBSERVATIONS):
+        if tokens or any(limits.values()):
             found.append({"id": name, "limits": limits, "tokens_today": tokens})
     return found
 
@@ -458,7 +460,19 @@ def document(kind, found, now, **extra):
 
 # --- Mac side: guest totals, merging and alerts ----------------------------
 
-def sanitize_guest(value, received_at):
+def active_tasks(value):
+    """Task rows, accepted only when the user asked for names."""
+    rows = []
+    for item in (value if isinstance(value, list) else [])[:TASK_LIMIT]:
+        item = mapping(item)
+        name = item.get("name")
+        if isinstance(name, str) and TASK_NAME.fullmatch(name):
+            rows.append({"name": name, "cpu_percent": number(item.get("cpu_percent"), 100000),
+                         **{field: count(item.get(field)) for field in TASK_FIELDS}})
+    return rows
+
+
+def sanitize_guest(value, received_at, task_names=False):
     """Rebuild a guest report from known numeric fields; no guest text survives.
 
     Observation times are moved onto this machine's clock using the report's own age.
@@ -495,7 +509,9 @@ def sanitize_guest(value, received_at):
         found[name] = {"id": name, "limits": limits, "tokens_today": tokens}
     vm = mapping(value.get("vm"))
     workspaces = mapping(value.get("workspaces"))
+    extra = {"active_tasks": active_tasks(value.get("active_tasks"))} if task_names else {}
     return {
+        **extra,
         "schema": SCHEMA, "kind": "linux-vm", "generated_at": int(received_at),
         "providers": [found[name] for name in PROVIDERS if name in found],
         "vm": {"cpu_percent": number(vm.get("cpu_percent"), 100),
@@ -504,12 +520,15 @@ def sanitize_guest(value, received_at):
     }
 
 
-def query_guest(devctl, since, now):
+def query_guest(devctl, since, now, task_names=False):
     """(status, report). The Mac asks; the guest cannot push anything."""
     if devctl is None:
         return "not_configured", None
     try:
-        result = subprocess.run([sys.executable, "-I", str(devctl), "metrics", "--since", str(since)],
+        command = [sys.executable, "-I", str(devctl), "metrics", "--since", str(since)]
+        if task_names:
+            command.append("--task-names")
+        result = subprocess.run(command,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=GUEST_TIMEOUT)
         if result.returncode or len(result.stdout) > GUEST_OUTPUT_LIMIT:
             return "unavailable", None
@@ -517,7 +536,7 @@ def query_guest(devctl, since, now):
         status = reply.get("status")
         if status not in GUEST_STATUSES:
             return "unavailable", None
-        return status, sanitize_guest(reply.get("snapshot"), now) if status == "ok" else None
+        return status, sanitize_guest(reply.get("snapshot"), now, task_names) if status == "ok" else None
     except (OSError, subprocess.TimeoutExpired, ValueError, RecursionError):
         return "unavailable", None
 
@@ -575,15 +594,16 @@ def alerts(merged, memory):
     return due
 
 
-def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None):
+def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None, task_names=False):
     """What the desktop widget displays. The state file holds numbers only."""
     now = int(time.time() if now is None else now)
     since = midnight(now)
     memory = load_json(state_file) if state_file else {}
     native = providers(paths=paths, now=now, since=since, cache=cache)
-    status, guest = query_guest(devctl, since, now)
+    status, guest = query_guest(devctl, since, now, task_names)
     if guest:
-        memory["guest"] = guest
+        # Task rows are shown while current and never stored.
+        memory["guest"] = {key: value for key, value in guest.items() if key != "active_tasks"}
     elif status == "not_created":
         memory.pop("guest", None)  # a deleted guest has nothing left to report
     last = None
@@ -610,6 +630,7 @@ def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None
     return {
         "schema": SCHEMA, "kind": "host", "generated_at": now, "providers": merged, "alerts": due,
         "guest": {"status": status, "vm": guest and guest["vm"], "workspaces": guest and guest["workspaces"],
+                  "active_tasks": guest and guest.get("active_tasks"),
                   "last_report_at": reported and reported["generated_at"]},
     }
 
@@ -722,6 +743,7 @@ def main(argv=None):
     change = setup.add_mutually_exclusive_group()
     change.add_argument("--remove", action="store_true", help="remove it, if it is still ours")
     change.add_argument("--once", action="store_true", help="never add it again after the first time")
+    combined.add_argument("--task-names", action="store_true", help="also list active VM tasks by name")
     args = parser.parse_args(argv)
     if args.action == "configure-statusline":
         line = args.line or f"/usr/bin/python3 -I {shlex.quote(str(args.script.absolute()))} statusline"
@@ -734,7 +756,8 @@ def main(argv=None):
     if args.action == "statusline":
         return statusline(args)
     if args.action == "snapshot":
-        json.dump(host_snapshot(devctl=args.devctl, state_file=args.state), sys.stdout, allow_nan=False)
+        report = host_snapshot(devctl=args.devctl, state_file=args.state, task_names=args.task_names)
+        json.dump(report, sys.stdout, allow_nan=False)
         print()
         return 0
     now = time.time()

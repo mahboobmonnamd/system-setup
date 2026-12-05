@@ -82,7 +82,16 @@ struct Guest: Decodable {
     let status: String
     let vm: Machine?
     let workspaces: Workspaces?
+    let active_tasks: [ActiveTask]?
     let last_report_at: Double?
+}
+
+struct ActiveTask: Decodable {
+    let name: String
+    let cpu_percent: Double?
+    let memory: Double?
+    let memory_limit: Double?
+    let duration: Double?
 }
 
 struct Machine: Decodable {
@@ -96,6 +105,7 @@ struct Machine: Decodable {
 struct Workspaces: Decodable {
     let tasks: Int?
     let active: Int?
+    let containers: Int?
 }
 
 // MARK: - Text
@@ -166,8 +176,10 @@ func guestText(_ snapshot: Snapshot, now: Date) -> String {
     case "ok":
         let cpu = guest.vm?.cpu_percent.map { "\(Int($0.rounded()))%" } ?? "–"
         let active = guest.workspaces?.active.map(String.init) ?? "–"
+        let containers = guest.workspaces?.containers.map(String.init) ?? "–"
         return "Linux VM · CPU \(cpu) · memory \(gigabytes(guest.vm?.memory_used)) of \(gigabytes(guest.vm?.memory_total))\n"
-            + "disk \(gigabytes(guest.vm?.disk_used)) of \(gigabytes(guest.vm?.disk_total)) · \(active) active workspaces"
+            + "disk \(gigabytes(guest.vm?.disk_used)) of \(gigabytes(guest.vm?.disk_total))\n"
+            + "\(active) active workspaces · \(containers) containers"
     case "not_configured":
         return "Linux VM not configured"
     default:
@@ -178,6 +190,21 @@ func guestText(_ snapshot: Snapshot, now: Date) -> String {
     }
 }
 
+func taskText(_ task: ActiveTask) -> String {
+    let cpu = task.cpu_percent.map { "\(Int($0.rounded()))%" } ?? "–"
+    let limit = task.memory_limit.map { " of \(gigabytes($0))" } ?? ""
+    let running = task.duration.map { " · \(Int($0) / 3600)h \(Int($0) % 3600 / 60)m" } ?? ""
+    return "  \(task.name) · CPU \(cpu) · \(gigabytes(task.memory))\(limit)\(running)"
+}
+
+/// What the menu bar says about the VM: how much is running, or that it cannot tell.
+func activityTitle(_ snapshot: Snapshot, now: Date) -> String? {
+    if snapshot.guest.status == "not_configured" { return nil }
+    guard snapshot.guest.status == "ok", isCurrent(snapshot, now: now),
+          let active = snapshot.guest.workspaces?.active else { return "VM –" }
+    return "\(active) active"
+}
+
 // MARK: - Refreshing
 
 final class Model: ObservableObject {
@@ -186,8 +213,10 @@ final class Model: ObservableObject {
     @Published var refreshing = false
     var changed: () -> Void = {}
 
+    private var again = false
+
     func refresh() {
-        if refreshing { return }
+        if refreshing { again = true; return }
         refreshing = true
         DispatchQueue.global(qos: .utility).async {
             let result = Result { try Self.query() }
@@ -203,6 +232,10 @@ final class Model: ObservableObject {
                     self.failure = error.localizedDescription
                 }
                 self.changed()
+                if self.again {
+                    self.again = false
+                    self.refresh()
+                }
             }
         }
     }
@@ -219,6 +252,7 @@ final class Model: ObservableObject {
             let path = try String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .newlines)
             if !path.isEmpty { arguments += ["--devctl", path] }
         }
+        if UserDefaults.standard.bool(forKey: "taskNames") { arguments.append("--task-names") }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
         process.arguments = arguments
@@ -413,7 +447,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
             let text = values.min().map { "\(Int($0.rounded(.down)))%" } ?? "–"
             return "\(provider.name) \(text)"
         }
-        item.button?.title = (model.failure == nil ? "" : "! ") + (parts.isEmpty ? "◔" : parts.joined(separator: "  "))
+        var title = parts.isEmpty ? "◔" : parts.joined(separator: "  ")
+        if let snapshot = model.snapshot, let activity = activityTitle(snapshot, now: now) { title += " · " + activity }
+        item.button?.title = (model.failure == nil ? "" : "! ") + title
         // Grow downwards so the widget stays where it was placed.
         DispatchQueue.main.async {
             let top = NSPoint(x: self.panel.frame.minX, y: self.panel.frame.maxY)
@@ -440,6 +476,10 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
                 menu.addItem(.separator())
             }
             information(guestText(snapshot, now: now))
+            if defaults.bool(forKey: "taskNames"), isCurrent(snapshot, now: now),
+               let tasks = snapshot.guest.active_tasks {
+                tasks.forEach { information(taskText($0)) }
+            }
             information("Screen refreshed \(age(snapshot.generated_at, now: now))")
         }
         if let failure = model.failure { information("Refresh failed: \(failure)") }
@@ -453,12 +493,17 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNot
         command("Refresh Now", #selector(refresh), key: "r")
         command(visible ? "Hide Widget" : "Show Widget", #selector(toggleVisible))
         command("Keep Widget on Top", #selector(toggleTop), checked: onTop)
+        command("Show VM Task Names", #selector(toggleTaskNames), checked: defaults.bool(forKey: "taskNames"))
         command("Quit", #selector(quit), key: "q")
     }
 
     @objc func refresh() { model.refresh() }
     @objc func toggleVisible() { visible.toggle(); apply() }
     @objc func toggleTop() { onTop.toggle(); apply() }
+    @objc func toggleTaskNames() {
+        defaults.set(!defaults.bool(forKey: "taskNames"), forKey: "taskNames")
+        model.refresh()
+    }
     @objc func quit() { NSApp.terminate(nil) }
 }
 

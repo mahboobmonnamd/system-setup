@@ -27,6 +27,9 @@ CONTAINER_HELPER = re.compile(r"/libpod-conmon-")
 STORAGE_INTERVAL = 300
 USAGE_INTERVAL = 30
 GIT_FILE_LIMIT = 64 * 1024
+BAR = re.compile(r"\[([█░]+)\] (\d+)%( left)?")
+HEADINGS = ("Linux workspace monitor", "WORKSPACES", "LEASED PROCESSES", "OUTSIDE TASK LEASES", "PROVIDER USAGE")
+PROVIDER_COLORS = {"Claude": "38;5;208", "Codex": "38;5;39"}
 
 
 class System:
@@ -39,6 +42,18 @@ class System:
 
     def monotonic(self):
         return time.clock_gettime(time.CLOCK_MONOTONIC)
+
+    def container_names(self):
+        """Short ID to name from rootless Podman, or None when it cannot be asked."""
+        try:
+            result = subprocess.run(["podman", "ps", "--no-trunc", "--format", "{{.ID}} {{.Names}}"],
+                                    capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if result.returncode:
+            return None
+        pairs = (line.split(None, 1) for line in result.stdout.splitlines())
+        return {pair[0][:12]: clean(pair[1])[:40] for pair in pairs if len(pair) == 2}
 
     def systemctl(self, ws):
         """Properties of live task scopes, or None when systemd cannot be asked."""
@@ -277,9 +292,20 @@ def task_inventory(ws, system, root):
 class Collector:
     """Successive samples; CPU figures are the difference between the last two."""
 
-    def __init__(self, ws, root, system=None):
+    def __init__(self, ws, root, system=None, with_names=False):
         self.ws, self.root, self.system = ws, root, system or System()
         self.previous = None
+        self.with_names, self.names, self.asked = with_names, {}, set()
+
+    def name_containers(self, boxes):
+        """Ask Podman only when a container appears that has not been asked about."""
+        ids = {box["id"] for box in boxes}
+        if self.with_names and ids - self.asked:
+            found = self.system.container_names()
+            if found is not None:
+                self.names, self.asked = found, ids
+        for box in boxes:
+            box["name"] = self.names.get(box["id"])
 
     def sample(self):
         system = self.system
@@ -344,6 +370,7 @@ class Collector:
                           "cpu": group_cpu(path), "memory": sample["memory"],
                           "working_set": sample["working_set"], "memory_limit": sample["memory_limit"],
                           "unlimited": sample["unlimited"]})
+        self.name_containers(boxes)
         outside = {}
         for name in ("user", "system", "containers-helper"):
             members = [p for p in processes.values() if p["class"] == name]
@@ -488,35 +515,83 @@ def table(headings, rows, right):
                       for i, cell in enumerate(row)).rstrip() for row in [headings, *rows]]
 
 
+def bar(value, width=10):
+    """A plain-text meter; colour is added afterwards so truncation stays exact."""
+    if value is None:
+        return "[" + "·" * width + "]"
+    filled = max(0, min(width, int(value * width / 100 + 0.5)))
+    return "[" + "█" * filled + "░" * (width - filled) + "]"
+
+
+def warning(remaining):
+    for threshold in (5, 20):
+        if remaining <= threshold:
+            return f"  ! at or below {threshold}%"
+    return ""
+
+
 def usage_lines(devmon, found, now):
     if found is None:
         return ["  reading…"]
     if not found:
-        return ["  No local Claude Code or Codex activity found."]
+        return ["  No Claude Code or Codex reading on this machine."]
     lines = []
     for provider in found:
-        parts = []
+        title = provider["id"].title()
         for name, label in (("five_hour", "5h"), ("weekly", "week")):
             value = provider["limits"][name]
             state = devmon.window_state(value, now)
+            start = f"  {title:<8}{label:<6}"
+            title = ""
             if state == "unavailable":
-                parts.append(f"{label} unavailable")
+                lines.append(start + "unavailable")
                 continue
             seen = duration(max(0, now - value["observed_at"]))
             if state == "expired":
-                parts.append(f"{label} unknown (reset since seen {seen} ago)")
+                lines.append(start + f"unknown (reset since seen {seen} ago)")
                 continue
+            left = devmon.remaining_percent(value)
             reset = time.strftime("%a %H:%M", time.localtime(value["resets_at"]))
             mark = ", STALE" if state == "stale" else ""
-            parts.append(f"{label} {devmon.remaining_percent(value):.0f}% left, resets {reset}"
-                         f" (seen {seen} ago{mark})")
-        lines.append(f"  {provider['id'].title():<7}" + " · ".join(parts))
+            lines.append(start + f"{bar(left)} {int(left)}% left  resets {reset}  "
+                         f"seen {seen} ago{mark}{warning(left)}")
         today = provider["tokens_today"]
-        lines.append("         today, observed here: " + (
+        lines.append("          today, observed here: " + (
             "no tokens" if not today else
             f"input {tokens(today['input'])} · output {tokens(today['output'])} · "
             f"cache read {tokens(today['cache_read'])} · cache write {tokens(today['cache_write'])}"))
     return lines
+
+
+def colorize(lines):
+    """Colour meters and headings of already fitted lines. Meaning never depends on it."""
+    painted, provider = [], None
+    for line in lines:
+        words = line.split()
+        if line.startswith("  ") and words and words[0] in PROVIDER_COLORS:
+            provider = words[0]
+        elif not line.startswith("  "):
+            provider = None
+
+        def meter(match, base=PROVIDER_COLORS.get(provider, "32")):
+            value, left = int(match[2]), bool(match[3])
+            if (left and value <= 5) or (not left and value >= 95):
+                color = "31"
+            elif (left and value <= 20) or (not left and value >= 80):
+                color = "33"
+            else:
+                color = base if left else "32"
+            return f"\x1b[{color}m[{match[1]}] {match[2]}%{match[3] or ''}\x1b[0m"
+
+        line = BAR.sub(meter, line)
+        if line.startswith(HEADINGS):
+            line = f"\x1b[1m{line}\x1b[0m"
+        painted.append(line)
+    return painted
+
+
+def use_color():
+    return sys.stdout.isatty() and "NO_COLOR" not in os.environ and os.environ.get("TERM") != "dumb"
 
 
 def render(snapshot, storage, usage, devmon, now, interval=None):
@@ -524,13 +599,14 @@ def render(snapshot, storage, usage, devmon, now, interval=None):
     head = "Linux workspace monitor · " + time.strftime("%H:%M:%S", time.localtime(now))
     if interval:
         head += f" · every {interval:g}s · q quit · r remeasure disk"
-    share = lambda used, whole: "-" if used is None or not whole else f"{100 * used / whole:.0f}%"
+    share = lambda used, whole: None if used is None or not whole else 100 * used / whole
+    meter = lambda value: f"{bar(value, 8)} {percent(value)}"
     lines = [head,
-             f"VM  CPU {percent(vm.get('cpu_percent'))} of {vm['cpus'] or '?'} CPUs · "
-             f"memory {size(vm['memory_used'])} / {size(vm['memory_total'])} "
-             f"({share(vm['memory_used'], vm['memory_total'])}) · "
-             f"disk {size(vm['disk_used'])} / {size(vm['disk_total'])} "
-             f"({share(vm['disk_used'], vm['disk_total'])})", ""]
+             f"VM  CPU {meter(vm.get('cpu_percent'))} of {vm['cpus'] or '?'} · "
+             f"MEM {meter(share(vm['memory_used'], vm['memory_total']))} "
+             f"{size(vm['memory_used'])}/{size(vm['memory_total'])} · "
+             f"DISK {meter(share(vm['disk_used'], vm['disk_total']))} "
+             f"{size(vm['disk_used'])}/{size(vm['disk_total'])}", ""]
     sizes = storage.sizes if storage else {}
 
     def disk(key):
@@ -580,9 +656,10 @@ def render(snapshot, storage, usage, devmon, now, interval=None):
     lines += ["", "OUTSIDE TASK LEASES  not covered by task limits"]
     if snapshot["containers"]:
         lines += ["  " + line for line in table(
-            ["CONTAINER", "PROCS", "CPU", "WSET", "MEM", "LIMIT"],
-            [[box["id"], box["processes"], percent(box["cpu"]), size(box["working_set"]), size(box["memory"]),
-              "none" if box["unlimited"] else size(box["memory_limit"])] for box in snapshot["containers"]], {1, 2, 3, 4, 5})]
+            ["CONTAINER", "ID", "PROCS", "CPU", "WSET", "MEM", "LIMIT"],
+            [[box["name"] or "-", box["id"], box["processes"], percent(box["cpu"]), size(box["working_set"]), size(box["memory"]),
+              "none" if box["unlimited"] else size(box["memory_limit"])] for box in snapshot["containers"]],
+            {2, 3, 4, 5, 6})]
     else:
         lines.append("  Containers: none running")
     for key, label in (("user", "Your other processes"), ("containers-helper", "Container monitors"),
@@ -623,7 +700,7 @@ class Usage:
 
 
 def once(ws, devmon, root, with_storage):
-    collector = Collector(ws, root)
+    collector = Collector(ws, root, with_names=True)
     collector.sample()
     time.sleep(1)
     snapshot = collector.sample()
@@ -632,7 +709,8 @@ def once(ws, devmon, root, with_storage):
         storage = Storage(ws, root)
         storage.measure()
     now = time.time()
-    print("\n".join(render(snapshot, storage, devmon.providers(now=now), devmon, now)))
+    lines = render(snapshot, storage, devmon.providers(now=now), devmon, now)
+    print("\n".join(colorize(lines) if use_color() else lines))
     return 0
 
 
@@ -645,7 +723,7 @@ def interrupt(*_):
 
 
 def live(ws, devmon, root, interval, with_storage):
-    collector, usage = Collector(ws, root), Usage(devmon)
+    collector, usage = Collector(ws, root, with_names=True), Usage(devmon)
     storage = Storage(ws, root) if with_storage else None
     keyboard = sys.stdin.fileno()
     saved = termios.tcgetattr(keyboard)
@@ -676,6 +754,8 @@ def live(ws, devmon, root, interval, with_storage):
             terminal = shutil.get_terminal_size()
             lines = fit(render(snapshot, storage, usage.get(now), devmon, now, interval),
                         terminal.columns, terminal.lines)
+            if use_color():
+                lines = colorize(lines)
             sys.stdout.write("\x1b[H" + "\x1b[K\n".join(lines) + "\x1b[K\x1b[J")
             sys.stdout.flush()
             due = time.monotonic() + interval
@@ -697,8 +777,11 @@ def live(ws, devmon, root, interval, with_storage):
     return 0
 
 
-def aggregate(ws, devmon, root, since=None, system=None, pause=0.5):
-    """Totals only: no task, project, process, path or container names leave the guest."""
+def aggregate(ws, devmon, root, since=None, system=None, pause=0.5, task_names=False):
+    """Totals only: no project, process, path or container names leave the guest.
+
+    Active task names and their usage are added only when explicitly asked for.
+    """
     collector = Collector(ws, root, system)
     collector.sample()
     time.sleep(pause)
@@ -706,14 +789,21 @@ def aggregate(ws, devmon, root, since=None, system=None, pause=0.5):
     now = time.time()
     vm = snapshot["vm"]
     known = snapshot["scopes_known"]
+    busy = [task for task in snapshot["tasks"] if task["leased"] or task["scopes"]]
+    extra = {} if not task_names else {"active_tasks": [
+        {"name": task["name"], "cpu_percent": task["cpu"], "memory": task["memory"],
+         "memory_limit": task["memory_limit"], "processes": task["processes"],
+         "duration": None if task["duration"] is None else int(task["duration"])}
+        for task in busy[:devmon.TASK_LIMIT]]}
     return devmon.document(
         "linux-vm", devmon.providers(now=now, since=since), now,
         vm={key: vm.get(key) for key in
             ("cpu_percent", "cpus", "memory_used", "memory_total", "disk_used", "disk_total")},
+        **extra,
         workspaces={
             "projects": len(snapshot["projects"]),
             "tasks": len(snapshot["tasks"]),
-            "active": sum(1 for task in snapshot["tasks"] if task["leased"] or task["scopes"]) if known else None,
+            "active": len(busy) if known else None,
             "containers": len(snapshot["containers"]),
         })
 
@@ -725,6 +815,7 @@ def top(ws, devmon, args, root):
 
 
 def metrics(ws, devmon, args, root):
-    json.dump(aggregate(ws, devmon, root, since=args.since), sys.stdout, allow_nan=False)
+    report = aggregate(ws, devmon, root, since=args.since, task_names=args.task_names)
+    json.dump(report, sys.stdout, allow_nan=False)
     print()
     return 0

@@ -61,6 +61,15 @@ class GuestBoundaryTests(unittest.TestCase):
         clean = devmon.sanitize_guest(guest_report(generated=NOW - 5000), NOW)
         self.assertEqual(clean["providers"][0]["limits"]["five_hour"]["observed_at"], NOW - 60)
 
+    def test_task_names_cross_only_on_request_and_only_as_plain_ids(self):
+        rows = [{"name": "feature-one", "cpu_percent": 4.0, "memory": 10, "extra": "PRIVATE"},
+                {"name": "bad name; PRIVATE"}, {"name": 7}]
+        report = guest_report(active_tasks=rows)
+        self.assertNotIn("active_tasks", devmon.sanitize_guest(report, NOW))
+        clean = devmon.sanitize_guest(report, NOW, task_names=True)["active_tasks"]
+        self.assertEqual([row["name"] for row in clean], ["feature-one"])
+        self.assertNotIn("PRIVATE", json.dumps(clean))
+
     def test_the_guest_cannot_overflow_readers_or_date_readings_ahead(self):
         hostile = guest_report()
         hostile["providers"][0]["tokens_today"]["cache_read"] = 2 ** 62
@@ -124,6 +133,16 @@ class HostSnapshotTests(unittest.TestCase):
                          ("stopped", None, None))
         self.assertEqual(later["providers"][0]["limits"]["five_hour"]["observed_at"], NOW - 60)
         self.assertEqual(later["alerts"], [])
+
+    def test_task_rows_are_shown_but_never_stored(self):
+        done = subprocess.CompletedProcess([], 0, json.dumps(
+            {"status": "ok", "snapshot": guest_report(active_tasks=[{"name": "secret-task"}])}).encode(), b"")
+        with patch.object(devmon.subprocess, "run", return_value=done) as run:
+            shown = devmon.host_snapshot(devctl=Path("devctl"), state_file=self.state, now=NOW,
+                                         paths=self.paths, task_names=True)
+        self.assertEqual(run.call_args.args[0][-1], "--task-names")
+        self.assertEqual(shown["guest"]["active_tasks"][0]["name"], "secret-task")
+        self.assertNotIn("secret-task", self.state.read_text())
 
     def test_a_deleted_guest_is_forgotten(self):
         self.take({"status": "ok", "snapshot": guest_report()})
