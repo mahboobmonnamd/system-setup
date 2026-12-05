@@ -204,7 +204,7 @@ chmod 0755 /usr/local/bin/gh
 
 # The pinned binary is root-owned; stop Claude Code installing its own copies.
 install -d -o root -g root -m 0755 /etc/claude-code /usr/local/share/devbox
-printf '{\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
+printf '{\n  "model": "opusplan",\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
   > "$scratch/managed-settings.json"
 install -o root -g root -m 0644 "$scratch/managed-settings.json" /etc/claude-code/managed-settings.json
 install -o root -g root -m 0644 "$assets/herdr.toml" /usr/local/share/devbox/herdr.toml
