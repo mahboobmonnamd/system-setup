@@ -89,23 +89,49 @@ Finish and clean preserve source checkouts. Review, push and back up unpublished
 
 ### Live resource monitoring
 
-Open another Linux Herdr pane while an agent is running. These commands are read-only:
+Inside Linux, for example in a second Herdr pane:
 
 ```sh
-ws list
-systemctl --user list-units --type=scope --state=running 'agent-task:*.scope'
-systemd-cgtop
+ws top              # live; q quits, r remeasures disk
+ws top --once       # one report, also used when output is not a terminal
+ws top --interval 10 --no-storage
 ```
 
-The first shows workspace lifecycle state and checkout path; the second lists live systemd task scopes; the third is a live terminal resource monitor. Look for `agent-task:TASK:PID.scope` in its cgroup paths. Press m to sort by memory, c by CPU, and q to quit. Accounting availability depends on the guest's systemd configuration.
+`ws top` is read-only. It takes no lease and creates nothing; use the commands above to stop or finish tasks.
 
-For one or more running scopes, inspect current memory, limits, tasks and cumulative CPU time:
+| Column | Meaning |
+|---|---|
+| LEASE | `held`: a `ws run` holds the task. `orphan`: processes remain in a task scope without the lease |
+| PROCS, CPU | Processes in the task's scopes; CPU over the last interval, where 100% is one CPU |
+| MEM, LIMIT | cgroup `memory.current` and `memory.max`. MEM includes file cache, which counts against the limit |
+| WSET | MEM minus inactive file cache: closer to what the task cannot give back |
+| RUN | Age of the oldest running scope |
+| CHECKOUT, CACHE | Allocated disk measured with `du` at low priority, every five minutes. Shared Git objects are listed under the registered project. `≥` marks a lower bound: part of the tree could not be read, such as files owned by a rootless container |
 
-```sh
-systemctl --user show 'agent-task:*.scope' -p Id -p MemoryCurrent -p MemoryMax -p TasksCurrent -p TasksMax -p CPUUsageNSec
+Containers and your other processes are listed separately under OUTSIDE TASK LEASES: task limits do not cover them, so a task row is not a project's total consumption. A `-` means not measured, never zero.
+
+### Provider usage
+
+`ws top` shows what Claude Code and Codex recorded on this machine. Nothing is requested from a provider and no credential file is opened.
+
+| | Five-hour and weekly remaining | Tokens today |
+|---|---|---|
+| Codex | From its session files, as of the last turn | From its session files |
+| Claude Code | Only through its status line, set up below; Pro and Max plans, after a session's first reply | From its session transcripts |
+
+To record Claude limits, add this to `~/.claude/settings.json` inside Linux:
+
+```json
+{ "statusLine": { "type": "command", "command": "ws statusline" } }
 ```
 
-No integrated workspace dashboard is currently installed. Rootless containers and separately launched user services are outside the leased task scope; these metrics are not total project resource consumption. See [systemd-cgtop documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgtop.html).
+If you already have a status line script, pass it the same input too: `input=$(cat); printf '%s' "$input" | ws statusline --quiet` followed by your own command reading `$input`. Only the percentages and reset times are saved, under `~/.local/state/devmon`.
+
+Each value shows when it was observed. It is marked STALE after 30 minutes, and unknown once its window has reset since then; it is never assumed to be full again. Refreshing the screen does not make provider data newer. Token counts are this machine's observations, from midnight local time, not a quota or a bill. They depend on the tools' local file formats, which can change with an upgrade.
+
+`ws metrics` prints the VM, workspace counts and provider usage as JSON, without task, project, process or container names.
+
+For anything else the native tools remain available: `systemd-cgtop`, or `systemctl --user show 'agent-task:*.scope'`.
 
 ## 5. Archive before reset — important limitation
 

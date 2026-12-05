@@ -38,6 +38,8 @@ LIMACTL = "/opt/homebrew/bin/limactl"
 ASSETS = {
     "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
     "workspace.py": REPO / "scripts/workspace.py",
+    "devmon.py": REPO / "scripts/devmon.py",
+    "devmon_top.py": REPO / "scripts/devmon_top.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
     "starship.toml": REPO / "stow/starship/.config/starship.toml",
     "atuin.toml": REPO / "stow/atuin/.config/atuin/config.toml",

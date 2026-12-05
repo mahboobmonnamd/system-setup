@@ -371,6 +371,8 @@ install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
 ln -sfn guest-workspace /usr/local/bin/workspace
 ln -sfn guest-workspace /usr/local/bin/ws
+install -d -o root -g root -m 0755 /usr/local/lib/devbox
+install -o root -g root -m 0644 "$assets/devmon.py" "$assets/devmon_top.py" /usr/local/lib/devbox/
 # Git and gh share owner-specific in-memory caches; no token is persisted here.
 install -o root -g root -m 0755 "$assets/github_credentials.py" /usr/local/bin/devbox-github
 cat > /usr/local/bin/gh <<'DEVBOX_GH'
