@@ -379,6 +379,17 @@ def finish(args, root, task):
     return 0
 
 
+def reopen(args, root, task):
+    if not marker("active", task):
+        raise WorkspaceError(f"Task {args.task} is incomplete")
+    require_idle(args.task)
+    with directory("checkout", task):
+        pass
+    if marker("released", task):
+        os.unlink("released", dir_fd=task)
+    return 0
+
+
 def task_names(root_fd):
     return sorted(name for name in os.listdir(root_fd) if TASK_ID.fullmatch(name))
 
@@ -555,6 +566,7 @@ def parse_args():
     run_parser.add_argument("command", nargs=argparse.REMAINDER)
     finish_parser = commands.add_parser("finish", help="release a task and declare its cache disposable")
     finish_parser.add_argument("task", type=task_id)
+    commands.add_parser("reopen", help="reactivate a released task without changing source").add_argument("task", type=task_id)
     clean_parser = commands.add_parser("clean", help="remove caches of released tasks; checkouts stay")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     commands.add_parser("list", help="show tasks, their state and checkout paths")
@@ -599,6 +611,8 @@ def main():
                     return run(args, root, task, lock)
                 if args.action == "export":
                     return export(args, root, task)
+                if args.action == "reopen":
+                    return reopen(args, root, task)
                 return finish(args, root, task)
     except (OSError, WorkspaceError) as error:
         print(f"workspace: {error}", file=sys.stderr)
