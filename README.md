@@ -221,7 +221,7 @@ git switch -c feature/task-one
 claude
 ```
 
-Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For task leases/resource limits and disposable caches see [operating guide](docs/operating-guide.md). Ordinary checkouts require their own backups. Use standard agent permissions first.
+Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For managed task checkouts, leases, resource limits and disposable caches, follow the [guest-workspace setup and usage guide](docs/guest-workspace.md). It is installed automatically by `devshell`; no separate setup is required. Ordinary checkouts require their own backups. Use standard agent permissions first.
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 
