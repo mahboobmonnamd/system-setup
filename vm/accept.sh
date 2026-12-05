@@ -33,7 +33,7 @@ done
 sudo -n test ! -S /run/podman/podman.sock
 [[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
 [[ $(run_agent claude --version) == "$(cat /var/lib/devbox/claude.version)" ]]
-[[ $(stat -c '%u:%a' /usr/local/bin/{claude,codex,herdr,guest-workspace} | sort -u) == 0:755 ]]
+[[ $(stat -Lc '%u:%a' /usr/local/bin/{claude,codex,herdr,guest-workspace} | sort -u) == 0:755 ]]
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 run_agent herdr --version
@@ -58,6 +58,8 @@ fi
 probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
   XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
+run_agent env CODEX_HOME="$probe_home" timeout 60 codex app-server daemon start
+run_agent env CODEX_HOME="$probe_home" timeout 30 codex app-server daemon stop
 run_agent rm -rf -- "$probe_home"
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
