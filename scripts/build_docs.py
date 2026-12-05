@@ -115,6 +115,7 @@ class SearchPage(HTMLParser):
         self.route = route
         self.in_main = False
         self.heading = None
+        self.step_id = None
         self.title = route
         self.section = ""
         self.fragment = ""
@@ -133,9 +134,11 @@ class SearchPage(HTMLParser):
         fields = dict(attrs)
         if tag == "main":
             self.in_main = True
-        if self.in_main and tag in ("h1", "h2", "h3"):
+        if self.in_main and tag == "details" and fields.get("id"):
+            self.step_id = fields["id"]
+        if self.in_main and (tag in ("h1", "h2", "h3") or (tag == "summary" and self.step_id)):
             self.flush()
-            self.heading = (tag, fields.get("id", ""), [])
+            self.heading = (tag, fields.get("id", "") if tag != "summary" else self.step_id, [])
 
     def handle_data(self, text):
         if not self.in_main:
@@ -154,6 +157,11 @@ class SearchPage(HTMLParser):
             self.section = label
             self.fragment = fragment
             self.heading = None
+        if tag == "details" and self.step_id:
+            self.flush()
+            self.step_id = None
+            self.section = self.title
+            self.fragment = ""
         if tag == "main":
             self.flush()
             self.in_main = False

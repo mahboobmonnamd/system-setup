@@ -56,6 +56,10 @@ class PagesTests(unittest.TestCase):
                 if route not in pages:
                     pages[route] = Page(target)
                 self.assertIn(fragment, pages[route].ids)
+        urls = {entry["url"] for entry in entries}
+        for guide in ("start", "daily", "recover"):
+            self.assertIn(f"{guide}.html#step-2", urls)
+        self.assertGreater(len([url for url in urls if url.startswith("guide/herdr.html#")]), 5)
         for needle in ("devctl status", "ha name", "ws list", "clipboard"):
             self.assertTrue(any(needle in entry["text"].lower() for entry in entries), needle)
 
