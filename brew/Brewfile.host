@@ -2,3 +2,9 @@
 # Add Lima with `make vm` only where local virtualization is allowed.
 brew "herdr"
 cask "cmux"
+
+# Common utility on supported Macs; company approval and explicit cask trust required.
+if MacOS.version >= :tahoe
+  tap "mahboobmonnamd/lock-my-keyboard", "https://github.com/mahboobmonnamd/lock-my-keyboard"
+  cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"
+end
