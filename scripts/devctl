@@ -208,7 +208,7 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action == "status":
+        if action in {"status", "logs"}:
             yield  # Read-only: it must answer even while a lifecycle change hangs.
             return
         if action == "stop" and force:
@@ -340,6 +340,28 @@ class ManagedVM:
             raise HostError("The managed guest needs provisioning. Run devctl up.")
         return self.ready_in_guest()
 
+    def logs(self):
+        """Read the fixed provisioning log without requiring guest readiness."""
+        if self.state() != "Running":
+            raise HostError("The managed guest is not running. Run devctl up.")
+        try:
+            result = self.lima(*self.admin_args(
+                "/usr/bin/sudo", "-n", "/usr/bin/tail", "-n", "80",
+                "/var/log/devbox/provision.log"),
+                capture=True, capture_stderr=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Provisioning log unavailable; check devctl status.") from None
+        # Do not pass terminal control sequences through from the guest log.
+        output = result.stdout.decode("utf-8", errors="replace")
+        print("".join(ch for ch in output if ch in "\n\t" or ch.isprintable()), end="", file=sys.stderr)
+        return 0
+
+    def report_provision_failure(self):
+        try:
+            self.logs()
+        except (HostError, OSError):
+            print("Provisioning log unavailable. Try devctl logs.", file=sys.stderr)
+
     def provision(self):
         assets = self.provision_assets()
         stamp = self.root / "provision.sha256"
@@ -370,9 +392,11 @@ class ManagedVM:
             self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-es"),
                       input_bytes=bytes(script), capture=True, timeout=PROVISION_TIMEOUT)
         except subprocess.TimeoutExpired as exc:
-            raise HostError("Guest provisioning timed out. See the root-only guest provisioning log.") from exc
+            self.report_provision_failure()
+            raise HostError("Guest provisioning timed out. Run devctl logs, then retry devctl up.") from exc
         except subprocess.CalledProcessError as exc:
-            raise HostError("Guest provisioning failed. See the root-only guest provisioning log.") from exc
+            self.report_provision_failure()
+            raise HostError("Guest provisioning failed. Run devctl logs, then retry devctl up.") from exc
         self.ready_in_guest()
         record(stamp, version)
 
@@ -632,6 +656,8 @@ print(*map(int, subprocess.check_output(
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
         self.prepare_layout()
+        if action == "logs":
+            return self.logs()
         if action == "archive":
             # Recovering work must not depend on provisioning being current.
             if self.state() != "Running":
@@ -673,6 +699,7 @@ def parse_args(argv):
     subcommands = parser.add_subparsers(dest="action", required=True)
     for command, text in (("up", "create, start and provision the guest"),
                           ("status", "show guest state and disk use"),
+                          ("logs", "show the last 80 provisioning log lines"),
                           ("shell", "open a shell as the unprivileged guest user"),
                           ("qualify", "run the guest security checks")):
         subcommands.add_parser(command, help=text)
