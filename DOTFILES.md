@@ -69,9 +69,9 @@ cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 **cmux** is the terminal (tabs, splits, notifications, sidebar). **Herdr** is the
 multiplexer (persistent agent panes, blocked/working/idle). `make bootstrap`
 installs both and `make host-config` links their settings. For agent work run
-Herdr **inside** the guest (see the [daily workflow](README.md#daily-use)). Herdr
+Herdr **inside** the guest (see the [daily workflow](docs/operating-guide.md#daily-use)). Herdr
 on the Mac is for your own terminal work only: it [writes the clipboard without
-asking](README.md#terminal-clipboard).
+asking](docs/operating-guide.md#terminal-clipboard).
 
 Shortcuts are each tool's defaults, so their built-in help and upstream
 documentation match this machine.
