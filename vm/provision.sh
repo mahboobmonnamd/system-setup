@@ -533,6 +533,10 @@ fi'
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2
+# Offer the status line that records Claude limits for ws top, once, as the agent.
+as_agent /usr/bin/python3 -I /usr/local/lib/devbox/devmon.py configure-statusline \
+  --once --command '/usr/local/bin/ws statusline' >/dev/null ||
+  echo "warning: could not configure the Claude Code status line" >&2
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]

@@ -256,7 +256,7 @@ ws start nerik feature-one
 ws run feature-one -- claude
 ```
 
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring). On the Mac, the [desktop monitor](desktop/macos/README.md) is an optional menu-bar widget for the same figures.
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 

@@ -343,6 +343,20 @@ class HostPolicyTests(unittest.TestCase):
             with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):
                 self.vm.dispatch(action, [])
 
+    def test_monitor_reconnect_selects_herdr_only_after_admission(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
+                patch.object(self.vm, "up") as up:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        dispatch.assert_called_once_with("reconnect", ["herdr"], admitted_uid="1001")
+        up.assert_not_called()
+        with patch.object(self.vm, "require_ready", side_effect=devctl.GuestNotRunning("stopped")), \
+                patch.object(self.vm, "up") as up:
+            with self.assertRaisesRegex(devctl.HostError, "stopped"):
+                self.vm.enter_shell(reconnect=True, choose_herdr=True)
+        up.assert_not_called()
+
     @unittest.skipUnless(shutil.which("zsh") and shutil.which("jq"), "zsh and jq required")
     def test_herdr_picker_attaches_but_does_not_stop_or_open_unreachable_server(self):
         bin_dir = self.scratch / "herdr-fixture"

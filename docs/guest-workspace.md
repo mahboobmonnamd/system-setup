@@ -120,6 +120,8 @@ ws top --once       # one report, also used when output is not a terminal
 ws top --interval 10 --no-storage
 ```
 
+Meters turn yellow when use reaches 80% or a limit has 20% left, and red at 95% or 5% left; set `NO_COLOR` for plain text. Containers are named by `podman ps`, which `ws top` runs only while containers are running; Podman may maintain its own runtime files when asked.
+
 `ws top` is read-only. It takes no lease and creates nothing; use the commands above to stop or finish tasks.
 
 | Column | Meaning |
@@ -142,17 +144,17 @@ Containers and your other processes are listed separately under OUTSIDE TASK LEA
 | Codex | From its session files, as of the last turn | From its session files |
 | Claude Code | Only through its status line, set up below; Pro and Max plans, after a session's first reply | From its session transcripts |
 
-To record Claude limits, add this to `~/.claude/settings.json` inside Linux:
+Provisioning adds the status line that records Claude limits to the guest's `~/.claude/settings.json`, if it has none. It does this once: delete the entry and it stays deleted. The entry is:
 
 ```json
 { "statusLine": { "type": "command", "command": "ws statusline" } }
 ```
 
-If you already have a status line script, pass it the same input too: `input=$(cat); printf '%s' "$input" | ws statusline --quiet` followed by your own command reading `$input`. Only the percentages and reset times are saved, under `~/.local/state/devmon`.
+If you already have a status line script, pass it the same input too: `input=$(cat); printf '%s' "$input" | ws statusline --quiet` followed by your own command reading `$input`. Only the percentages, reset times and when they were seen are saved, under `~/.local/state/devmon`; a session seen for the first time is dated by the last reply in its transcript.
 
 Each value shows when it was observed. It is marked STALE after 30 minutes, and unknown once its window has reset since then; it is never assumed to be full again. Refreshing the screen does not make provider data newer. Token counts are this machine's observations, from midnight local time, not a quota or a bill. They depend on the tools' local file formats, which can change with an upgrade.
 
-`ws metrics` prints the VM, workspace counts and provider usage as JSON, without task, project, process or container names.
+`ws metrics` prints the VM, workspace counts and provider usage as JSON, without task, project, process or container names. `--task-names` adds active tasks for the Mac menu option of the same purpose.
 
 For anything else the native tools remain available: `systemd-cgtop`, or `systemctl --user show 'agent-task:*.scope'`.
 

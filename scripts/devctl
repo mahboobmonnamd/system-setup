@@ -9,6 +9,7 @@ import getpass
 import fcntl
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -303,6 +304,18 @@ ObjC.unwrap(data.base64EncodedStringWithOptions(0));
     return data
 
 
+def monitor_format():
+    """The shared metrics module, which validates whatever the guest sends back."""
+    spec = importlib.util.spec_from_file_location("devmon", REPO / "scripts/devmon.py")
+    module = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
 KEYCHAIN_SERVICE = b"system-setup.linux-github"
 KEYCHAIN_ACCOUNT = b"agent"
 CACHE_TIMEOUT = 28800
@@ -480,7 +493,7 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action in {"status", "logs"}:
+        if action in {"status", "logs", "metrics"}:
             yield  # Read-only: it must answer even while a lifecycle change hangs.
             return
         if action == "stop" and force:
@@ -528,7 +541,7 @@ class ManagedVM:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def enter_shell(self, reconnect=False):
+    def enter_shell(self, reconnect=False, choose_herdr=False):
         """Reuse a ready guest under shared locks; otherwise start it exclusively."""
         owned_directory(self.root, create=True, private=True)
         # Never upgrade a shared flock in place: release both before requesting
@@ -542,7 +555,8 @@ class ManagedVM:
                     if reconnect:
                         raise
                 else:
-                    return self.dispatch("reconnect" if reconnect else "shell", [], admitted_uid=uid)
+                    return self.dispatch("reconnect" if reconnect else "shell",
+                                         ["herdr"] if choose_herdr else [], admitted_uid=uid)
         if reconnect:
             raise HostError("No running guest to reconnect to; run devctl up explicitly.")
         try:
@@ -711,10 +725,10 @@ class ManagedVM:
         record(self.root / "lima-template.sha256", digest(template))
         (self.root / "creating").unlink()
 
-    def instance_info(self):
+    def instance_info(self, timeout=20):
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
-        result = self.lima("list", "--json", INSTANCE, capture=True, timeout=20)
+        result = self.lima("list", "--json", INSTANCE, capture=True, timeout=timeout)
         entries = [json.loads(line) for line in result.stdout.splitlines()]
         if len(entries) != 1 or not isinstance(entries[0], dict) or entries[0].get("name") != INSTANCE:
             raise HostError("Could not determine the managed Lima instance state.")
@@ -727,8 +741,8 @@ class ManagedVM:
             raise HostError("Lima did not report a valid CPU, memory and disk allocation.")
         return limits
 
-    def state(self):
-        return self.instance_info()["status"] if self.instance_dir.exists() else "Not created"
+    def state(self, timeout=20):
+        return self.instance_info(timeout)["status"] if self.instance_dir.exists() else "Not created"
 
     def admin_args(self, *args):
         return ["shell", "--workdir=/", INSTANCE, "--", *args]
@@ -1189,6 +1203,42 @@ print(*map(int, subprocess.check_output(
             print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
                   "use it. See docs/reset.md before deleting it.")
 
+    def metrics(self, since=None, task_names=False):
+        """Aggregate guest totals for the desktop monitor, and task names only on request.
+
+        Read-only and unlocked, so polling never blocks up or stop. It starts nothing,
+        sends no credential and runs one fixed command as the unprivileged account.
+        """
+        if not self.instance_dir.exists():
+            return {"status": "not_created"}
+        try:
+            self.prepare_layout()
+            if self.state(timeout=15) != "Running":
+                return {"status": "stopped"}
+            self.require_template()
+            stamp = self.root / "provision.sha256"
+            assets = self.provision_assets()
+            version = self.provision_digest(assets)
+            if (not owned_file(stamp, optional=True) or stamp.read_text(encoding="ascii").split()
+                    not in ([version], [version, self.security_digest(assets)])):
+                return {"status": "needs_provisioning"}
+            command = ["/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
+                       "HOME=/home/agent", "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
+                       "/usr/bin/python3", "-I", "/usr/local/bin/guest-workspace", "metrics"]
+            if since is not None:
+                command += ["--since", str(since)]
+            if task_names:
+                command.append("--task-names")
+            result = self.lima(*self.admin_args(*command), capture=True, capture_stderr=True, timeout=30)
+            shared = monitor_format()
+            if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
+                return {"status": "unavailable"}
+            report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
+            return {"status": "ok", "snapshot": report}
+        except (HostError, OSError, ValueError, RecursionError,
+                subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return {"status": "unavailable"}
+
     def prepare_credentials(self, uid):
         profiles, legacy = credential_profiles()
         if legacy is not None:
@@ -1202,7 +1252,8 @@ print(*map(int, subprocess.check_output(
         if not profiles:
             print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
 
-    def dispatch(self, action, args, task=None, force=False, destination=None, admitted_uid=None):
+    def dispatch(self, action, args, task=None, force=False, destination=None,
+                 admitted_uid=None, since=None, task_names=False):
         if action == "up":
             self.up()
             return 0
@@ -1211,6 +1262,9 @@ print(*map(int, subprocess.check_output(
             return 0
         if action == "status":
             self.status()
+            return 0
+        if action == "metrics":
+            print(json.dumps(self.metrics(since, task_names)))
             return 0
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
@@ -1244,7 +1298,12 @@ print(*map(int, subprocess.check_output(
             self.sync_clock()
             self.prepare_credentials(uid)
         if action in {"shell", "reconnect"}:
-            return self.run_agent(["/usr/bin/zsh", "-i"], uid, interactive=True)
+            command = ["/usr/bin/zsh", "-i"]
+            if action == "reconnect" and args == ["herdr"]:
+                command += ["-c", 'if (( $+functions[hr] )); then hr; else '
+                                     'print -u2 "Herdr picker unavailable. Use herdr session list, then attach by name."; '
+                                     'exec /usr/bin/zsh -i; fi']
+            return self.run_agent(command, uid, interactive=True)
         if action == "run":
             return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
                                   uid, interactive=True)
@@ -1290,10 +1349,11 @@ def parse_args(argv):
                           ("status", "show guest state and disk use"),
                           ("logs", "show the last 80 provisioning log lines"),
                           ("shell", "reconnect to a running guest or start a stopped guest"),
-                          ("reconnect", "attach to an admitted running guest without updating"),
                           ("qualify", "run the guest security checks"),
                           ("paste-image", "copy a Mac clipboard image into the running guest")):
         command_parser(command, help=text)
+    reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
+    reconnect.add_argument("--herdr", action="store_true", help="show the Linux Herdr session picker")
     up = command_parser("up", help="create, start and provision the guest")
     resize = command_parser("resize", help="edit CPU, RAM or disk only while the VM is stopped")
     resize.add_argument("--auto", action="store_true",
@@ -1315,6 +1375,9 @@ def parse_args(argv):
     stop = command_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
+    metrics = command_parser("metrics", help="print aggregate guest metrics as JSON; starts nothing")
+    metrics.add_argument("--since", type=int, help="count today's tokens from this Unix time")
+    metrics.add_argument("--task-names", action="store_true", help="also list active tasks by name")
     run = command_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
                                  help="attach the terminal to one leased task command")
     run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
@@ -1372,10 +1435,13 @@ def main(argv):
     if parsed.action == "shell":
         return vm.enter_shell()
     if parsed.action == "reconnect":
-        return vm.enter_shell(reconnect=True)
+        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr)
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
+            return 0
+        if parsed.action == "metrics":
+            print(json.dumps({"status": "not_created"}))
             return 0
         raise HostError("The managed guest is not created. Run devctl up.")
     force = getattr(parsed, "force", False)
@@ -1389,7 +1455,8 @@ def main(argv):
             vm.up(parsed.overrides)
             return 0
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
-                           task=getattr(parsed, "task", None), force=force, destination=destination)
+                           task=getattr(parsed, "task", None), force=force, destination=destination,
+                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False))
 
 
 if __name__ == "__main__":

@@ -1015,8 +1015,9 @@ def parse_args():
     top_parser.add_argument("--interval", type=refresh_interval, default=2.0, help="refresh seconds (default 2)")
     top_parser.add_argument("--once", action="store_true", help="print one report and exit")
     top_parser.add_argument("--no-storage", action="store_true", help="do not measure checkout and cache sizes")
-    metrics_parser = command_parser("metrics", help="print aggregate guest metrics as JSON, without names")
+    metrics_parser = command_parser("metrics", help="print aggregate guest metrics as JSON; no names unless asked")
     metrics_parser.add_argument("--since", type=int, help="count today's tokens from this Unix time")
+    metrics_parser.add_argument("--task-names", action="store_true", help="also list active tasks by name")
     line_parser = command_parser("statusline", help="Claude Code status line: record subscription limits")
     line_parser.add_argument("--quiet", action="store_true", help="record only; print nothing")
     for action, text in (("stop", "stop every process in the task's scopes"),

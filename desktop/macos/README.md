@@ -1,0 +1,42 @@
+# DevMonitor (optional, macOS 13+)
+
+A menu-bar item and small desktop widget for Claude Code and Codex limits, today's observed tokens and a Linux VM summary. Development setup does not need it. There is no Windows version.
+
+## Install
+
+From this repository on the Mac, with the Xcode Command Line Tools:
+
+```sh
+desktop/macos/install.sh              # or --mac-only to leave the VM out
+open ~/Applications/DevMonitor.app
+```
+
+Allow notifications when asked. Rerun the script after updating the repository, and again if you move it: the app remembers where `scripts/devctl` is. Installing or restarting this app never updates a guest. If metrics report a pending guest update, run `devctl up` later during idle maintenance. `--uninstall` removes the app. To start it at login, add it under System Settings → General → Login Items.
+
+## Use
+
+Drag the widget where you want it. The menu-bar item shows the lowest remainder per provider seen in the last 30 minutes (otherwise a dash) and the number of active VM workspaces (`VM –` when the VM cannot be read), and its menu has details, Refresh Now, Hide/Show Widget and Keep Widget on Top.
+
+- Outer ring: five-hour limit remaining. Inner ring: weekly. A dashed ring means unavailable, or reset since last seen; a faded ring was observed more than 30 minutes ago.
+- "Screen refreshed" is how recently the app read local data (every 60 seconds; `defaults write io.github.system-setup.devmonitor refreshSeconds -int 120`). "Seen … ago" is when the provider's own tool recorded the limit. Only using that tool again makes it newer.
+- A provider is hidden until there is a limit or token reading for it.
+- **Show VM Task Names** (off by default) lists active tasks in the menu with CPU, memory and run time.
+- A notification is sent once per limit window when the remainder reaches 20% and 5%, from a current observation only.
+
+**Choose Linux Herdr Session…** opens a new Terminal window and runs `devctl reconnect --herdr`. macOS may ask for permission to control Terminal. Select the named guest session there. This is a session picker, not a jump to an exact pane; it does not find windows by title, take over a pane, or start a stopped VM. If permission is denied, run the same command in a plain terminal yourself.
+
+## Claude limits
+
+Claude Code reports subscription limits only to its status line command. The installer sets one in `~/.claude/settings.json` if you have none, and `--uninstall` removes it. A status line of your own is kept; to record limits from it, pipe its input to:
+
+```sh
+/usr/bin/python3 -I ~/Applications/DevMonitor.app/Contents/Resources/devmon.py statusline --quiet
+```
+
+Inside the VM, provisioning does the same with `ws statusline`; see the [workspace guide](../../docs/guest-workspace.md#provider-usage). Codex needs no setup.
+
+## What crosses from the VM
+
+Every refresh, the Mac runs `scripts/devctl metrics`. It starts nothing, sends no credential and runs the root-owned `guest-workspace metrics` as the unprivileged guest account. The Mac rebuilds the reply from known numeric fields: provider percentages, reset and observation times, token totals, VM load and workspace counts. No paths, prompts, source or credentials are accepted, and no names unless you turn on Show VM Task Names: then active task names (letters, digits, `.`, `_`, `-`) cross too. They are displayed, not stored. The app keeps the last reply and sent alerts in `~/Library/Application Support/DevMonitor/state.json`.
+
+Limits from the Mac and the VM are combined by taking the newest observation, which assumes both are signed in to the same account. Token totals are added. A VM reading is only as trustworthy as the VM: anything running there can write the files it is read from. The menu says which machine each limit came from. The last VM reading is kept while the VM is stopped, for at most eight days.
