@@ -3,14 +3,13 @@
 set -euo pipefail
 
 usage() {
-    echo "Usage: bash scripts/ai_toolkit.sh docs <claude|codex> <context7|openai> | install <serena|graphify> <version> | status"
+    echo "Usage: bash scripts/ai_toolkit.sh docs <claude|codex> openai | install <serena|graphify> <version> | status"
 }
 
 case "${1:-}" in
     docs)
         [[ $# == 3 ]] || { usage; exit 2; }
         case "$3" in
-            context7) name=context7; url=https://mcp.context7.com/mcp ;;
             openai) name=openaiDeveloperDocs; url=https://developers.openai.com/mcp ;;
             *) usage; exit 2 ;;
         esac

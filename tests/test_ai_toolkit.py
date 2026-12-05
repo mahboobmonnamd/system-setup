@@ -35,18 +35,18 @@ class ToolkitTests(unittest.TestCase):
         return (self.home / "calls").read_text().splitlines()
 
     def test_docs_registration(self):
-        self.assertEqual(self.run_tool("docs", "claude", "context7").returncode, 0)
+        self.assertEqual(self.run_tool("docs", "claude", "openai").returncode, 0)
         self.assertEqual(self.run_tool("docs", "codex", "openai").returncode, 0)
         self.assertEqual(self.calls(), [
-            "claude mcp get context7",
-            "claude mcp add --scope user --transport http context7 https://mcp.context7.com/mcp",
+            "claude mcp get openaiDeveloperDocs",
+            "claude mcp add --scope user --transport http openaiDeveloperDocs https://developers.openai.com/mcp",
             "codex mcp get openaiDeveloperDocs",
             "codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp",
         ])
 
     def test_preserve_existing(self):
-        self.assertEqual(self.run_tool("docs", "codex", "context7", get_status="0").returncode, 0)
-        self.assertEqual(self.calls(), ["codex mcp get context7"])
+        self.assertEqual(self.run_tool("docs", "codex", "openai", get_status="0").returncode, 0)
+        self.assertEqual(self.calls(), ["codex mcp get openaiDeveloperDocs"])
 
     def test_exact_versions_and_official_packages(self):
         self.assertEqual(self.run_tool("install", "serena", "1.5.3").returncode, 0)
@@ -57,7 +57,7 @@ class ToolkitTests(unittest.TestCase):
 
     def test_invalid_arguments_do_not_call_tools(self):
         for args in [("install", "graphify", "latest"), ("install", "unknown", "1.2.3"),
-                     ("docs", "claude", "unknown"), ("docs",), ("status", "extra")]:
+                     ("docs", "claude", "unknown"), ("docs", "claude", "context7"), ("docs",), ("status", "extra")]:
             self.assertEqual(self.run_tool(*args).returncode, 2)
         self.assertFalse((self.home / "calls").exists())
 

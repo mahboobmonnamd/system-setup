@@ -17,15 +17,14 @@ commands and preserve existing named entries. They do not change sandbox or netw
 settings. Restart the client after adding a server.
 
 ```sh
-make ai-toolkit ARGS='docs claude context7'
-make ai-toolkit ARGS='docs codex context7'
 make ai-toolkit ARGS='docs claude openai'
 make ai-toolkit ARGS='docs codex openai'
 make ai-toolkit ARGS=status
 ```
 
-Context7 retrieves library documentation; OpenAI Docs is only useful for OpenAI
-development. Use official documentation directly if connectivity or policy blocks
+OpenAI Docs MCP is a free, read-only documentation service, useful for OpenAI
+development. It does not require a paid OpenAI API account. Use official library
+documentation directly for other libraries. Use official documentation directly if connectivity or policy blocks
 a server. Remove a user-level entry you added with that client's native MCP
 remove command (Claude: `claude mcp remove --scope user NAME`; Codex:
 `codex mcp remove NAME`).
@@ -45,7 +44,10 @@ make ai-toolkit ARGS='install serena VERSION'
 make ai-toolkit ARGS='install graphify VERSION'
 ```
 
-The official packages are serena-agent and graphifyy.
+The official packages are serena-agent and graphifyy. Use only their free local
+open-source features; no paid editions, hosted graph services, API keys, paid
+model APIs, or subscriptions are required by this toolkit. Existing agent
+subscriptions and model usage are separate.
 Installation alone does not register either tool. Inside the intended checkout,
 after reviewing the installed version's help, enable Serena for Claude locally:
 
@@ -104,7 +106,6 @@ needed for this toolkit.
 
 ## References
 
-- [Context7](https://github.com/upstash/context7)
 - [OpenAI Docs MCP](https://developers.openai.com/learn/docs-mcp)
 - [Serena](https://github.com/oraios/serena)
 - [Graphify](https://github.com/Graphify-Labs/graphify)
