@@ -383,7 +383,7 @@ chmod 0755 /usr/local/bin/gh
 
 # The pinned binary is root-owned; stop Claude Code installing its own copies.
 install -d -o root -g root -m 0755 /etc/claude-code /usr/local/share/devbox
-printf '{\n  "model": "opusplan",\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
+printf '{\n  "model": "opusplan",\n  "remoteControlAtStartup": true,\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
   > "$scratch/managed-settings.json"
 install -o root -g root -m 0644 "$scratch/managed-settings.json" /etc/claude-code/managed-settings.json
 install -o root -g root -m 0644 "$assets/herdr.toml" /usr/local/share/devbox/herdr.toml
@@ -476,6 +476,37 @@ if result.returncode not in (0, 1):
 if shared not in result.stdout.splitlines():
     subprocess.run(["/usr/bin/git", "config", "--global", "--add", "include.path", shared], check=True)
 DEVBOX_DOTFILES
+# Codex 0.174.0 persists remote-control preference in daemon settings, not config.toml.
+# Seed only an absent preference; preserve explicit user opt-outs and updater settings.
+# Do not start/restart the daemon or pair devices during provisioning.
+as_agent /usr/bin/python3 -I - <<'DEVBOX_CODEX_REMOTE'
+import json
+import os
+from pathlib import Path
+import tempfile
+
+path = Path.home() / ".codex/app-server-daemon/settings.json"
+try:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise ValueError("settings file is a symlink")
+    settings = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(settings, dict):
+        raise ValueError("settings must be a JSON object")
+    if "remoteControlEnabled" not in settings:
+        settings["remoteControlEnabled"] = True
+        fd, temporary = tempfile.mkstemp(prefix=".settings.", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w") as out:
+                json.dump(settings, out, indent=2)
+                out.write("\n")
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+except (OSError, ValueError) as error:
+    print(f"Kept Codex remote-control settings unchanged: {error}")
+DEVBOX_CODEX_REMOTE
 # Also use Zsh for new Herdr panes and login shells.
 usermod -s /usr/bin/zsh agent
 as_agent /usr/local/bin/mise --version >/dev/null

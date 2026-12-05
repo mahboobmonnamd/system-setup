@@ -166,6 +166,21 @@ DEVBOX_GITHUB_OWNER=OWNER gh auth status
 
 Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
 
+### Remote control from your phone
+
+Guest Claude Code defaults to Remote Control at interactive session startup, subject to account and project policy. Open the Claude mobile app with the same account and select the connected session. Use `/remote-control` inside Claude if it is not connected.
+
+Guest Codex 0.174.0 defaults to remote control enabled in its managed daemon settings (`~/.codex/app-server-daemon/settings.json`). Existing explicit preferences are preserved. Provisioning does not start or restart the daemon or pair a phone. After ChatGPT login and with no active Codex work to interrupt, run:
+
+```sh
+codex remote-control start
+codex remote-control pair
+```
+
+Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Remote-started Codex work is not guaranteed to be within an existing workspace lease: monitor VM-wide resources and do not assume `ws stop` stops daemon-owned work.
+
+[Codex 0.174.0 daemon lifecycle](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/README.md) · [Claude Remote Control](https://code.claude.com/docs/en/remote-control).
+
 ### Codex first-login notice
 
 On Codex 0.174.0, `Running without the shared background server: GCP sign-in requires embedded mode` can appear during initial onboarding when no authentication is saved and the provider setup wizard is enabled. It is not a daemon failure or a requirement to use Google Cloud. Complete ChatGPT sign-in with `codex login --device-auth`, check `codex login status`, then launch plain `codex` and check `/status`. Do not disable the daemon merely to suppress this notice. If normal startup still fails after login, record the exact error and version. [Version-specific startup implementation](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/startup_orchestration.rs).
