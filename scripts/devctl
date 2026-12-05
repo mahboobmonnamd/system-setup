@@ -696,7 +696,7 @@ print(" ".join(map(str, sorted(busy))))
     def archive(self, task, destination, uid):
         """Copy one closed task to a new private host file without unpacking it."""
         with self.new_private_file(destination) as output:
-            status = self.stream_agent(["/usr/bin/python3", "-I", "-", "export", task], uid, output,
+            status = self.stream_agent(["/usr/bin/python3", "-I", "-", * (["export-all"] if task is None else ["export", task])], uid, output,
                                        ASSETS["workspace.py"].read_bytes())
             if status:
                 raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
@@ -850,10 +850,12 @@ print(*map(int, subprocess.check_output(
         self.prepare_layout()
         if action == "logs":
             return self.logs()
-        if action == "archive":
+        if action in {"archive", "archive-all"}:
             # Recovering work must not depend on provisioning being current.
             if self.state() != "Running":
                 raise HostError("The managed guest is stopped. Run devctl up.")
+            if action == "archive-all":
+                self.require_guest_idle()
             self.archive(task, destination, self.agent_uid())
             return 0
         uid = self.require_ready()
@@ -908,6 +910,7 @@ def parse_args(argv):
     archive = subcommands.add_parser("archive", help="copy a closed task into a new private host file")
     archive.add_argument("task", type=task_name)
     archive.add_argument("destination", type=Path)
+    subcommands.add_parser("archive-all", help="export all managed workspaces and shared Git data").add_argument("destination", type=Path)
     execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
                                      help="run a command with streams passed through unchanged")
     execute.add_argument("args", nargs=argparse.REMAINDER)
