@@ -179,6 +179,7 @@ class ProfileInstallTests(BrewFixture):
     @unittest.skipUnless(shutil.which("ruby"), "Brewfiles are Ruby; no interpreter here")
     def test_every_manifest_parses_with_optional_entries_enabled(self):
         script = (
+            'module MacOS; def self.version; :tahoe; end; end\n'
             'seen = []\n'
             'define_method = ->(n) { Object.send(:define_method, n) { |name, *_| seen << "#{n} #{name}" } }\n'
             '%w[brew cask tap mas].each { |n| define_method.call(n) }\n'
