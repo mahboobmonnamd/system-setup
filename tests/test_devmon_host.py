@@ -185,15 +185,25 @@ class ControllerMetricsTests(unittest.TestCase):
         done = subprocess.CompletedProcess([], 0, json.dumps(guest_report()).encode(), b"")
         with patch.object(self.vm, "state", return_value="Running"), \
                 patch.object(self.vm, "lima", return_value=done) as lima, \
+                patch.object(self.vm, "ready_in_guest", return_value="1001") as admitted, \
                 patch.object(self.vm, "prepare_credentials") as credentials, \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             self.vm.dispatch("metrics", [], since=SINCE)
         credentials.assert_not_called()
+        admitted.assert_called_once()
         self.assertEqual(lima.call_count, 1)
         command = lima.call_args.args
         self.assertEqual(command[command.index("-u") + 1], "agent")
         self.assertEqual(command[-4:], ("/usr/local/bin/guest-workspace", "metrics", "--since", str(SINCE)))
         self.assertEqual(json.loads(output.getvalue())["status"], "ok")
+
+    def test_monitor_refuses_failed_live_admission(self):
+        self.ready()
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("firewall")), \
+                patch.object(self.vm, "lima") as lima:
+            self.assertEqual(self.vm.metrics(), {"status": "unavailable"})
+        lima.assert_not_called()
 
     def test_outdated_or_failing_guest_is_reported(self):
         self.vm.instance_dir.mkdir(mode=0o700)
@@ -204,7 +214,9 @@ class ControllerMetricsTests(unittest.TestCase):
         for outcome in ({"return_value": subprocess.CompletedProcess([], 0, b"x" * 70000, b"")},
                         {"return_value": subprocess.CompletedProcess([], 0, b"not json", b"")},
                         {"side_effect": subprocess.TimeoutExpired("limactl", 30)}):
-            with patch.object(self.vm, "state", return_value="Running"), patch.object(self.vm, "lima", **outcome):
+            with patch.object(self.vm, "state", return_value="Running"), \
+                    patch.object(self.vm, "ready_in_guest", return_value="1001"), \
+                    patch.object(self.vm, "lima", **outcome):
                 self.assertEqual(self.vm.metrics(), {"status": "unavailable"})
 
 

@@ -752,8 +752,8 @@ class ManagedVM:
         try:
             result = self.lima(*self.admin_args(
                 "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
-            ), capture=True, capture_stderr=True)
-        except subprocess.CalledProcessError as exc:
+            ), capture=True, capture_stderr=True, timeout=12)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise HostError("The guest firewall or account admission check failed. Run devctl up.") from exc
         uid = result.stdout.strip()
         if not re.fullmatch(rb"[1-9][0-9]*", uid):
@@ -1219,9 +1219,10 @@ print(*map(int, subprocess.check_output(
             stamp = self.root / "provision.sha256"
             assets = self.provision_assets()
             version = self.provision_digest(assets)
-            if (not owned_file(stamp, optional=True) or stamp.read_text(encoding="ascii").split()
-                    not in ([version], [version, self.security_digest(assets)])):
+            stamps = stamp.read_text(encoding="ascii").split() if owned_file(stamp, optional=True) else []
+            if stamps != [version] and (len(stamps) != 2 or stamps[1] != self.security_digest(assets)):
                 return {"status": "needs_provisioning"}
+            self.ready_in_guest()
             command = ["/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
                        "HOME=/home/agent", "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
                        "/usr/bin/python3", "-I", "/usr/local/bin/guest-workspace", "metrics"]
@@ -1229,8 +1230,13 @@ print(*map(int, subprocess.check_output(
                 command += ["--since", str(since)]
             if task_names:
                 command.append("--task-names")
-            result = self.lima(*self.admin_args(*command), capture=True, capture_stderr=True, timeout=30)
             shared = monitor_format()
+            # Cap the byte stream on the guest before capturing it on the Mac.
+            limit = str(shared.GUEST_OUTPUT_LIMIT + 1)
+            script = '"${@:2}" | /usr/bin/head -c "$1"'
+            result = self.lima(*self.admin_args("/bin/bash", "-o", "pipefail", "-c", script,
+                                                "metrics", limit, *command),
+                               capture=True, capture_stderr=True, timeout=20)
             if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
                 return {"status": "unavailable"}
             report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
