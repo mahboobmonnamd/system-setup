@@ -505,6 +505,58 @@ class ManagedVM:
         except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             raise HostError("Could not synchronize guest clock; check Mac automatic date and time, then retry devctl up.") from None
 
+    def require_guest_idle(self):
+        """Conservatively refuse maintenance with any agent-owned workload.
+
+        Host locks do not cover detached Herdr panes or remote-control daemons.
+        Inspect as root through the trusted administrator, not through agent PATH.
+        This is a point-in-time check, not a guarantee against concurrent remote starts.
+        """
+        probe = r"""
+import os
+import pwd
+from pathlib import Path
+uid = pwd.getpwnam("agent").pw_uid
+allowed = {"systemd", "(sd-pam)", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
+           "gpg-agent", "pipewire", "pipewire-pulse", "wireplumber"}
+busy = []
+for path in Path("/proc").iterdir():
+    if not path.name.isdecimal():
+        continue
+    try:
+        status = (path / "status").read_text()
+        ids = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
+        if str(uid) not in ids:
+            continue
+        state = next(line for line in status.splitlines() if line.startswith("State:")).split()[1]
+        if state == "Z":
+            continue
+        name = (path / "comm").read_text().strip()
+        if name in allowed:
+            # Only exact root-owned system executables qualify as idle services.
+            exe = Path(os.readlink(path / "exe"))
+            if exe.name == name and exe.is_absolute() and exe.stat().st_uid == 0 and (
+                    exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib")):
+                continue
+        busy.append(int(path.name))
+    except (FileNotFoundError, ProcessLookupError):
+        continue
+print(" ".join(map(str, sorted(busy))))
+"""
+        try:
+            result = self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
+                                                "-I", "-c", probe),
+                               capture=True, capture_stderr=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise HostError("Cannot establish guest workload state; maintenance refused.") from exc
+        pids = result.stdout.strip()
+        if pids:
+            if not re.fullmatch(rb"[0-9]+(?: [0-9]+)*", pids):
+                raise HostError("Invalid guest workload report; maintenance refused.")
+            raise HostError("Guest processes are still active (PIDs " + pids.decode("ascii")
+                            + "). Save work and stop detached agents, Herdr, remote daemons "
+                              "and other workloads before maintenance.")
+
     def provision(self):
         assets = self.provision_assets()
         stamp = self.root / "provision.sha256"
@@ -516,6 +568,8 @@ class ManagedVM:
                     return
                 except HostError:
                     pass
+        self.require_guest_idle()
+        if owned_file(stamp, optional=True):
             stamp.unlink()
         script = bytearray(
             b"umask 077\ndir=$(mktemp -d)\ntrap 'rm -rf -- \"$dir\"' EXIT\n"
@@ -569,6 +623,8 @@ class ManagedVM:
 
     def stop(self, force=False):
         if self.instance_dir.exists() and (force or self.state() != "Stopped"):
+            if not force:
+                self.require_guest_idle()
             try:
                 self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
