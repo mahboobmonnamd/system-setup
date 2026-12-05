@@ -15,8 +15,8 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/mahboobmonnamd/system-setup"
 SECTIONS = {
-    "Quick reference": [("docs/commands.md", "index.html", "Command reference")],
     "Get started": [("README.md", "install.html", "Installation"), ("docs/development-modes.md", "development-modes.html", "Development modes"), ("docs/applications.md", "applications.html", "Applications")],
+    "Quick reference": [("docs/commands.md", "index.html", "Command reference")],
     "Daily work": [("docs/operating-guide.md", "operating-guide.html", "Operating guide"), ("docs/guest-workspace.md", "guest-workspace.html", "Guest workspaces"), ("docs/agent-workflow.md", "agent-workflow.html", "Agent workflow"), ("docs/mcp.md", "mcp.html", "Optional MCP tools"), ("docs/ai-toolkit.md", "ai-toolkit.html", "AI development toolkit"), ("desktop/macos/README.md", "monitor.html", "Mac monitor"), ("DOTFILES.md", "dotfiles.html", "Dotfiles")],
     "Safety & recovery": [("docs/reset.md", "reset.html", "Backup and recovery"), ("docs/isolated-development.md", "isolated-development.html", "Guest isolation"), ("vm/SPEC.md", "guest-contract.html", "Guest security contract"), ("docs/workflow-qualification.md", "workflow-qualification.html", "Qualification"), ("docs/development-reliability.md", "development-reliability.html", "Reliability checklist")],
 }
@@ -84,15 +84,16 @@ def render(source, route, sections, routes, branch):
             elif child.type == "image":
                 child.attrSet("src", rewrite_link(child.attrGet("src"), source, routes, branch))
     navigation = []
-    if route == "index.html":
-        navigation.append('<p class="nav-group">On this page</p>')
-        for _, heading, slug in headings:
-            navigation.append(f'<a href="#{escape(slug)}">{escape(heading)}</a>')
     for group, entries in sections.items():
         navigation.append(f'<p class="nav-group">{escape(group)}</p>')
         for _, path, label in entries:
             current = ' aria-current="page"' if path == route else ''
             navigation.append(f'<a href="{escape(path)}"{current}>{escape(label)}</a>')
+            if path == "install.html":
+                navigation.append('<a href="start.html">Setup walkthrough</a>')
+        if group == "Quick reference" and route == "index.html":
+            for _, heading, slug in headings:
+                navigation.append(f'<a class="nav-child" href="#{escape(slug)}">{escape(heading)}</a>')
     navigation.append('<p class="nav-group">Terminal guide</p><a href="guide/">All tool references</a>')
     toc = "".join(f'<a class="{"sub" if level == "h3" else ""}" href="#{escape(slug)}">{escape(heading)}</a>'
                   for level, heading, slug in headings)
