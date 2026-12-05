@@ -32,17 +32,27 @@ An empty list is normal on a new guest. The default storage root is ~/.local/sha
 
 ## 2. Register once and create tasks
 
-Inside Linux, substitute your actual GitHub owner/repository:
+Inside Linux:
 
-```sh
-ws register project https://github.com/OWNER/REPO.git
-ws repos
-ws start project feature-one
-ws start project review-one --ref main
-ws list
+```text
+ws register <project> <repository-url>
+ws start <project> <task>
+ws run <task> -- <command>
 ```
 
-Registration downloads Git objects once into the hidden `.repositories` directory under the workspace root. Each registered task fetches updates, creates a linked checkout and a unique `workspace/TASK` branch. Use `--ref` to select a branch, tag or commit; for independent review select the exact reviewed commit. Without it the registered origin's default branch is used. Worktrees share refs, Git config, objects and stash, but not working files or task caches. Use `ws start project isolated-task --clone` for an independent clone. Existing URL/path-based `guest-workspace start URL TASK` invocations remain independent clones for compatibility. Existing tasks require no migration. Do not remove the registered repository while worktrees depend on it.
+Replace the angle-bracket placeholders; do not type the brackets. `<project>` is a short alias you choose, `<repository-url>` is the GitHub HTTPS clone URL (format: `https://github.com/OWNER/REPO.git`), `<task>` is a unique task name, and `<command>` is the program to run.
+
+Example:
+
+```sh
+ws register nerik https://github.com/seyal-org/nerik.git
+ws start nerik feature-one
+ws run feature-one -- claude
+```
+
+Use `ws repos` to see registered projects and `ws list` to see tasks. For example, `ws start nerik review-one --ref main` selects a particular starting branch.
+
+Registration downloads Git objects once into the hidden `.repositories` directory under the workspace root. Each registered task fetches updates, creates a linked checkout and a unique `workspace/TASK` branch. Use `--ref` to select a branch, tag or commit; for independent review select the exact reviewed commit. Without it the registered origin's default branch is used. Worktrees share refs, Git config, objects and stash, but not working files or task caches. Use `ws start nerik isolated-task --clone` for an independent clone. Existing URL/path-based `guest-workspace start URL TASK` invocations remain independent clones for compatibility. Existing tasks require no migration. Do not remove the registered repository while worktrees depend on it.
 
 ## 3. Run and develop
 
@@ -76,6 +86,26 @@ This refreshes GitHub credentials from Mac Keychain and attaches the terminal to
 | `ws clean --min-age-days 0` | Remove eligible released caches immediately |
 
 Finish and clean preserve source checkouts. Review, push and back up unpublished work before deleting any checkout yourself. Rootless containers and separate systemd user scopes are outside the task limits and must be stopped separately. All tasks share the fixed VM capacity.
+
+### Live resource monitoring
+
+Open another Linux Herdr pane while an agent is running. These commands are read-only:
+
+```sh
+ws list
+systemctl --user list-units --type=scope --state=running 'agent-task:*.scope'
+systemd-cgtop
+```
+
+The first shows workspace lifecycle state and checkout path; the second lists live systemd task scopes; the third is a live terminal resource monitor. Look for `agent-task:TASK:PID.scope` in its cgroup paths. Press m to sort by memory, c by CPU, and q to quit. Accounting availability depends on the guest's systemd configuration.
+
+For one or more running scopes, inspect current memory, limits, tasks and cumulative CPU time:
+
+```sh
+systemctl --user show 'agent-task:*.scope' -p Id -p MemoryCurrent -p MemoryMax -p TasksCurrent -p TasksMax -p CPUUsageNSec
+```
+
+No integrated workspace dashboard is currently installed. Rootless containers and separately launched user services are outside the leased task scope; these metrics are not total project resource consumption. See [systemd-cgtop documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd-cgtop.html).
 
 ## 5. Archive before reset — important limitation
 
