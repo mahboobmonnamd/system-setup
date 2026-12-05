@@ -10,7 +10,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, orbstack, age, sops, restic, rclone, opentofu; others commented |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, orbstack, age, sops, restic, rclone, opentofu; others commented |
 | `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
@@ -38,7 +38,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
 | Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | commented | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
-| Loop, Finicky | Free | GPL-3.0, MIT | commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
+| Loop, Finicky | Free | GPL-3.0, MIT | Loop default on personal; work opt-in; Finicky commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
 | Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | commented | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
 | Discord | Unclear | Licence is worded "personal"; no ban or permission found | excluded | [terms](https://discord.com/terms) |
 | Google Drive, personal account | Unclear | Keep company data in an employer-managed account | excluded | [terms](https://policies.google.com/terms) |
@@ -72,7 +72,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
 | tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
-| google-chrome, google-drive, discord, visual-studio-code, loop, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
+| google-chrome, google-drive, discord, visual-studio-code, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 

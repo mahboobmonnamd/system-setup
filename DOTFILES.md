@@ -240,7 +240,7 @@ Development containers run rootless in the guest. On a personal Mac, `make perso
 
 Deliberately minimal: Spotlight stays as the launcher.
 
-- **Loop** (commented in both machine manifests) — window snapping; needs
+- **Loop** (default personal install; work opt-in) — window snapping; needs
   Accessibility permission
 - `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
   vim), tap-to-click, three-finger drag, Finder path/status bars + list view,

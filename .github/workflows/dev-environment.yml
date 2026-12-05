@@ -98,4 +98,5 @@ jobs:
           done
           test -d /Applications/OrbStack.app
           test -d /Applications/cmux.app
+          test -d /Applications/Loop.app
 

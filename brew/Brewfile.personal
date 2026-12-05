@@ -5,6 +5,7 @@
 cask "bitwarden"
 cask "brave-browser"
 cask "obsidian"
+cask "loop"             # window snapping; grant Accessibility manually
 
 # Container engine, secrets, backup and infrastructure tools.
 cask "orbstack"     # Docker engine with its own docker, compose and buildx CLIs; amd64 via Rosetta
@@ -20,7 +21,7 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 # cask "discord"
 # cask "google-drive"
 # cask "tailscale-app"    # disconnect during agent sessions; see docs/isolated-development.md
-# cask "loop"             # window snapping
+
 # cask "finicky"          # URL routing (config in stow/finicky)
 
 # Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
