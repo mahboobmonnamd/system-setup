@@ -37,6 +37,7 @@ SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 ASSETS = {
     "workspace.py": REPO / "scripts/workspace.py",
+    "github_credentials.py": REPO / "scripts/github_credentials.py",
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
@@ -129,15 +130,71 @@ def keychain_token(replacement=None):
             core.CFRelease(item)
 
 
-def setup_credentials():
+def owner_name(value):
+    if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", value):
+        raise argparse.ArgumentTypeError("Expected a GitHub resource owner (username or organization).")
+    return value.lower()
+
+
+def credential_profiles():
+    raw = keychain_token()
+    if raw is None:
+        return {}, None
+    if raw.startswith(b"protocol="):
+        return {}, raw
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or data.get("version") != 2:
+            raise ValueError()
+        profiles = data["profiles"]
+        if not isinstance(profiles, dict):
+            raise ValueError()
+        for owner, entry in profiles.items():
+            if owner_name(owner) != owner or not isinstance(entry, dict):
+                raise ValueError()
+            if not re.fullmatch(r"[A-Za-z0-9-]+", entry["username"]):
+                raise ValueError()
+            if not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", entry["token"]):
+                raise ValueError()
+        return profiles, None
+    except (ValueError, TypeError, KeyError, argparse.ArgumentTypeError):
+        raise HostError("Invalid guest credential record in Mac Keychain.") from None
+
+
+def save_profiles(profiles):
+    keychain_token(json.dumps({"version": 2, "profiles": profiles}).encode("utf-8"))
+
+
+def setup_credentials(owner, operation):
+    profiles, legacy = credential_profiles()
+    if operation == "list":
+        if legacy is not None:
+            print("Unassigned legacy token: use devctl credentials migrate OWNER.")
+        for name in sorted(profiles):
+            print(name)
+        return
+    if operation == "migrate":
+        if legacy is None:
+            raise HostError("No legacy token to migrate.")
+        fields = dict(line.split("=", 1) for line in legacy.decode("ascii").splitlines() if "=" in line)
+        username, token = fields.get("username", ""), fields.get("password", "")
+        if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
+            raise HostError("Invalid legacy credential record.")
+        profiles[owner] = {"username": username, "token": token}
+        save_profiles(profiles)
+        print(f"Assigned existing token to {owner}. No token re-entry needed.")
+        return
+    if legacy is not None:
+        raise HostError("Assign the existing token first: devctl credentials migrate OWNER.")
     if not sys.stdin.isatty():
         raise HostError("Credential setup requires an interactive terminal.")
     username = input("GitHub username: ").strip()
     token = getpass.getpass("Fine-grained GitHub token: ").strip()
     if not re.fullmatch(r"[A-Za-z0-9-]+", username) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", token):
         raise HostError("Expected a GitHub username and fine-grained PAT.")
-    keychain_token(f"protocol=https\nhost=github.com\nusername={username}\npassword={token}\n\n".encode())
-    print("Saved dedicated guest credential in Mac Keychain. Enter devshell to provision it.")
+    profiles[owner] = {"username": username, "token": token}
+    save_profiles(profiles)
+    print(f"Saved credential for {owner} in Mac Keychain. Enter devshell to provision it.")
 
 
 def owned_directory(path, create=False, private=False):
@@ -647,25 +704,17 @@ print(*map(int, subprocess.check_output(
                   "use it. See docs/reset.md before deleting it.")
 
     def prepare_credentials(self, uid):
-        payload = keychain_token()
-        if payload is None:
-            print("No guest GitHub token configured; use devctl credentials setup when needed.", file=sys.stderr)
-            return
-        socket = f"/run/user/{uid}/devbox-git.sock"
-        # Explicit socket is independent of task-specific XDG_CACHE_HOME.
-        helper = f"cache --timeout={CACHE_TIMEOUT} --socket={socket}"
-        commands = [
-            ["/usr/bin/git", "config", "--global", "--replace-all", "credential.https://github.com.helper", ""],
-            ["/usr/bin/git", "config", "--global", "--add", "credential.https://github.com.helper", helper],
-            ["/usr/bin/git", "config", "--global", "credential.https://github.com.useHttpPath", "false"],
-            ["/usr/bin/git", "credential-cache", f"--socket={socket}", f"--timeout={CACHE_TIMEOUT}", "store"],
-        ]
+        profiles, legacy = credential_profiles()
+        if legacy is not None:
+            raise HostError("Assign existing token with devctl credentials migrate OWNER first.")
         try:
-            for command in commands:
-                self.lima(*self.agent_args(command, uid), capture=True, capture_stderr=True,
-                          input_bytes=payload if command[-1] == "store" else None, timeout=30)
+            self.lima(*self.agent_args(["/usr/local/bin/devbox-github", "provision"], uid),
+                      capture=True, capture_stderr=True,
+                      input_bytes=json.dumps(profiles).encode("utf-8"), timeout=60)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             raise HostError("Guest GitHub credential provisioning failed; no shell opened.") from None
+        if not profiles:
+            print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
 
     def dispatch(self, action, args, task=None, force=False, destination=None):
         if action == "up":
@@ -690,7 +739,7 @@ print(*map(int, subprocess.check_output(
             return 0
         uid = self.require_ready()
         if action == "credentials":
-            return self.run_agent(["/usr/bin/git", "credential-cache", f"--socket=/run/user/{uid}/devbox-git.sock", "exit"], uid)
+            return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
         if action in {"shell", "run"}:
             self.sync_clock()
             self.prepare_credentials(uid)
@@ -729,7 +778,8 @@ def parse_args(argv):
                           ("qualify", "run the guest security checks")):
         subcommands.add_parser(command, help=text)
     credentials = subcommands.add_parser("credentials", help="save a guest token or clear its guest cache")
-    credentials.add_argument("operation", choices=("setup", "clear"))
+    credentials.add_argument("operation", choices=("setup", "migrate", "list", "clear"))
+    credentials.add_argument("owner", nargs="?", type=owner_name)
     stop = subcommands.add_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
@@ -743,6 +793,9 @@ def parse_args(argv):
                                      help="run a command with streams passed through unchanged")
     execute.add_argument("args", nargs=argparse.REMAINDER)
     parsed = parser.parse_args(argv)
+    if parsed.action == "credentials":
+        if (parsed.operation in {"setup", "migrate"}) != (parsed.owner is not None):
+            credentials.error("setup and migrate require OWNER; list and clear take no OWNER")
     if parsed.action == "exec":
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")
@@ -765,8 +818,8 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
-    if parsed.action == "credentials" and parsed.operation == "setup":
-        setup_credentials()
+    if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
+        setup_credentials(parsed.owner, parsed.operation)
         return 0
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
