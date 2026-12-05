@@ -363,6 +363,10 @@ class HostPolicyTests(unittest.TestCase):
         env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), "herdr --session live")
+        env["HERDR_SESSION"] = "inherited"
+        env["FIXTURE"] = '{"sessions":[{"name":"default","running":true,"default":true}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session default")
         env["FIXTURE"] = '{"sessions":[{"name":"lost","running":false,"connection_error":"offline"}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)

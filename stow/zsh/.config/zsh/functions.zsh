@@ -161,11 +161,7 @@ hr() {
   fi
   name="${selected%%$'\t'*}"
   [[ -z "$name" ]] && return 1
-  if [[ "$name" == "default" ]]; then
-    command herdr
-  else
-    command herdr --session "$name"
-  fi
+  command herdr --session "$name"
 }
 
 if [[ $OSTYPE == darwin* ]]; then
