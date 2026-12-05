@@ -30,7 +30,7 @@
 
 The guest is rebuildable. Only the work inside it needs saving.
 
-1. Push every branch you can. Export databases and container volumes with their own tools.
+1. Push every branch you can. Export databases and container volumes with their own tools. Inventory ordinary guest ~/Developer checkouts as well as managed tasks; devctl archive covers only managed tasks. For ordinary checkouts with unpublished files, create a guest-side tar archive of the complete checkout (including .git and ignored files), with agents stopped, and transfer to an approved encrypted backup destination using a separately authorized mechanism. Verify restore before erase; do not assume a successful push includes these files. If no verified transfer is available, do not erase.
 2. Close each task's sessions and copy it out: `./scripts/devctl archive TASK /Volumes/ENCRYPTED/NEW-NAME.tar.gz`. The file is created owner-only, never overwrites, is checked for gzip integrity and is not unpacked. It holds the checkout and files beside it, not caches, credentials or other guest state. Treat it as sensitive and untrusted.
 3. Record the printed SHA-256. Restore with tar inside a guest, as the unprivileged account, and check the work there before relying on the archive.
 4. If the guest's disk is full, finish closed tasks and run `guest-workspace clean --min-age-days 0`. Never infer permission to delete source from age, disk pressure or a successful push. Archive the work (step 2) before running `devctl up` with new sources: a provisioning attempt that fails on a full disk removes the ready marker, and then only `devctl archive` is admitted.

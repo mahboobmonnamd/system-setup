@@ -23,10 +23,10 @@ claude --teleport
 Use https://claude.ai/code to monitor cloud sessions. The cloud environment is independent; teleport brings the session and branch into a local checkout, not SSH access. Check support on the pinned CLI before using these options. Remote Control is a separate feature for steering a local session. See [Claude cloud docs](https://code.claude.com/docs/en/claude-code-on-the-web).
 
 ## Browser testing (optional)
-Use project-pinned Playwright and Chromium, in the guest or a project-owned container with matching browser dependencies. No Mac browser profile, host port forwarding or container socket sharing. In a project already using Playwright:
+Use project-pinned Playwright with the trusted system Chrome in the guest, or a separately reviewed project container. No Mac browser profile, host port forwarding or container socket sharing. In a project already using Playwright:
 ```sh
 npm ci
-npx --no-install playwright install chromium
+# First configure channel: 'chrome' and launchOptions: { chromiumSandbox: true }
 npx --no-install playwright test
 ```
 The guest provisions Chromium runtime libraries for Ubuntu 24.04 ARM64 using the upstream Playwright dependency list. For sandboxed guest tests use root-owned Google Chrome stable (ARM64), installed via the official signed APT repository and Ubuntu's exact-path Chrome AppArmor profile. It receives security updates through APT; it is not version-pinned to Playwright's bundled browser. Set Playwright use.channel to 'chrome' and use.launchOptions.chromiumSandbox to true (or pass channel and chromiumSandbox to chromium.launch). Bundled browsers in agent-writable caches do not receive a namespace exception. For other browsers or missing libraries, use the project-pinned Playwright container or have the trusted operator review additional system packages. The agent has no sudo; do not run repository commands as the guest administrator. Keep browser sandboxing enabled where supported; don't weaken guest AppArmor or firewall to make testing work. Capture screenshots, traces, console/network errors and assertions for actual user journeys. Native Mac apps need a separate trusted Mac test workflow. [Playwright docs](https://playwright.dev/docs/browsers).
@@ -42,4 +42,4 @@ See [workflow qualification](workflow-qualification.md) for the remaining live c
 - Fresh and existing guest: provision twice, qualify, check mise version, Zsh, Herdr pane startup, Bash availability, preserved personal dotfiles, and existing credential flow.
 - Copy plain text, multiline code, Unicode and Claude/Codex response into a plain editor; compare exact text. Paste multiline into each agent without unintended submission. Check that guest writes request permission and reads fail; record versions and results. If copied text still corrupts, capture a non-secret reproducible sample and isolate cmux vs Herdr vs agent. Clipboard behavior is not verified merely by this change.
 - Run a real Playwright journey and save evidence; verify cloud creation/teleport with a disposable branch.
-- Run repository unit tests, ShellCheck and config validators. No live qualification is claimed by this PR until recorded.
+- Run repository unit tests, ShellCheck and config validators. See workflow-qualification.md for recorded live evidence and remaining checks.

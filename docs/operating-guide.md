@@ -34,7 +34,7 @@ make vm
 
 Without the guest, merge [`agents/claude-settings.json`](../agents/claude-settings.json) or [`agents/codex-config.toml`](../agents/codex-config.toml) into the agent's user settings before its first host session; see [sandboxed host agents](development-modes.md#sandboxed-host-agents). That mode is weaker than the guest: the agent runs as you and can read most of your home directory. Use it only with nothing more sensitive than the repository on the Mac.
 
-`make bootstrap` can be rerun. The Ubuntu image and the Claude Code, Codex and Herdr binaries are pinned by digest; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies and Ubuntu security packages follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
+`make bootstrap` can be rerun. The Ubuntu image, Claude Code and Herdr binaries are pinned by digest; the complete Codex package is version-pinned and verified against official release metadata and checksum manifest at provisioning; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies, Ubuntu security packages and signed ARM64 Google Chrome Stable follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
 
 The guest's size is set in [`vm/lima.yaml`](../vm/lima.yaml). A changed template applies to a newly created guest only; archive your tasks before replacing one.
 
