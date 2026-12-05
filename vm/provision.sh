@@ -94,7 +94,7 @@ systemctl mask docker.service docker.socket containerd.service
 apt-get "${apt_options[@]}" update
 apt-get "${apt_options[@]}" install -y --no-install-recommends \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
-  dbus-user-session docker.io docker-compose-v2 fuse-overlayfs git iproute2 jq libcap2-bin \
+  dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
@@ -183,6 +183,25 @@ install -o root -g root -m 0755 "$scratch/codex-aarch64-unknown-linux-musl" /usr
 install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
 install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
+# gh uses the same in-memory credential as Git. Do not persist a second token.
+cat > /usr/local/bin/gh <<'DEVBOX_GH'
+#!/usr/bin/python3 -I
+import os
+import subprocess
+import sys
+
+socket = f"/run/user/{os.getuid()}/devbox-git.sock"
+result = subprocess.run(["/usr/bin/git", "credential-cache", f"--socket={socket}", "get"],
+                        input=b"protocol=https\nhost=github.com\n\n", capture_output=True)
+if result.returncode == 0:
+    for line in result.stdout.splitlines():
+        if line.startswith(b"password="):
+            os.environ["GH_TOKEN"] = line[9:].decode("ascii")
+            break
+os.execv("/usr/bin/gh", ["gh", *sys.argv[1:]])
+DEVBOX_GH
+chmod 0755 /usr/local/bin/gh
+
 # The pinned binary is root-owned; stop Claude Code installing its own copies.
 install -d -o root -g root -m 0755 /etc/claude-code /usr/local/share/devbox
 printf '{\n  "env": {\n    "DISABLE_AUTOUPDATER": "1",\n    "DISABLE_UPDATES": "1"\n  }\n}\n' \
