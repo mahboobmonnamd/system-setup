@@ -48,6 +48,10 @@ exec zsh -l
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
+### Optional AI development toolkit
+
+See [AI toolkit](docs/ai-toolkit.md) for documentation MCP servers and opt-in code intelligence for Claude and Codex on the Mac or inside the guest. No custom skills or background services are installed.
+
 ### Optional Mac preferences
 
 Run after installing your chosen application profile. The default `make macos` preserves pinned Dock apps. Choose the options you want:
