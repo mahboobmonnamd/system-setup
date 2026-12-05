@@ -39,6 +39,7 @@ ASSETS = {
     "workspace.py": REPO / "scripts/workspace.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
     "starship.toml": REPO / "stow/starship/.config/starship.toml",
+    "atuin.toml": REPO / "stow/atuin/.config/atuin/config.toml",
     "zshrc": REPO / "stow/zsh/.zshrc",
     **{name: REPO / "stow/zsh/.config/zsh" / name for name in (
         "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh")},

@@ -127,7 +127,8 @@ apt-get "${apt_options[@]}" install -y --no-install-recommends \
   aardvark-dns netavark apparmor-profiles bash-completion bind9-dnsutils bubblewrap build-essential ca-certificates catatonit crun curl \
   dbus-user-session docker.io docker-compose-v2 fuse-overlayfs gh git iproute2 jq libcap2-bin \
   openssh-client podman python3 python3-venv ripgrep slirp4netns socat uidmap \
-  zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree
+  zsh zsh-autosuggestions zsh-syntax-highlighting fzf fd-find tree \
+  zoxide bat neovim unzip file
 
 # Load Ubuntu's narrowly attached Bubblewrap policy and retain the guest's
 # global AppArmor user namespace restriction.
@@ -202,6 +203,39 @@ fetch_pinned() {
 }
 
 # Install the published, checksum-verified standalone CLIs as root-owned files.
+# Additional human-operated CLI tools; reviewed release bytes, no installer scripts.
+install_cli_archive() {
+  local name=$1 url=$2 sha=$3 asset=$4 unpack
+  unpack="$scratch/$name-unpack"
+  mkdir -p "$unpack"
+  fetch_pinned "$url" "$sha" "$scratch/$asset" "/var/cache/devbox/$asset"
+  install -D -m 0644 "$scratch/$asset" "/var/cache/devbox/$asset"
+  case "$asset" in
+    *.zip) unzip -q "$scratch/$asset" -d "$unpack" ;;
+    *.tar.gz) tar -C "$unpack" -xzf "$scratch/$asset" --no-same-owner --no-same-permissions ;;
+  esac
+  local binary
+  binary=$(find "$unpack" -type f -name "$name" -print -quit)
+  test -n "$binary"
+  install -o root -g root -m 0755 "$binary" "/usr/local/bin/$name"
+  if [[ $name == yazi ]]; then
+    binary=$(find "$unpack" -type f -name ya -print -quit)
+    test -n "$binary"
+    install -o root -g root -m 0755 "$binary" /usr/local/bin/ya
+  fi
+}
+install_cli_archive atuin "https://github.com/atuinsh/atuin/releases/download/v18.26.0/atuin-aarch64-unknown-linux-musl.tar.gz" \
+  "00869644839922675c5ab9533a4a982bc0256d62d627f84b55ead35ebba4b911" "atuin-aarch64-unknown-linux-musl.tar.gz"
+install_cli_archive yazi "https://github.com/sxyazi/yazi/releases/download/v26.9.1/yazi-aarch64-unknown-linux-musl.zip" \
+  "dd569daecaae914185f295634109295ccd25c1b42b02eb89a74f651970024f2e" "yazi-aarch64-unknown-linux-musl.zip"
+install_cli_archive lazygit "https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_arm64.tar.gz" \
+  "9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db" "lazygit_0.67.0_linux_arm64.tar.gz"
+install_cli_archive eza "https://github.com/eza-community/eza/releases/download/v0.23.5/eza_aarch64-unknown-linux-gnu.tar.gz" \
+  "40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec" "eza_aarch64-unknown-linux-gnu.tar.gz"
+# Ubuntu names bat and fd differently; expose familiar command names without replacing standard utilities.
+ln -sfn /usr/bin/batcat /usr/local/bin/bat
+ln -sfn /usr/bin/fdfind /usr/local/bin/fd
+
 fetch_pinned "https://github.com/jdx/mise/releases/download/v$mise_version/mise-v$mise_version-linux-arm64" \
   "$mise_sha" "$scratch/mise" /usr/local/bin/mise
 install -o root -g root -m 0755 "$scratch/mise" /usr/local/bin/mise
@@ -269,7 +303,7 @@ as_agent() {
 }
 # Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
 install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles
-for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh; do
+for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh atuin.toml; do
   install -o root -g root -m 0644 "$assets/$name" "/usr/local/share/devbox/dotfiles/$name"
 done
 # Keep user-owned files; only seed missing links and a marked source line.
@@ -290,6 +324,11 @@ for name in ("exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.
         target.symlink_to(source / name)
     elif not target.is_symlink() or target.readlink() != source / name:
         print(f"Kept existing {target}")
+
+atuin = home / ".config/atuin"
+atuin.mkdir(parents=True, exist_ok=True)
+if not os.path.lexists(atuin / "config.toml"):
+    (atuin / "config.toml").symlink_to(source / "atuin.toml")
 
 rc = home / ".zshrc"
 line = 'source /usr/local/share/devbox/dotfiles/zshrc # system-setup shared shell'
@@ -321,6 +360,9 @@ DEVBOX_DOTFILES
 usermod -s /usr/bin/zsh agent
 as_agent /usr/local/bin/mise --version >/dev/null
 as_agent /usr/local/bin/starship --version >/dev/null
+for tool in atuin zoxide yazi ya lazygit nvim bat eza; do
+  as_agent "$tool" --version >/dev/null
+done
 for name in zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh; do
   as_agent /usr/bin/zsh -n "/usr/local/share/devbox/dotfiles/$name"
 done
