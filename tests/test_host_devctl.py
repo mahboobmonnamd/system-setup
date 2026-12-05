@@ -343,6 +343,32 @@ class HostPolicyTests(unittest.TestCase):
             with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):
                 self.vm.dispatch(action, [])
 
+    @unittest.skipUnless(shutil.which("zsh") and shutil.which("jq"), "zsh and jq required")
+    def test_herdr_picker_attaches_but_does_not_stop_or_open_unreachable_server(self):
+        bin_dir = self.scratch / "herdr-fixture"
+        bin_dir.mkdir()
+        herdr = bin_dir / "herdr"
+        herdr.write_text(
+            '#!/bin/sh\nif [ "$1" = session ]; then printf "%s\\n" "$FIXTURE"; '
+            'else printf "herdr %s\\n" "$*"; fi\n')
+        herdr.chmod(0o700)
+        picker = bin_dir / "fzf"
+        picker.write_text(
+            '#!/bin/sh\nfor arg in "$@"; do case "$arg" in *"session stop"*) exit 99;; esac; done\n'
+            "head -n 1\n")
+        picker.chmod(0o700)
+        source = ROOT / "stow/zsh/.config/zsh/functions.zsh"
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
+        env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session live")
+        env["FIXTURE"] = '{"sessions":[{"name":"lost","running":false,"connection_error":"offline"}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unreachable", result.stderr)
+        self.assertFalse(result.stdout)
+
     def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
         if not shutil.which("stow"):
             self.skipTest("GNU stow is not installed")

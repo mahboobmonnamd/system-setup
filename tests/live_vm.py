@@ -2,6 +2,7 @@
 """Exercise a disposable Apple Silicon VM through its trusted devctl entry point."""
 
 import argparse
+import hashlib
 import json
 import os
 import pwd
@@ -463,6 +464,66 @@ git fsck --full
         guest(driver, "rm", "-rf", "--", restore)
 
 
+def check_shared_archive(driver, home):
+    fixture = guest(driver, "bash", "-ec", r"""
+src=$(mktemp -d "$HOME/.live-shared.XXXXXXXX")
+git init -q -b main "$src"
+printf 'base\n' > "$src/tracked"
+printf '*.private\n' > "$src/.gitignore"
+git -C "$src" add .
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+ws register live-shared "$src" >/dev/null
+for n in shared-one shared-two; do
+    checkout=$(ws start live-shared "$n")
+    cd "$checkout"
+    git config user.name Fixture
+    git config user.email fixture@example.invalid
+    printf '%s\n' "$n" > tracked
+    git commit -qam unpublished
+    printf 'stash\n' > tracked
+    git stash push -qm saved
+    printf 'stage\n' > tracked
+    git add tracked
+    printf 'dirty\n' > tracked
+    touch ignored.private untracked
+done
+printf '%s' "$src"
+""")
+    require(fixture.stdout.startswith(b"/home/agent/.live-shared."), "Missing fixture repository")
+    archive = home / "linked-workspaces.tar.gz"
+    output = dev(driver, "archive-all", str(archive))
+    data = archive.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    require(digest.encode() in output.stdout and stat.S_IMODE(archive.stat().st_mode) == 0o600,
+            "Missing archive checksum or private permissions")
+    guest(driver, "sh", "-ec", 'umask 077; set -C; cat > "$HOME/.live-shared.tar.gz"', input_bytes=data)
+    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "restore",
+          "/home/agent/.live-shared.tar.gz", "--sha256", digest)
+    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "repair-all")
+    guest(driver, "bash", "-ec", r"""
+for task in shared-one shared-two; do
+    original="$HOME/.local/share/agent-workspace/$task/checkout"
+    copy="$HOME/.live-shared-restore/$task/checkout"
+    compare_git() {
+        test "$(git -C "$original" "$@")" = "$(git -C "$copy" "$@")"
+    }
+    compare_git status --porcelain --ignored
+    compare_git reflog --format=%H
+    compare_git rev-parse HEAD refs/stash
+    test "$(git -C "$copy" show :tracked)" = stage
+    test "$(git -C "$copy" show stash@{0}:tracked)" = stash
+    test "$(cat "$copy/tracked")" = dirty
+    test -f "$copy/ignored.private"
+    test -f "$copy/untracked"
+    git -C "$copy" fsck --full
+    case "$(git -C "$original" rev-parse --absolute-git-dir)" in
+        "$HOME"/.local/share/agent-workspace/*) ;;
+        *) exit 1 ;;
+    esac
+done
+""")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devctl", type=Path, default=DEFAULT_DEVCTL)
@@ -509,6 +570,8 @@ def main():
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
     archive = home / f"archive-{task}.tar.gz"
     check_archive(driver, task, archive)
+    check_shared_archive(driver, home)
+    print("PASS linked archive-all and separate restore/repair through Lima", flush=True)
     print(f"PASS archive and in-guest restore; host archive kept at {archive}", flush=True)
 
 

@@ -14,10 +14,18 @@
   "actions": {
     "start-herdr": {
       "type": "command",
-      "title": "Start Herdr",
+      "title": "Mac Herdr (local only)",
       "keywords": ["herdr", "multiplexer", "agents"],
       "palette": true,
       "command": "exec herdr",
+      "target": "newTabInCurrentPane"
+    },
+    "reconnect-linux": {
+      "type": "command",
+      "title": "Reconnect to Linux (running VM only)",
+      "keywords": ["lima", "guest", "devctl"],
+      "palette": true,
+      "command": "exec \"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect",
       "target": "newTabInCurrentPane"
     }
   }

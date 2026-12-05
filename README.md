@@ -301,7 +301,7 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 
 | Command (Mac) | Purpose |
 |---|---|
-| `devshell` | Start/update or reuse VM and enter Linux |
+| `devshell` | Enter Linux; reuse an admitted running guest or start a stopped one |
 | `devstatus` | VM readiness and storage |
 | `devctl logs` | Recent provisioning diagnostics |
 | `devqualify` | Security and tool smoke checks |
@@ -309,8 +309,8 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
 
-After pulling reviewed changes run `make host-config`, reload Zsh and enter `devshell` to apply provisioning changes. Configuration changes currently trigger full provisioning; unchanged ready guests reconnect directly. Do not discard dirty files or delete VM state to fix an installation error. Keep backups and consult [reset and recovery](docs/reset.md).
+After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and apply guest changes explicitly with `devctl up` during idle maintenance. See [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
 
 ## References
 
-[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md)
+[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md) · [Optional MCP tools](docs/mcp.md)

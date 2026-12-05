@@ -124,7 +124,7 @@ hr() {
         | .[]
         | [
             .name,
-            (if .running then "running" else "stopped" end),
+            (if .running then "running" elif .connection_error then "unreachable" else "stopped" end),
             (if .default then "*" else "" end)
           ]
         | @tsv
@@ -141,25 +141,24 @@ hr() {
     command herdr
     return $?
   elif (( count == 1 )); then
-    name="${rows%%$'\t'*}"
-    command herdr --session "$name"
-    return $?
+    selected="$rows"
+  else
+    if ! command -v fzf >/dev/null 2>&1; then
+      echo "Multiple Herdr sessions — install fzf, or: ha <name> / hl" >&2
+      command herdr session list
+      return 1
+    fi
+
+    selected="$(
+      printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=1,2,3 \
+        --nth=1 --prompt='herdr ❯ ' --header 'enter attach · esc cancel · stop separately with hk NAME'
+    )" || return
   fi
 
-  if ! command -v fzf >/dev/null 2>&1; then
-    echo "Multiple Herdr sessions — install fzf, or: ha <name> / hl" >&2
-    command herdr session list
+  if [[ "$selected" == *$'\tunreachable\t'* ]]; then
+    echo "Herdr server is unreachable; inspect with hl." >&2
     return 1
   fi
-
-  selected="$(
-    printf '%s\n' "$rows" | fzf --delimiter=$'\t' --with-nth=1,2,3 \
-      --nth=1 \
-      --prompt='herdr ❯ ' \
-      --header 'enter attach · ctrl-d stop · esc cancel' \
-      --bind 'ctrl-d:execute-silent(herdr session stop {1})+reload(herdr session list --json | jq -r ".sessions | sort_by((.running | not), .name) | .[] | [.name, (if .running then \"running\" else \"stopped\" end), (if .default then \"*\" else \"\" end)] | @tsv")'
-  )" || return
-
   name="${selected%%$'\t'*}"
   [[ -z "$name" ]] && return 1
   if [[ "$name" == "default" ]]; then
