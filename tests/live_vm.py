@@ -433,6 +433,27 @@ git fsck --full
     guest(driver, "bash", "-c", script, "smoke", path)
 
 
+def check_busy_archive(driver, task, home):
+    """A detached unmanaged writer must block both host archive paths."""
+    unit = "devbox-fixture-archive-" + uuid.uuid4().hex[:12]
+    checkout = f"/home/agent/.local/share/agent-workspace/{task}/checkout"
+    script = 'while :; do printf x >> "$1/archive-writer.txt"; sleep 1; done'
+    guest(driver, "systemd-run", "--user", "--collect", "--unit=" + unit,
+          "/bin/bash", "-c", script, "writer", checkout)
+    try:
+        guest(driver, "systemctl", "--user", "is-active", "--quiet", unit)
+        for args, name in ((("archive", task), "busy-single.tgz"),
+                           (("archive-all",), "busy-all.tgz")):
+            destination = home / name
+            result = dev(driver, *args, str(destination), check=False)
+            require(result.returncode != 0 and not destination.exists(), "Busy archive was admitted")
+            guest(driver, "systemctl", "--user", "is-active", "--quiet", unit)
+    finally:
+        guest(driver, "systemctl", "--user", "stop", unit)
+    guest(driver, "test", "-s", checkout + "/archive-writer.txt")
+    print("PASS both archives refuse a detached writer without stopping it", flush=True)
+
+
 def check_archive(driver, task, archive):
     result = dev(driver, "archive", task, str(archive))
     require(b"SHA-256" in result.stdout, f"Archive printed no SHA-256: {result.stdout!r}")
@@ -568,6 +589,7 @@ def main():
     resource_limits(driver, 3, 3, 34)
     check_restart(driver, task)
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
+    check_busy_archive(driver, task, home)
     archive = home / f"archive-{task}.tar.gz"
     check_archive(driver, task, archive)
     check_shared_archive(driver, home)
