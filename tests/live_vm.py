@@ -479,10 +479,10 @@ def main():
     driver = ["/usr/bin/python3", "-I", "-c", SHIM, str(home), str(args.devctl.resolve(strict=True))]
     print(f"Using disposable home {home} (guest under {home}/.devbox)", flush=True)
     task = f"live-smoke-{uuid.uuid4().hex[:12]}"
-    dev(driver, "up", "--cpus", "4", "--memory-gib", "6", "--disk-gib", "30", timeout=1800)
+    dev(driver, "up", "--cpus", "4", "--memory-gib", "4", "--disk-gib", "30", timeout=1800)
     channels(driver)
     print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
-    resource_limits(driver, 4, 6, 30)
+    resource_limits(driver, 4, 4, 30)
     print("PASS guest CPU, memory and root disk limits", flush=True)
     host_loopback(driver)
     no_auto_forward(driver)
@@ -501,10 +501,10 @@ def main():
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")
     require(guest(driver, "true", check=False).returncode != 0, "Stopped guest accepted exec")
-    dev(driver, "resize", "--cpus", "3", "--memory-gib", "5", "--disk-gib", "34")
+    dev(driver, "resize", "--cpus", "3", "--memory-gib", "3", "--disk-gib", "34")
     require(b"stopped" in dev(driver, "status").stdout.lower(), "Resize started the guest")
     dev(driver, "up", timeout=1800)
-    resource_limits(driver, 3, 5, 34)
+    resource_limits(driver, 3, 3, 34)
     check_restart(driver, task)
     print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
     archive = home / f"archive-{task}.tar.gz"

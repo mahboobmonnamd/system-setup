@@ -529,24 +529,26 @@ def export(args, root, task):
         for path in registered_worktrees(checkout):
             if not path.is_relative_to(base.resolve()):
                 raise WorkspaceError(f"A linked worktree outside the task would be missed: {path}")
-        found = subprocess.run(["git", "-C", str(checkout), "config", "--get", "core.worktree"],
-                               capture_output=True).returncode
-        if found == 0:
-            raise WorkspaceError("core.worktree points the repository elsewhere; archive that tree first")
-        if found != 1:  # 1 means unset; anything else means Git could not read the config
-            raise WorkspaceError("Git could not read the repository configuration; copy it out of the guest by hand")
-        try:
-            borrowed = (checkout / ".git/objects/info/alternates").read_text(errors="surrogateescape")
-        except FileNotFoundError:
-            borrowed = ""
-        for line in borrowed.splitlines():
-            if line and not (checkout / ".git/objects" / line).resolve().is_relative_to(base.resolve()):
-                raise WorkspaceError(f"Git objects are borrowed from outside the task: {line}")
+        gitdir = checkout / ".git"
+        require_self_contained_git(checkout, gitdir)
     entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
+    check_archive_tree(base, entries, set(), gitdirs={gitdir})
     return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
 
 
-def check_archive_tree(root, entries, excluded):
+def require_self_contained_git(checkout, gitdir):
+    result = subprocess.run(
+        ["git", "-C", str(checkout), "config", "--get-regexp",
+         r"^(core\.worktree|extensions\.partialclone|remote\..*\.promisor)$"],
+        env=git_env(), capture_output=True,
+    )
+    if result.returncode != 1:
+        raise WorkspaceError("Explicit core.worktree, promisor objects or unreadable Git configuration")
+    if any(os.path.lexists(gitdir / "objects/info" / name) for name in ("alternates", "http-alternates")):
+        raise WorkspaceError("Git objects are borrowed from outside the task's archived object store")
+
+
+def check_archive_tree(root, entries, excluded, gitdirs):
     """Reject entries the separate-destination restorer cannot safely reproduce."""
     pending = [root / name for name in entries]
     while pending:
@@ -557,10 +559,15 @@ def check_archive_tree(root, entries, excluded):
         if stat.S_ISDIR(mode):
             pending.extend(path.iterdir())
         elif stat.S_ISLNK(mode):
+            if any(path.is_relative_to(gitdir) for gitdir in gitdirs):
+                raise WorkspaceError(f"Symlink in Git metadata is not supported: {path}")
             target = Path(os.readlink(path))
             try:
-                if target.is_absolute() or not (path.parent / target).resolve().is_relative_to(root):
-                    raise WorkspaceError(f"Archive would include an external symlink: {path}")
+                resolved = (path.parent / target).resolve()
+                if (target.is_absolute()
+                        or not any(resolved.is_relative_to(root / name) for name in entries)
+                        or any(resolved.is_relative_to(skip) for skip in excluded)):
+                    raise WorkspaceError(f"Archive would include a symlink to excluded or external data: {path}")
             except RuntimeError as exc:
                 raise WorkspaceError(f"Archive would include a symlink cycle: {path}") from exc
         elif not stat.S_ISREG(mode):
@@ -589,6 +596,7 @@ def export_all(root, root_fd):
             repositories.extend(p for p in (root / ".repositories").iterdir()
                                 if TASK_ID.fullmatch(p.name) and p.name != "lease")
         repositories.extend(root / name / "checkout" for name in names)
+        gitdirs = set()
         for repo in repositories:
             if not repo.is_dir() or repo.is_symlink():
                 raise WorkspaceError("Invalid repository entry in managed root")
@@ -609,26 +617,19 @@ def export_all(root, root_fd):
                                     not TASK_ID.fullmatch(gitdir.name)
                                     or (repo / ".git").read_text().strip() != "gitdir: " + str(gitdir)):
                 raise WorkspaceError(f"Unsupported worktree Git directory: {gitdir}")
-            config = subprocess.run(
-                ["git", "-C", str(repo), "config", "--get-regexp",
-                 r"^(core\.worktree|extensions\.partialclone|remote\..*\.promisor)$"],
-                env=git_env(), capture_output=True,
-            )
-            if config.returncode != 1:
-                raise WorkspaceError("Explicit core.worktree, promisor objects or unreadable Git configuration")
+            require_self_contained_git(repo, common)
+            gitdirs.add(common)
             for path in registered_worktrees(repo, include_missing=True):
                 if not path.is_relative_to(root.resolve()):
                     raise WorkspaceError(f"External linked worktree: {path}")
                 if path not in {root / name / "checkout" for name in names}:
                     raise WorkspaceError(f"Unmanaged linked worktree: {path}")
-            if any(os.path.lexists(common / "objects/info" / name) for name in ("alternates", "http-alternates")):
-                raise WorkspaceError(f"Borrowed Git objects in {common}; archive separately")
         entries = names + ([".repositories"] if (root / ".repositories").exists() else [])
         if not entries:
             raise WorkspaceError("No managed workspaces to export")
         excluded = {root / name / leaf for name in names for leaf in ("cache", "lease")}
         excluded.add(root / ".repositories" / "lease")
-        check_archive_tree(root, entries, excluded)
+        check_archive_tree(root, entries, excluded, gitdirs)
         excludes = ["--exclude=./" + str(path.relative_to(root)) for path in sorted(excluded)]
         return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--",
                                *("./" + name for name in entries)]).returncode

@@ -30,6 +30,9 @@ GIB = 1024 ** 3
 # Reserve space for macOS, Lima downloads and sparse-disk growth.
 HOST_DISK_RESERVE_GIB = 20
 RESOURCE_FLAGS = {"cpus": "--cpus", "memory": "--memory", "disk": "--disk"}
+# The only template shipped before creation stamps (introduced in #13). Do not
+# advance this value: an older guest must never attest to a new template.
+LEGACY_TEMPLATE_SHA256 = "064f11f1898be91564dd9d9454df50c17afab630b9cca01f1d7a31443fc04f15"
 # Lima's VZ driver tries to install Rosetta itself when the template enables it,
 # which can stall or fail at boot. Present once installed.
 ROSETTA_RUNTIME = Path("/Library/Apple/usr/libexec/oah/libRosettaRuntime")
@@ -131,9 +134,9 @@ for path in Path("/proc").iterdir():
         if state == "Z":
             continue
         name = (path / "comm").read_text().strip()
-        if name in allowed or name.startswith("git"):
+        if name in allowed or name.startswith("git") or name in {"catatonit", "podman pause"}:
             exe = Path(os.readlink(path / "exe"))
-            if exe.is_absolute() and exe.stat().st_uid == 0:
+            if exe.is_absolute() and (path / "exe").stat().st_uid == 0:
                 if (name in allowed and
                         (exe.name == name or (name == "(sd-pam)" and exe.name == "systemd")) and
                         (exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib"))):
@@ -144,6 +147,11 @@ for path in Path("/proc").iterdir():
                             and not argv[3]
                             and argv[2].startswith(f"/run/user/{uid}/devbox-git-".encode())
                             and argv[2].endswith(b".sock")):
+                        continue
+                # A rootless namespace keeper is idle; an infra/container
+                # process is not. Podman exports this before execing the keeper.
+                if str(exe) in {"/usr/bin/podman", "/usr/bin/catatonit", "/usr/libexec/podman/catatonit"}:
+                    if b"_PODMAN_PAUSE=1" in (path / "environ").read_bytes().split(b"\0"):
                         continue
         busy.append(int(path.name))
     except (FileNotFoundError, ProcessLookupError):
@@ -191,7 +199,8 @@ if len(data) > 20 * 1024 * 1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
 
 def valid_png(data):
     offset = 8
-    has_pixels = False
+    row_bytes = expected = decoded = 0
+    compressed = zlib.decompressobj()
     view = memoryview(data)
     while offset + 12 <= len(view):
         length, kind = struct.unpack_from(">I4s", view, offset)
@@ -204,15 +213,32 @@ def valid_png(data):
         if kind == b"IHDR":
             if offset != 8 or length != 13:
                 return False
-            width, height = struct.unpack_from(">II", view, offset + 8)
+            width, height, depth, color, comp, filt, interlace = struct.unpack_from(">IIBBBBB", view, offset + 8)
             if not (0 < width <= 16384 and 0 < height <= 16384 and width * height <= 64_000_000):
                 return False
+            depths = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+            if depth not in depths.get(color, ()) or comp or filt or interlace:
+                return False  # AppKit produces non-interlaced clipboard PNGs.
+            channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+            row_bytes = 1 + (width * channels * depth + 7) // 8
+            expected = height * row_bytes
         elif offset == 8:
             return False
         elif kind == b"IDAT":
-            has_pixels |= length > 0
+            pending = view[offset + 8:end]
+            try:
+                while pending:
+                    output = compressed.decompress(pending, 65536)
+                    if compressed.unused_data or decoded + len(output) > expected:
+                        return False
+                    if any(code > 4 for code in output[(-decoded % row_bytes)::row_bytes]):
+                        return False
+                    decoded += len(output)
+                    pending = compressed.unconsumed_tail
+            except zlib.error:
+                return False
         elif kind == b"IEND":
-            return has_pixels and length == 0 and end + 4 == len(view)
+            return compressed.eof and decoded == expected and length == 0 and end + 4 == len(view)
         offset = end + 4
     return False
 
@@ -255,13 +281,12 @@ def clipboard_png():
     script = """
 ObjC.import('AppKit');
 var board = $.NSPasteboard.generalPasteboard;
-var data = board.dataForType($.NSPasteboardTypePNG);
-if (!data || data.isNil()) {
-    var image = $.NSImage.alloc.initWithPasteboard(board);
-    if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
-    var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
-    data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-}
+var image = $.NSImage.alloc.initWithPasteboard(board);
+if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
+var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+    throw Error('Unsupported image dimensions');
+var data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
 if (!data || data.isNil() || data.length > 20971520) throw Error('Image unavailable or exceeds 20 MiB');
 ObjC.unwrap(data.base64EncodedStringWithOptions(0));
 """
@@ -737,10 +762,11 @@ class ManagedVM:
 
     def require_template(self):
         stamp = self.root / "lima-template.sha256"
-        if owned_file(stamp, optional=True):
-            if stamp.read_text(encoding="ascii").strip() != digest(self.template.read_bytes()):
-                raise HostError("Lima creation template changed. Existing guest configuration was not "
-                                "updated. Back up and plan a separate migration before admitting workloads.")
+        installed = (stamp.read_text(encoding="ascii").strip() if owned_file(stamp, optional=True)
+                     else LEGACY_TEMPLATE_SHA256)
+        if installed != digest(self.template.read_bytes()):
+            raise HostError("Lima creation template changed. Existing guest configuration was not "
+                            "updated. Back up and plan a separate migration before admitting workloads.")
 
     def require_ready(self, allow_pending=False):
         if self.state() != "Running":

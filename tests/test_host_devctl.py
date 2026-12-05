@@ -265,6 +265,15 @@ class HostPolicyTests(unittest.TestCase):
             disk_usage.return_value.free += 1
             self.vm.require_headroom(requested)
 
+    def test_legacy_instance_is_not_admitted_with_new_template(self):
+        self.vm.require_template()
+        changed = self.scratch / "new-lima.yaml"
+        changed.write_bytes(self.vm.template.read_bytes() + b"\n# changed")
+        self.vm.template = changed
+        with self.assertRaisesRegex(devctl.HostError, "template changed"):
+            self.vm.require_template()
+        self.assertFalse((self.vm.root / "lima-template.sha256").exists())
+
     def test_hardware_recommendation_for_24_gib_mac_and_one_tb_ssd(self):
         from types import SimpleNamespace
         disk = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
@@ -750,6 +759,9 @@ class HostPolicyTests(unittest.TestCase):
         self.assertNotEqual(receive(data).stdout, first.stdout)
         self.assertNotEqual(receive(b"text").returncode, 0)
         self.assertNotEqual(receive(data[:-1]).returncode, 0)
+        invalid = (devctl.PNG_HEADER + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", b"not a zlib stream") + chunk(b"IEND", b""))
+        self.assertNotEqual(receive(invalid).returncode, 0)
         self.assertNotEqual(receive(data + b"a" * devctl.MAX_CLIP_IMAGE).returncode, 0)
         self.assertEqual(len(list(path.parent.iterdir())), 2)
         os.utime(path, (1, 1))

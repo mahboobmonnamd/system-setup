@@ -100,6 +100,22 @@ class WorkspaceTests(WorkspaceFixture):
                          self.git(second, "reflog", "--format=%H"))
         self.assertEqual({path: path.read_bytes() for path in original_pointers}, original_pointers)
 
+    def test_archives_refuse_object_store_in_excluded_cache(self):
+        checkout = self.start()
+        cache = checkout.parent / "cache"
+        cache.mkdir()
+        (cache / "borrowed").mkdir()
+        alternates = checkout / ".git/objects/info/alternates"
+        alternates.write_text(str(cache / "borrowed") + "\n")
+        self.cli("export", "task", success=False)
+        self.cli("export-all", success=False)
+        alternates.unlink()
+        objects = checkout / ".git/objects"
+        objects.rename(cache / "objects")
+        objects.symlink_to("../.." + "/cache/objects")
+        self.cli("export", "task", success=False)
+        self.cli("export-all", success=False)
+
     def test_restore_rejects_invalid_archive_members_and_checksums(self):
         def make_tar(entries):
             result = io.BytesIO()
