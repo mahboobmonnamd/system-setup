@@ -5,9 +5,9 @@
 # --- Homebrew --------------------------------------------------------------
 # Puts brew's tools on PATH and sets HOMEBREW_PREFIX. Must come first.
 # Apple Silicon: /opt/homebrew — Intel: /usr/local
-if [[ -x /opt/homebrew/bin/brew ]]; then
+if [[ $OSTYPE == darwin* && -x /opt/homebrew/bin/brew ]]; then
   eval "$(/opt/homebrew/bin/brew shellenv)"
-elif [[ -x /usr/local/bin/brew ]]; then
+elif [[ $OSTYPE == darwin* && -x /usr/local/bin/brew ]]; then
   eval "$(/usr/local/bin/brew shellenv)"
 fi
 
@@ -30,18 +30,20 @@ source "$HOME/.config/zsh/plugins.zsh"
 
 # --- Completion ------------------------------------------------------------
 # compinit builds tab-completion. -C skips the audit check for faster startup.
-autoload -Uz compinit && compinit -C
+autoload -Uz compinit && compinit
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'   # case-insensitive
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"  # colored entries
 zstyle ':completion:*' menu no                            # fzf-tab owns the menu
 
 # kubectl completion, loaded lazily: the real `kubectl completion zsh` takes
 # ~100ms, so we only pay that cost the first time kubectl is actually used.
-kubectl() {
-  unfunction kubectl
-  source <(command kubectl completion zsh)
-  command kubectl "$@"
-}
+if (( $+commands[kubectl] )); then
+  kubectl() {
+    unfunction kubectl
+    source <(command kubectl completion zsh)
+    command kubectl "$@"
+  }
+fi
 
 # --- Keybindings (emacs + zle widgets) -------------------------------------
 autoload -Uz edit-command-line
@@ -96,10 +98,24 @@ source "$HOME/.config/zsh/fzf.zsh"
 (( $+commands[mise] )) && eval "$(mise activate zsh)"                    # runtime versions (node/go/py)
 (( $+commands[zoxide] )) && eval "$(zoxide init zsh)"                      # `z <dir>` smart jumping
 (( $+commands[direnv] )) && eval "$(direnv hook zsh)"                      # auto-load .envrc per project
-(( $+commands[fzf] )) && eval "$(fzf --zsh)"                            # Ctrl-T, Alt-C, **<Tab>
+if (( $+commands[fzf] )); then
+  if _fzf_init="$(fzf --zsh 2>/dev/null)"; then
+    eval "$_fzf_init"
+  elif [[ -r /usr/share/doc/fzf/examples/key-bindings.zsh ]]; then
+    source /usr/share/doc/fzf/examples/key-bindings.zsh
+    [[ ! -r /usr/share/doc/fzf/examples/completion.zsh ]] || source /usr/share/doc/fzf/examples/completion.zsh
+  fi
+  unset _fzf_init
+fi                            # Ctrl-T, Alt-C, **<Tab>
 (( $+commands[atuin] )) && eval "$(atuin init zsh --disable-up-arrow)"    # Ctrl-R history search
+if [[ $OSTYPE == linux* && -r /usr/local/share/devbox/starship.toml ]]; then
+  export STARSHIP_CONFIG=/usr/local/share/devbox/starship.toml
+fi
 (( $+commands[starship] )) && eval "$(starship init zsh)"                    # the prompt — keep last
 
+if [[ $OSTYPE == linux* && -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ]]; then
+  source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+fi
 # --- Machine-local overrides (gitignored — secrets live here) --------------
 # Seeded by `make stow` from env.local.zsh.example if missing.
-[[ -f "$HOME/.config/zsh/env.local.zsh" ]] && source "$HOME/.config/zsh/env.local.zsh"
+[[ ! -f "$HOME/.config/zsh/env.local.zsh" ]] || source "$HOME/.config/zsh/env.local.zsh"
