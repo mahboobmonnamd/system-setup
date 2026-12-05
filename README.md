@@ -121,7 +121,45 @@ DEVBOX_GITHUB_OWNER=OWNER gh auth status
 
 Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
 
+### Renew expired credentials
+
+| Symptom | Recovery |
+|---|---|
+| Guest GitHub cache expired (8 hours) | Open a new plain cmux tab on Mac and run `devshell`. This refreshes the shared guest caches from Keychain; existing sessions need not stop unless a provisioning update is required. |
+| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devshell`. This replaces that owner's token and preserves other profiles. |
+| GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
+| Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
+| Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |
+
+Verify GitHub access inside Linux with `DEVBOX_GITHUB_OWNER=OWNER gh auth status` and `git fetch` in an authorized checkout. Replace OWNER with the actual resource owner. Never paste tokens into an agent prompt, remote URL or shell history. For a suspected compromise, revoke the token at GitHub first; stop affected tasks, clear guest caches with `devctl credentials clear` on Mac, replace the stored token, and re-enter. Clearing caches alone does not revoke tokens or remove them from Keychain, and cannot remove copies already held by running processes.
+
 ## 5. Daily development
+
+### Development architecture
+
+```mermaid
+flowchart TD
+    M["Apple Silicon Mac · human development / cmux"]
+    M -->|"devshell (default for autonomous agents)"| L["Isolated Linux VM"]
+    M -->|"native tools (on demand)"| N["Native Mac development"]
+    M -->|"provider sign-in (optional)"| C["Cloud development"]
+    L --> A["Claude Code / Codex · backend, web, infrastructure"]
+    A --> T["Rootless containers · Playwright + sandboxed Chrome · tests"]
+    N --> X["Xcode / Swift · iOS Simulator · XCTest · Safari"]
+    C --> Y["Claude / Codex cloud sessions · remote CI"]
+    T --> G["Git repositories and CI"]
+    X --> G
+    Y --> G
+```
+
+| Workload | Execution environment |
+|---|---|
+| Backend, web, infrastructure, autonomous coding | Isolated Linux guest |
+| Native macOS and iOS, Safari, Apple signing and physical devices | Native Mac, human-operated by default |
+| Android | Platform-appropriate SDK/emulator, installed when needed |
+| Remote tasks and CI | Optional cloud environment |
+
+Use native agents only for explicitly authorized trusted work; see [development modes](docs/development-modes.md) for their weaker isolation. No automatic guest-to-host execution bridge, shared host secrets or universal testing service. The diagram shows choices, not additional mandatory installations.
 
 On Mac, `devshell` starts/reuses the guest. Inside Linux:
 
