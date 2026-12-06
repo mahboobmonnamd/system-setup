@@ -4,7 +4,7 @@ The Mac is a full development machine for the person: native tools, Xcode, VPN, 
 
 ### VM sizing
 
-On the Mac, `devctl sizing` shows hardware, free space, the recommendation and any existing Lima allocation. For a new guest, `devctl up` uses half of logical CPUs and RAM (capped at 8 CPUs and 16 GiB), and roughly 10% of the Lima filesystem, rounded down to 10 GiB and bounded to 30–100 GiB. Limited free space can lower the recommendation. The operation must leave 20 GiB free in addition to a new disk allocation or requested capacity increase. A 24 GiB Mac with a 1 TB SSD typically recommends 12 GiB RAM and a 90 GiB disk if at least 110 GiB is free; CPU allocation depends on the model.
+On the Mac, `devctl sizing` shows hardware, free space, the recommendation and any existing Lima allocation. For a new guest, `devctl up` uses half of logical CPUs and RAM (capped at 8 CPUs and 16 GiB), and approximately one fifth of the Lima filesystem, rounded up in 20 GiB tiers and bounded to 30–200 GiB. Limited free space can lower the recommendation. The operation must leave 20 GiB free in addition to a new disk allocation or requested capacity increase. A 24 GiB Mac with a 1 TB SSD typically recommends 12 GiB RAM and a 200 GiB disk if at least 220 GiB is free; CPU allocation depends on the model.
 
 - **First creation with overrides:** `devctl up --cpus 4 --memory-gib 10 --disk-gib 60`.
 - **Existing guest:** nothing changes on reconnect or normal start. Verify a backup, exit work and run `devctl stop` yourself. Run `devctl resize --auto` or specify only the values you want, e.g. `devctl resize --memory-gib 12 --disk-gib 90`. Inspect `devctl sizing`, then explicitly run `devctl up`.

@@ -129,7 +129,7 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Isolated Linux agents (optional)
 
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license

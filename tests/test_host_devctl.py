@@ -331,10 +331,34 @@ class HostPolicyTests(unittest.TestCase):
         from types import SimpleNamespace
         disk = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
         self.assertEqual(self.vm.recommended_size(10, 24 * devctl.GIB, disk),
-                         {"cpus": 5, "memory": 12, "disk": 90})
+                         {"cpus": 5, "memory": 12, "disk": 200})
+        smaller = SimpleNamespace(total=476 * devctl.GIB, free=300 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(8, 16 * devctl.GIB, smaller),
+                         {"cpus": 4, "memory": 8, "disk": 100})
+        larger = SimpleNamespace(total=1863 * devctl.GIB, free=1000 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(10, 24 * devctl.GIB, larger)["disk"], 200)
         disk.free = 77 * devctl.GIB
         self.assertEqual(self.vm.recommended_size(8, 16 * devctl.GIB, disk),
                          {"cpus": 4, "memory": 8, "disk": 50})
+
+    def test_auto_resize_applies_200_only_to_stopped_guest_and_never_shrinks(self):
+        from types import SimpleNamespace
+        filesystem = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
+        before = {"status": "Stopped", "cpus": 5, "memory": 12 * devctl.GIB, "disk": 90 * devctl.GIB}
+        after = {**before, "disk": 200 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", side_effect=[before, after]), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, filesystem)), \
+                patch.object(self.vm, "require_lima_version"), \
+                patch.object(self.vm, "require_headroom") as space, patch.object(self.vm, "lima") as lima:
+            self.vm.resize({}, True)
+        lima.assert_called_once_with("edit", "--tty=false", "--start=false", "--disk=200", "agent")
+        space.assert_called_once_with(110 * devctl.GIB)
+        larger = {**after, "disk": 250 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", return_value=larger), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, filesystem)), \
+                patch.object(self.vm, "lima") as lima:
+            self.vm.resize({}, True)
+        lima.assert_not_called()
 
     def test_resize_refuses_running_vm_without_touching_limactl(self):
         with patch.object(self.vm, "instance_info", return_value={"status": "Running"}), \

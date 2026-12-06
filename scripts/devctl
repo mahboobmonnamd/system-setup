@@ -621,9 +621,12 @@ class ManagedVM:
         # Keep at least half of the host CPU/RAM and budget for sparse-disk growth.
         free = filesystem.free // GIB - HOST_DISK_RESERVE_GIB
         capacity = filesystem.total // GIB
+        # Roughly one fifth of the filesystem, in nominal 20 GiB tiers:
+        # a 1 TB SSD typically reports about 931 GiB and recommends 200 GiB.
+        disk_budget = min(200, ((capacity + 99) // 100) * 20)
         return {"cpus": max(1, min(8, cpus // 2)),
                 "memory": max(1, min(16, memory // GIB // 2)),
-                "disk": max(30, min(100, capacity // 100 * 10, free // 10 * 10))}
+                "disk": max(30, min(disk_budget, free // 10 * 10))}
 
     def validate_size(self, limits, cpus, memory):
         if limits.get("cpus", 1) > max(1, cpus - 1):
