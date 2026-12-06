@@ -57,11 +57,23 @@ def provision(hours=DEFAULT_CACHE_HOURS):
         if owner_name(owner) != owner or not re.fullmatch(r"[A-Za-z0-9-]+", entry["username"]) or not re.fullmatch(r"github_pat_[A-Za-z0-9_]+", entry["token"]):
             raise ValueError("Invalid credential profile")
     clear({socket(owner) for owner in profiles})
-    commands = [
-        ["--replace-all", "credential.https://github.com.helper", ""],
-        ["--add", "credential.https://github.com.helper", "/usr/local/bin/devbox-github helper"],
-        ["--replace-all", "credential.https://github.com.useHttpPath", "true"],
-    ]
+    # A normal refresh must not briefly remove the helper from an active
+    # Git client. Initialize or repair settings only when they differ.
+    helper_key = "credential.https://github.com.helper"
+    path_key = "credential.https://github.com.useHttpPath"
+    def configured(key, expected):
+        result = subprocess.run([GIT, "config", "--global", "--get-all", key],
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return result.returncode == 0 and result.stdout == expected
+
+    commands = []
+    if not configured(helper_key, b"\n/usr/local/bin/devbox-github helper\n"):
+        commands.extend([
+            ["--replace-all", helper_key, ""],
+            ["--add", helper_key, "/usr/local/bin/devbox-github helper"],
+        ])
+    if not configured(path_key, b"true\n"):
+        commands.append(["--replace-all", path_key, "true"])
     for command in commands:
         subprocess.run([GIT, "config", "--global", *command], check=True, stdout=subprocess.DEVNULL)
     try:

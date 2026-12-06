@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -58,6 +59,25 @@ class CredentialLifetimeTests(unittest.TestCase):
             self.assertEqual(credentials.cache("first", "get", query), b"")
             self.assertFalse(list(Path(temp).glob("*.sock")))
 
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_repeated_refresh_does_not_rewrite_active_git_helper(self):
+        with tempfile.TemporaryDirectory(prefix="dc-") as temp, \
+                patch.object(credentials, "RUNTIME", Path(temp)), \
+                patch.object(credentials, "GIT", shutil.which("git")), \
+                patch.dict(os.environ, {"HOME": temp, "GIT_CONFIG_GLOBAL": str(Path(temp) / "gitconfig")}):
+            profiles = {"first": {"username": "fixture", "token": "github_pat_SYNTHETIC_ONLY"}}
+            try:
+                with patch.object(credentials.sys, "stdin", io.StringIO(json.dumps(profiles))):
+                    credentials.provision()
+                with patch.object(credentials.subprocess, "run", wraps=subprocess.run) as run, \
+                        patch.object(credentials.sys, "stdin", io.StringIO(json.dumps(profiles))):
+                    credentials.provision(24)
+                mutations = [call for call in run.call_args_list
+                             if "--replace-all" in call.args[0] or "--add" in call.args[0]]
+                self.assertEqual(mutations, [])
+            finally:
+                credentials.clear()
 
     @unittest.skipUnless(shutil.which("git"), "git is required")
     def test_real_refresh_replaces_old_username_without_cross_owner_routing(self):
