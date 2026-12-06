@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -I
 """Owner-routed GitHub credential cache for the unprivileged devbox account."""
+from contextlib import contextmanager
 import fcntl
 import json
 import os
@@ -65,6 +66,9 @@ def provision(hours=DEFAULT_CACHE_HOURS):
         subprocess.run([GIT, "config", "--global", *command], check=True, stdout=subprocess.DEVNULL)
     try:
         for owner, entry in profiles.items():
+            # A resource owner maps to exactly one enrolled login. A host-only
+            # erase removes stale usernames on this owner socket before store.
+            cache(owner, "erase", b"protocol=https\nhost=github.com\n\n")
             data = f"protocol=https\nhost=github.com\nusername={entry['username']}\npassword={entry['token']}\n\n".encode()
             cache(owner, "store", data, timeout=hours * 3600)
     except Exception:
@@ -130,6 +134,15 @@ def gh(args):
     os.execv("/usr/bin/gh", ["gh", *args])
 
 
+@contextmanager
+def credential_lock(exclusive):
+    # Prevent a Git/gh lookup from observing the erase/store gap during refresh.
+    # Python's file descriptor is non-inheritable, so gh exec releases the lock.
+    with open(RUNTIME / "devbox-github.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
+        yield
+
+
 def main():
     args = sys.argv[1:]
     if args in (["provision"], ["clear"]) or (len(args) == 3 and args[:2] == ["provision", "--cache-hours"]):
@@ -140,17 +153,17 @@ def main():
             hours = int(args[2])
             if not 1 <= hours <= MAX_CACHE_HOURS:
                 raise ValueError("Invalid credential cache lifetime")
-        # Serialize concurrent devshell entries; do not disrupt other owner caches.
-        with open(RUNTIME / "devbox-github.lock", "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with credential_lock(exclusive=True):
             if args[0] == "provision":
                 provision(hours)
             else:
                 clear()
     elif len(args) == 2 and args[0] == "helper" and args[1] in {"get", "store", "erase"}:
-        helper(args[1])
+        with credential_lock(exclusive=False):
+            helper(args[1])
     elif args and args[0] == "gh":
-        return gh(args[1:])
+        with credential_lock(exclusive=False):
+            return gh(args[1:])
     else:
         return 2
     return 0

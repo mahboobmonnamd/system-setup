@@ -2,6 +2,7 @@
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import tempfile
@@ -26,8 +27,9 @@ class CredentialLifetimeTests(unittest.TestCase):
                     patch.object(credentials, "cache") as cache, \
                     patch.object(credentials.sys, "stdin", io.StringIO(json.dumps(profiles))):
                 credentials.provision() if hours is None else credentials.provision(hours)
-                self.assertEqual(cache.call_count, 2)
-                for call, (owner, _) in zip(cache.call_args_list, profiles.items()):
+                self.assertEqual(cache.call_count, 4)
+                for erase, call, owner in zip(cache.call_args_list[::2], cache.call_args_list[1::2], profiles):
+                    self.assertEqual(erase.args[:2], (owner, "erase"))
                     self.assertEqual(call.args[:2], (owner, "store"))
                     self.assertEqual(call.kwargs["timeout"], expected)
 
@@ -55,3 +57,30 @@ class CredentialLifetimeTests(unittest.TestCase):
                 credentials.clear()
             self.assertEqual(credentials.cache("first", "get", query), b"")
             self.assertFalse(list(Path(temp).glob("*.sock")))
+
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_real_refresh_replaces_old_username_without_cross_owner_routing(self):
+        with tempfile.TemporaryDirectory(prefix="dc-") as temp, \
+                patch.object(credentials, "RUNTIME", Path(temp)), \
+                patch.object(credentials, "GIT", shutil.which("git")), \
+                patch.dict(os.environ, {"HOME": temp, "GIT_CONFIG_GLOBAL": str(Path(temp) / "gitconfig")}):
+            query = b"protocol=https\nhost=github.com\n\n"
+            profiles = {
+                "first": {"username": "old-login", "token": "github_pat_SYNTHETIC_OLD"},
+                "second": {"username": "other-login", "token": "github_pat_SYNTHETIC_OTHER"},
+            }
+            try:
+                for username, token in (("old-login", "github_pat_SYNTHETIC_OLD"),
+                                        ("new-login", "github_pat_SYNTHETIC_NEW")):
+                    profiles["first"].update(username=username, token=token)
+                    with credentials.credential_lock(exclusive=True), \
+                            patch.object(credentials.sys, "stdin", io.StringIO(json.dumps(profiles))):
+                        credentials.provision()
+                result = credentials.cache("first", "get", query)
+                self.assertIn(b"username=new-login", result)
+                self.assertIn(b"github_pat_SYNTHETIC_NEW", result)
+                self.assertEqual(credentials.cache("first", "get", query[:-1] + b"username=old-login\n\n"), b"")
+                self.assertIn(b"github_pat_SYNTHETIC_OTHER", credentials.cache("second", "get", query))
+            finally:
+                credentials.clear()
