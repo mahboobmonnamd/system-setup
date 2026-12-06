@@ -10,7 +10,9 @@ import sys
 
 RUNTIME = Path(f"/run/user/{os.getuid()}")
 GIT = "/usr/bin/git"
-TIMEOUT = 28800
+DEFAULT_CACHE_HOURS = 7 * 24
+MAX_CACHE_HOURS = 30 * 24
+TIMEOUT = DEFAULT_CACHE_HOURS * 3600
 OWNER = re.compile(r"[a-z0-9][a-z0-9-]{0,38}", re.ASCII)
 
 
@@ -25,9 +27,9 @@ def socket(owner):
     return RUNTIME / f"devbox-git-{owner}.sock"
 
 
-def cache(owner, operation, data=b""):
+def cache(owner, operation, data=b"", timeout=TIMEOUT):
     return subprocess.run(
-        [GIT, "credential-cache", f"--socket={socket(owner)}", f"--timeout={TIMEOUT}", operation],
+        [GIT, "credential-cache", f"--socket={socket(owner)}", f"--timeout={timeout}", operation],
         input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
     ).stdout
 
@@ -44,7 +46,9 @@ def clear(keep=()):
                        stderr=subprocess.DEVNULL, check=True)
 
 
-def provision():
+def provision(hours=DEFAULT_CACHE_HOURS):
+    if type(hours) is not int or not 1 <= hours <= MAX_CACHE_HOURS:
+        raise ValueError("Invalid credential cache lifetime")
     profiles = json.load(sys.stdin)
     if not isinstance(profiles, dict):
         raise ValueError("Invalid profiles")
@@ -62,7 +66,7 @@ def provision():
     try:
         for owner, entry in profiles.items():
             data = f"protocol=https\nhost=github.com\nusername={entry['username']}\npassword={entry['token']}\n\n".encode()
-            cache(owner, "store", data)
+            cache(owner, "store", data, timeout=hours * 3600)
     except Exception:
         clear()
         raise
@@ -119,7 +123,7 @@ def gh(args):
     data = cache(selected, "get", b"protocol=https\nhost=github.com\n\n")
     token = next((line[9:] for line in data.splitlines() if line.startswith(b"password=")), None)
     if not token:
-        print(f"No cached token for {selected}; re-enter devshell from Mac.", file=sys.stderr)
+        print(f"No cached token for {selected}; run devctl credentials refresh on Mac.", file=sys.stderr)
         return 1
     os.environ["GH_TOKEN"] = token.decode("ascii")
     os.environ.pop("GITHUB_TOKEN", None)
@@ -128,12 +132,19 @@ def gh(args):
 
 def main():
     args = sys.argv[1:]
-    if args in (["provision"], ["clear"]):
+    if args in (["provision"], ["clear"]) or (len(args) == 3 and args[:2] == ["provision", "--cache-hours"]):
+        hours = DEFAULT_CACHE_HOURS
+        if len(args) == 3:
+            if not re.fullmatch(r"[0-9]{1,3}", args[2]):
+                raise ValueError("Invalid credential cache lifetime")
+            hours = int(args[2])
+            if not 1 <= hours <= MAX_CACHE_HOURS:
+                raise ValueError("Invalid credential cache lifetime")
         # Serialize concurrent devshell entries; do not disrupt other owner caches.
         with open(RUNTIME / "devbox-github.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if args == ["provision"]:
-                provision()
+            if args[0] == "provision":
+                provision(hours)
             else:
                 clear()
     elif len(args) == 2 and args[0] == "helper" and args[1] in {"get", "store", "erase"}:

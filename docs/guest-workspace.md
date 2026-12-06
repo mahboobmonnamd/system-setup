@@ -74,7 +74,7 @@ Alternatively, from a Mac terminal, after the task exists:
 devctl run feature-one -- claude
 ```
 
-This refreshes GitHub credentials from Mac Keychain and attaches the terminal to the leased process.
+This refreshes the seven-day GitHub memory caches from Mac Keychain and attaches the terminal to the leased process. For an already-running agent, use `devctl credentials refresh` from a separate Mac terminal; no agent restart is required.
 
 ### Optional AI tools
 

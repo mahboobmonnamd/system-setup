@@ -30,6 +30,8 @@ INSTANCE = "agent"
 GIB = 1024 ** 3
 # Reserve space for macOS, Lima downloads and sparse-disk growth.
 HOST_DISK_RESERVE_GIB = 20
+DEFAULT_CREDENTIAL_CACHE_HOURS = 7 * 24
+MAX_CREDENTIAL_CACHE_HOURS = 30 * 24
 RESOURCE_FLAGS = {"cpus": "--cpus", "memory": "--memory", "disk": "--disk"}
 # The only template shipped before creation stamps (introduced in #13). Do not
 # advance this value: an older guest must never attest to a new template.
@@ -327,7 +329,6 @@ def monitor_format():
 
 KEYCHAIN_SERVICE = b"system-setup.linux-github"
 KEYCHAIN_ACCOUNT = b"agent"
-CACHE_TIMEOUT = 28800
 
 
 def keychain_token(replacement=None):
@@ -1267,18 +1268,24 @@ print(*map(int, subprocess.check_output(
                 subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return {"status": "unavailable"}
 
-    def prepare_credentials(self, uid):
+    def prepare_credentials(self, uid, hours=None):
         profiles, legacy = credential_profiles()
         if legacy is not None:
             raise HostError("Assign existing token with devctl credentials migrate OWNER first.")
+        command = ["/usr/local/bin/devbox-github", "provision"]
+        if hours is not None:
+            if type(hours) is not int or not 1 <= hours <= MAX_CREDENTIAL_CACHE_HOURS:
+                raise HostError("Credential cache hours must be between 1 and 720.")
+            command += ["--cache-hours", str(hours)]
         try:
-            self.lima(*self.agent_args(["/usr/local/bin/devbox-github", "provision"], uid),
+            self.lima(*self.agent_args(command, uid),
                       capture=True, capture_stderr=True,
                       input_bytes=json.dumps(profiles).encode("utf-8"), timeout=60)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise HostError("Guest GitHub credential provisioning failed; no shell opened.") from None
+            raise HostError("Guest GitHub credential refresh failed; check enrolled owner profiles and try again.") from None
         if not profiles:
             print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
+        return len(profiles)
 
     @staticmethod
     def navigation_command(*args):
@@ -1321,7 +1328,7 @@ print(*map(int, subprocess.check_output(
             with self.guest_maintenance():
                 self.archive(task, destination, self.agent_uid())
             return 0
-        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets"})
+        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets", "credentials"})
         if action == "herdr-targets":
             print(json.dumps(self.herdr_targets(uid)))
             return 0
@@ -1342,6 +1349,12 @@ print(*map(int, subprocess.check_output(
                 print(path.decode("ascii"))
             return 0
         if action == "credentials":
+            if args and args[0] == "refresh":
+                hours = int(args[1]) if len(args) == 2 else None
+                count = self.prepare_credentials(uid, hours)
+                if count:
+                    print(f"Refreshed {count} guest credential profile(s) for {hours or DEFAULT_CREDENTIAL_CACHE_HOURS} hours.")
+                return 0
             return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
         if action in {"shell", "reconnect", "run"}:
             self.sync_clock()
@@ -1378,6 +1391,7 @@ Typical workflow:
   devctl shell                   Enter the guest (then run ws --help)
   devctl reconnect               Attach only; never provision
   devctl up                      Apply pending updates when tasks are idle
+  devctl credentials refresh     Refresh GitHub caches without interrupting agents
   devctl sizing                  Inspect host recommendation and current allocation
   devctl resize --auto           Apply recommendation only to a stopped guest
   devctl archive-all backup.tgz   Back up idle workspaces; save the printed SHA-256
@@ -1429,9 +1443,12 @@ def parse_args(argv):
         command.add_argument("--cpus", type=positive_int, help="logical CPUs")
         command.add_argument("--memory-gib", type=positive_int, dest="memory", help="RAM in GiB")
         command.add_argument("--disk-gib", type=positive_int, dest="disk", help="primary disk in GiB; no shrink")
-    credentials = command_parser("credentials", help="save a guest token or clear its guest cache")
-    credentials.add_argument("operation", choices=("setup", "migrate", "list", "clear"))
-    credentials.add_argument("owner", nargs="?", type=owner_name)
+    credentials = command_parser("credentials", help="enroll, refresh or clear guest GitHub credentials")
+    credentials.add_argument("operation", choices=("setup", "migrate", "list", "refresh", "clear"))
+    credentials.add_argument("owner", nargs="?", type=owner_name,
+                             help="GitHub resource owner for setup or migrate")
+    credentials.add_argument("--cache-hours", type=int, metavar="HOURS",
+                             help="refresh only: 1–720 hours (default 168); does not change PAT expiry")
     stop = command_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
@@ -1466,7 +1483,12 @@ def parse_args(argv):
         resize.error("specify --auto or one or more manual sizing flags, not both")
     if parsed.action == "credentials":
         if (parsed.operation in {"setup", "migrate"}) != (parsed.owner is not None):
-            credentials.error("setup and migrate require OWNER; list and clear take no OWNER")
+            credentials.error("setup and migrate require OWNER; list, refresh and clear take no OWNER")
+        if parsed.cache_hours is not None and (parsed.operation != "refresh" or
+                                              not 1 <= parsed.cache_hours <= MAX_CREDENTIAL_CACHE_HOURS):
+            credentials.error("--cache-hours requires refresh and a value from 1 to 720")
+        if parsed.operation == "refresh":
+            parsed.args = ["refresh"] + ([str(parsed.cache_hours)] if parsed.cache_hours is not None else [])
     if parsed.action == "exec":
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")

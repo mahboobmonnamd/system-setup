@@ -158,7 +158,7 @@ devctl credentials list
 devshell
 ```
 
-Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into eight-hour guest caches. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
+Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into seven-day, memory-only guest caches. Normal Mac reconnects and managed runs refresh them. The cache lifetime is independent of GitHub PAT expiry; it is lost on VM restart or cache-daemon exit. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
 
 Inside Linux:
 
@@ -193,10 +193,19 @@ On Codex 0.174.0, `Running without the shared background server: GCP sign-in req
 
 ### Renew expired credentials
 
+From a separate Mac terminal, refresh all enrolled owner caches without opening a guest shell, restarting agents or provisioning:
+
+```sh
+devctl credentials refresh                 # default: 7 days
+devctl credentials refresh --cache-hours 24 # optional: 1–720 hours for this refresh only
+```
+
+The next normal reconnect or managed run uses the seven-day default again. GitHub expiration and revocation still apply. The guest must be running and pass the usual security admission checks.
+
 | Symptom | Recovery |
 |---|---|
-| Guest GitHub cache expired (8 hours) | Open a new plain cmux tab on Mac and run `devshell`. This refreshes the shared guest caches from Keychain; existing sessions need not stop unless a provisioning update is required. |
-| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devshell`. This replaces that owner's token and preserves other profiles. |
+| Guest GitHub cache expired (7 days by default), or VM restarted | Run `devctl credentials refresh` from a separate Mac terminal. Existing agents need not stop; no provisioning occurs. |
+| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devctl credentials refresh`. This replaces that owner's token and preserves other profiles. |
 | GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
 | Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
 | Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |

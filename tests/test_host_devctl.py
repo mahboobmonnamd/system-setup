@@ -2,6 +2,7 @@ import contextlib
 import gzip
 import importlib.machinery
 import io
+import json
 import importlib.util
 import os
 import re
@@ -170,6 +171,42 @@ class HostPolicyTests(unittest.TestCase):
             self.assertEqual(self.vm.dispatch("run", ["claude"], task="feature"), 7)
         run_agent.assert_called_once_with(
             ["/usr/local/bin/guest-workspace", "run", "feature", "--", "claude"], "1001", interactive=True)
+
+    def test_credential_refresh_uses_shared_admission_without_opening_shell(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with self.vm.lock("shell"), self.vm.lock("credentials"), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "prepare_credentials", return_value=2) as refresh, \
+                patch.object(self.vm, "run_agent") as run, \
+                patch.object(self.vm, "up") as up, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("credentials", ["refresh", "24"]), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        refresh.assert_called_once_with("1001", 24)
+        run.assert_not_called()
+        up.assert_not_called()
+        self.assertIn("24 hours", output.getvalue())
+
+    def test_credential_refresh_validates_override_and_sends_secret_only_on_stdin(self):
+        profiles = {"fixture": {"username": "fixture", "token": "github_pat_SYNTHETIC"}}
+        with patch.object(devctl, "credential_profiles", return_value=(profiles, None)), \
+                patch.object(self.vm, "lima") as lima:
+            self.assertEqual(self.vm.prepare_credentials("1001", 48), 1)
+            self.assertIn("--cache-hours", lima.call_args.args)
+            self.assertIn("48", lima.call_args.args)
+            self.assertNotIn("github_pat_SYNTHETIC", str(lima.call_args.args))
+            self.assertEqual(json.loads(lima.call_args.kwargs["input_bytes"]), profiles)
+            self.vm.prepare_credentials("1001")
+            self.assertNotIn("--cache-hours", lima.call_args.args)
+        self.assertEqual(devctl.parse_args(["credentials", "refresh", "--cache-hours", "48"]).args,
+                         ["refresh", "48"])
+        for args in (["credentials", "refresh", "--cache-hours", "0"],
+                     ["credentials", "refresh", "--cache-hours", "721"],
+                     ["credentials", "clear", "--cache-hours", "24"],
+                     ["credentials", "refresh", "owner"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                devctl.parse_args(args)
 
     def test_archive_writes_a_private_verified_file_and_never_overwrites(self):
         destination = self.scratch / "task.tar.gz"
