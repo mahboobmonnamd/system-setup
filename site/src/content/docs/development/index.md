@@ -10,7 +10,7 @@ sidebar:
 | [Native Mac](native/) | **Default for people:** native tools, VPN, approved corporate resources, iOS/macOS |
 | [Isolated Linux](lima/) | **Optional:** Linux builds and agents when local VMs are permitted |
 | Sandboxed host | Conditional approved agent use; weaker isolation, supervised only |
-| [Remote](remote/) | Employer-managed environments, cloud agents, heavy or architecture-specific builds |
+| [Remote (documented option)](../reference/full/development-modes/) | Employer-managed environments, cloud agents, heavy or architecture-specific builds |
 
 The Mac and Linux guest do not share source directories or credentials. Remote and sandboxed support is documented rather than equivalent to managed Lima automation.
 

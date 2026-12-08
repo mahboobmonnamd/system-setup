@@ -12,7 +12,7 @@ This setup configures an Apple Silicon Mac for everyday development. You do not 
 | Personal projects or an approved company laptop | [Install the Mac tools](install/) |
 | Native macOS/iOS, internal networks or corporate tools | [Native development](../development/native/) |
 | Local Linux builds or AI coding in an isolated guest | [Optional Lima setup](../development/lima/) |
-| Approved cloud or remote development | [Remote development](../development/remote/) |
+| Approved cloud or remote development | [Development mode decision](../reference/full/development-modes/) |
 
 ## Before replacing an existing setup
 
