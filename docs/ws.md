@@ -61,7 +61,7 @@ Inside guest Herdr, Ctrl+b then q detaches the client without stopping its panes
 | `ws clean --min-age-days 0` | Remove eligible released caches immediately |
 | `ws reopen TASK` | Reactivate the released checkout without changing source or starting an agent |
 
-`finish` and `clean` do **not** delete the checkout, Git history, dirty files or unpublished branches. Do not use them merely to pause a running conversation. Rootless containers or separately started user services can outlive the task scope and must be stopped through their own controller. `ws stop` is not VM maintenance or a blanket process kill.
+`finish` and `clean` do **not** delete the checkout, Git history, dirty files or unpublished branches. Do not use them merely to pause a running conversation. Rootless containers or separately started user services can outlive the task scope and must be stopped through their own controller. `ws stop` is not VM maintenance or a blanket process kill. If a security update prevents guest entry while existing workloads block maintenance, use the Mac-side [devctl recover command](maintenance-recovery.md), not `ws clean`.
 
 ## Monitor resources
 
@@ -99,4 +99,5 @@ Use a fresh destination, a trusted recorded checksum, and your own reviewed arch
 - [Disposable VM qualification and recorded results](development-reliability.md)
 - [Development modes](development-modes.md)
 - [Guest security contract](../vm/SPEC.md)
+- [devctl recover — Maintenance blockers](maintenance-recovery.md)
 - [VM recovery and maintenance](guest-workspace.md#updates-and-maintenance)

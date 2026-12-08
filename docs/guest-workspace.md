@@ -114,7 +114,7 @@ Use `ws sessions` for registered projects, task checkouts, named Herdr servers, 
 
 Ordinary stop, both archive commands and disruptive updates refuse busy guests. Close active host clients and gracefully exit agents, Herdr servers and background workloads first. Host and guest locks block managed starts; the process probe catches unmanaged work already running. A start that bypasses managed admission (for example a directly scheduled user service) can still race the probe. Do not initiate such work during maintenance. A refusal does not terminate anything. Treat `devctl stop --force` as an emergency action, not an update step. If provisioning is interrupted, inspect `devctl logs`, resolve the error and retry `devctl up` when idle. Never create a ready stamp manually.
 
-If security or infrastructure changes prevent reconnection but detached processes block maintenance, use the Mac recovery command:
+If security or infrastructure changes prevent reconnection but detached processes block maintenance, use the Mac recovery command. It is named for recovering the ability to perform safe maintenance, not for restoring files or resuming agents. See the [devctl recover reference](maintenance-recovery.md) for the output, security checks and a step-by-step explanation:
 
 ```sh
 devctl recover

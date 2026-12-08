@@ -41,7 +41,9 @@ Find the command you need, then follow the linked section for the full explanati
 | Task | Command | Where | Details |
 |---|---|---|---|
 | Inspect guest state | `devctl status` | Mac | Read-only; check before entering |
-| Inspect maintenance blockers | `devctl recover` | Mac | No session admission; shows recovery targets |
+| Inspect maintenance blockers | `devctl recover` | Mac | Read-only process inventory; does not stop anything |
+| Request shutdown of one blocker | `devctl recover --terminate TARGET --confirm` | Mac | Exact target; possible loss of unsaved work |
+| Request shutdown of all eligible blockers | `devctl recover --all --confirm` | Mac | One snapshot; rechecks, no force-kill |
 | Show supported commands | `devctl --help` | Mac | Commands depend on installed version |
 | View provisioning logs | `devctl logs` | Mac | Diagnose a failed update |
 | Enter or start a guest | `devshell` | Mac | Use only when ready or when intentionally starting |
@@ -49,7 +51,7 @@ Find the command you need, then follow the linked section for the full explanati
 
 When a running guest has pending updates or you are unsure of its readiness, **do not use an entry command that may provision it**. Use an existing guest tab. If your version offers `devctl reconnect`, it is the reconnect-only path. Only apply updates or resize during idle maintenance.
 
-[Safe reconnect](recover.html#step-1) · [Maintenance](recover.html#step-3) · [VM controls and cleanup](operating-guide.html#control-and-cleanup) · [GitHub and agent sign-in](install.html#github-and-agent-sign-in)
+[What devctl recover does and why](maintenance-recovery.html) · [Safe reconnect](recover.html#step-1) · [Maintenance](recover.html#step-3) · [VM controls and cleanup](operating-guide.html#control-and-cleanup) · [GitHub and agent sign-in](install.html#github-and-agent-sign-in)
 
 ## Terminal shortcuts
 
