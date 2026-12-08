@@ -20,7 +20,7 @@ No target installs tmux or sesh; Herdr is the multiplexer. To use this page: `br
 
 | Keys | Action                                          |
 |------------------------------|-------------------------------------------------|
-| `Ctrl`+`b` `|` | Split right (keeps directory)                   |
+| `Ctrl`+`b` `\|` | Split right (keeps directory)                   |
 | `Ctrl`+`b` `-` | Split down (keeps directory)                    |
 | `Ctrl`+`h` / `j` / `k` / `l` | Move across panes and Neovim splits (no prefix) |
 | `Ctrl`+`b` `c` | New window                                      |

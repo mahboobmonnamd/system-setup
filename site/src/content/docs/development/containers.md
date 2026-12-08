@@ -14,6 +14,8 @@ sidebar:
 
 Local container engines on macOS use virtualization behind the scenes. An approved container engine does not automatically authorize a general-purpose VM. Check both separately.
 
+**OrbStack licensing:** personal hardware does not make business use free. Check the [application licensing guidance](../../reference/full/applications/) before using OrbStack for employer or client work.
+
 ## Work with containers
 
 In the intended environment:

@@ -14,6 +14,8 @@ Both profiles use the common bootstrap, dotfiles and development tools.
 
 **Separate choices:** installing a container engine and installing a general-purpose agent VM are different decisions. Neither is automatically approved for a work Mac. Do not install both profiles just because both commands appear.
 
+**OrbStack licensing:** personal hardware does not make business use free. Check the [application licensing guidance](../../reference/full/applications/) before using OrbStack for employer or client work.
+
 Inspect your installed packages from the setup checkout:
 
 ```sh

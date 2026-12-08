@@ -68,11 +68,11 @@ Dragging with the mouse only selects; it no longer copies (`copy_on_select = fal
 
 Inside copy mode, `Ctrl`+`b` is still the prefix, not page up; use `PageUp` or `Ctrl`+`u`.
 
-## Sessions (Mac shell)
+## Sessions (Mac or Linux shell)
 
 | Command | Action                                                              |
 |-------------|---------------------------------------------------------------------|
-| `hr` | Attach the default session, or pick with fzf when there are several |
+| `hr` | Attach the sole running session, or select with fzf when there are several |
 | `hn name` | Create or attach a named session                                    |
 | `ha name` | Attach a named session                                              |
 | `hl` | List sessions                                                       |
@@ -82,7 +82,7 @@ Inside copy mode, `Ctrl`+`b` is still the prefix, not page up; use `PageUp` or `
 | `hrr` | Reload config                                                       |
 | `herdrconf` | Edit Herdr config                                                   |
 
-In the `hr` picker, `Ctrl`+`d` stops a session. These aliases act on Herdr on the Mac.
+The picker only attaches running sessions. Stop separately with `hk NAME`; this ends the session’s panes. On the Mac these commands act on local Herdr; inside Linux they act on the guest.
 
 ## Common flows
 

@@ -23,7 +23,7 @@ Wait for completion. Confirm `xcode-select -p` and `git --version`. On macOS 26+
 
 ## 2. Install the common tools
 
-Use a fresh checkout, or reuse an existing one after inspecting local changes. Confirm the commit is the reviewed revision before running its scripts.
+Use a fresh checkout, or reuse an existing one after inspecting local changes. Confirm the commit is the reviewed revision before running its scripts. Run each step successfully before proceeding; stop if any command fails. For private repositories, authenticate with a scoped credential or register an SSH key first. Never embed a token in a clone URL.
 
 ```sh
 mkdir -p ~/Developer
@@ -40,11 +40,14 @@ make dev
 
 ## 3. Choose one profile
 
-```sh
-make personal
-```
+**Choose exactly one command**, according to your [approved profile](../../mac-setup/profiles/).
 
-Use `make work` **instead** on an approved company laptop. [Compare profiles](../../mac-setup/profiles/).
+| Profile | Command |
+|---|---|
+| Personal Mac | `make personal` |
+| Approved company Mac | `make work` |
+
+After your selected command succeeds:
 
 ```sh
 make macos
