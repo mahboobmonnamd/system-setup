@@ -1,0 +1,22 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+---
+<script is:inline>
+  // Default to light once; keep subsequent user or system-theme choices.
+  try {
+    if (localStorage.getItem('starlight-theme') === null) {
+      localStorage.setItem('starlight-theme', 'light');
+    }
+  } catch { /* Storage may be unavailable in private browsing. */ }
+</script>
+<Default><slot /></Default>
+<script is:inline>
+  // The former home page was the command reference. Keep its historical bookmarks.
+  const root = '/system-setup/';
+  if (location.pathname === root || location.pathname === root + 'index.html') {
+    const oldAnchors = ['global-search', 'system-setup-command-reference', 'sessions', 'workspaces', 'vm', 'tools', 'install-update--backup'];
+    if (oldAnchors.includes(location.hash.slice(1)) || new URLSearchParams(location.search).has('q')) {
+      location.replace(root + 'commands.html' + location.search + location.hash);
+    }
+  }
+</script>

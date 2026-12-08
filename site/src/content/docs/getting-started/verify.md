@@ -1,0 +1,38 @@
+---
+title: "Verify installation"
+description: "Confirm that the selected workstation profile works before relying on it."
+sidebar:
+  order: 3
+---
+
+## Mac
+
+Open a new Terminal or cmux tab. From the setup checkout:
+
+```sh
+brew --version
+mise --version
+git --version
+nvim --version
+make check PROFILE=personal
+```
+
+Use `PROFILE=work` for the work profile. The package inventory is read-only; it is not a security qualification.
+
+- Verify your light terminal and MAC environment label.
+- Verify `git whoami` and access to a repository you are permitted to use.
+- Open the tools you intend to use. Run a small project-specific build or test.
+
+## Optional Linux guest
+
+After [installing the guest](../../development/lima/), run the Mac-side qualification before enrollment or autonomous use:
+
+```sh
+devqualify
+```
+
+A running VM is not proof of isolation. Repeat qualification after a controlled stop/start, check the clipboard protections and verify the intended agent and project workflow. See the [workflow checks](../../reference/full/workflow-qualification/) and [disposable guest qualification](../../reference/full/development-reliability/).
+
+## After a reset
+
+Verify restored personal files, vaults, unpublished source and required data. Complete a new encrypted backup before retiring the old one.

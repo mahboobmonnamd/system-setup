@@ -1,0 +1,15 @@
+{
+  "name": "system-setup-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:docs": "python3 scripts/prepare.py",
+    "dev": "npm run prepare:docs && astro dev",
+    "build": "npm run prepare:docs && astro build && python3 scripts/check.py",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "0.43.2",
+    "astro": "7.4.14"
+  }
+}

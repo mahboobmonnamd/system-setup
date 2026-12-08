@@ -28,3 +28,10 @@ stow/tmux/.config/tmux/plugins/
 
 # SSH allowed_signers (machine-local verify keys — not for the public repo)
 stow/git/.config/git/allowed_signers
+
+# Generated Starlight documentation and dependencies
+/site/node_modules/
+/site/.astro/
+/site/dist/
+/site/public/
+/site/src/content/docs/reference/full/

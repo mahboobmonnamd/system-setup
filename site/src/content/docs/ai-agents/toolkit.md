@@ -1,0 +1,28 @@
+---
+title: "Optional AI toolkit and MCP"
+description: "Use code intelligence and documentation tools when they add value."
+sidebar:
+  order: 6
+---
+
+Serena and Graphify are optional local tools installed at the next explicit, idle guest provisioning. Installation does not automatically register integrations, index projects, install custom skills or start background services.
+
+Check the installed toolkit:
+
+```sh
+# Mac: inspect the running guest
+make ai-toolkit
+```
+
+```sh
+# Linux
+ai-toolkit status
+```
+
+Native Mac use is separate and explicit. Use the [full toolkit instructions](../../reference/full/ai-toolkit/) for pinned versions, installation, activation, project-local indexes and native use.
+
+Only approve external documentation or MCP services permitted by project and employer policy. Queries can leave your machine; do not include secrets or private source. Review each integration, use the right project checkout and keep indexes separate from other projects.
+
+Do not enable both code-intelligence integrations by default; evaluate their actual benefit.
+
+See [optional MCP tools and memory guidance](../../reference/full/mcp/).
