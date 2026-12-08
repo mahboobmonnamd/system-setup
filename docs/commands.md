@@ -17,7 +17,7 @@ Find the command you need, then follow the linked section for the full explanati
 
 [Herdr keys and navigation](guide/herdr.html) · [Recover a detached session](recover.html#step-1) · [Resume a saved conversation](recover.html#step-2)
 
-## Workspaces & agents
+## ws — workspace management
 
 | Task | Command | Where | Details |
 |---|---|---|---|
@@ -27,10 +27,14 @@ Find the command you need, then follow the linked section for the full explanati
 | Create a task worktree | `ws start project TASK` | Linux | Use a unique task name |
 | Start Claude | `ws run TASK -- claude` | Linux | One writer per checkout |
 | Start Codex | `ws run TASK -- codex` | Linux | One writer per checkout |
+| Inspect sessions and conversations | `ws sessions` | Linux | Find original task checkout and reported IDs |
 | Monitor resources | `ws top` | Linux | Read-only dashboard |
+| Stop a leased task | `ws stop TASK` | Linux | Save work first; not a VM stop |
 | Release a completed task | `ws finish TASK` | Linux | Exit the agent first; source stays |
+| Reopen a released task | `ws reopen TASK` | Linux | Preserves source; no agent starts |
+| Clean eligible caches | `ws clean` | Linux | Keeps checkout and Git history |
 
-[Register and create tasks](guest-workspace.html#2-register-once-and-create-tasks) · [Run agents](guest-workspace.html#3-run-and-develop) · [Stop or release](guest-workspace.html#4-inspect-stop-and-finish) · [Agent workflow](agent-workflow.html)
+[Complete ws command reference](ws.html) · [Register and create tasks](guest-workspace.html#2-register-once-and-create-tasks) · [Run agents](guest-workspace.html#3-run-and-develop) · [Stop or release](guest-workspace.html#4-inspect-stop-and-finish) · [Agent workflow](agent-workflow.html)
 
 ## VM & maintenance
 
@@ -71,6 +75,7 @@ When a running guest has pending updates or you are unsure of its readiness, **d
 | Optional AI tools and MCP | [AI development toolkit](ai-toolkit.html) |
 | Recover files and Git worktrees | [Backup and reset](reset.html#guest-work) |
 | Understand the VM security boundary | [Guest security contract](guest-contract.html) |
+| Validate a disposable VM | [Reliability checklist and live evidence](development-reliability.html) |
 | Review every setting | [Dotfiles](dotfiles.html) |
 
 If you are new to the setup, the optional [guided installation](start.html) and [daily workflow](daily.html) are still available. Use the full runbooks for any destructive action.

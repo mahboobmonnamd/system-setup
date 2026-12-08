@@ -24,3 +24,58 @@ python3 tests/live_vm.py --disposable --home DISPOSABLE_HOME --resume-after-buil
 ```
 
 This validates the existing owned private fixture directory and its synthetic checkout/cache before proceeding. It does not accept your real home, skip later acceptance checks, force-stop unknown processes, or treat earlier console output as independently verified by the resumed runner. Record the original PASS output alongside the resumed results. Use a fresh empty home for a full qualification from scratch.
+
+## Recorded live evidence — 2026-12-08
+
+The operator ran a disposable Apple Silicon Lima guest, not the everyday development guest. The initial build phase ran at `c5cd1f8`; the same fixture was explicitly resumed at `15a4912`. The reported results were:
+
+| Area | Reported result |
+|---|---|
+| Guest admission, PNG import, argv/environment and byte streams | PASS |
+| CPU, RAM, disk, host loopback/listener isolation | PASS |
+| Rootless Podman, concurrent leased tasks, C build | PASS |
+| Compose services, published port, volume, DNS, AMD64/ARM64 build/publish/run | PASS |
+| Normal stop/start, persistence, stopped resize and released cache cleanup | PASS |
+| Both archives refuse a detached writer without stopping it | PASS |
+| Linked archive-all, separate restore/repair and in-guest restore | PASS |
+| Pending security update, individual/bulk recovery and graceful shutdown, then normal provisioning | PASS |
+| Guest tool acceptance (including headless Chrome and Codex app-server) | Guest acceptance passed |
+| Resized resource check | 3 CPUs, 3 GiB RAM, 34 GiB disk |
+
+The initial normal stop exposed an idle systemd PAM helper; the resumed run succeeded with the narrowly verified helper classification, without forcing shutdown. The acceptance follow-up revealed an additional Codex child left by the synthetic daemon probe after daemon stop. The probe now runs in a dedicated temporary user service with bounded cleanup of its own descendants, without changing maintenance admission. Re-run acceptance and check idle inventory to validate this correction on the Mac. Headless Chrome D-Bus and expected translated-architecture warnings were not test failures.
+
+These are operator-reported **split-run results**, not a fresh run of the latest revision. The operator also reported basic image paste working. Matching Ubuntu/macOS/fresh-install CI passed at `15a4912`. Real provider-specific paste and rejection cases (R08), conversation recovery and metadata (R05–R06), monitor navigation (R07), and host-only updates while agents run (R01) still need separately recorded evidence. Formal GitHub review remains necessary.
+
+## Run a fresh disposable VM qualification
+
+On an Apple Silicon Mac, from the repository checkout, with sufficient free disk space:
+
+```sh
+TEST_HOME=$(mktemp -d /private/tmp/devbox-pr22.XXXXXX)
+printf 'Disposable home: %s\n' "$TEST_HOME"
+python3 tests/live_vm.py --disposable --home "$TEST_HOME"
+```
+
+Save the printed private directory and synthetic task ID for a possible explicit resume. The runner exercises a separate guest, never the owner's normal `~/.devbox`. Keep synthetic credentials and project data separate from personal work.
+
+## Inspect and requalify an existing disposable guest
+
+Do this in the same Mac repository checkout. Set `TEST_HOME` to the **exact existing disposable directory printed by the runner** (not the example filename below and never your real home).
+
+```sh
+TEST_HOME=/private/tmp/devbox-pr22.EXAMPLE
+testdev() {
+  local fixture shim
+  : "${TEST_HOME:?Set TEST_HOME to the existing disposable directory}"
+  fixture=$(python3 -B -c 'import sys; sys.path.insert(0, "tests"); from live_vm import disposable_home; print(disposable_home(sys.argv[1], resume=True))' "$TEST_HOME") || return
+  shim=$(python3 -B -c 'import sys; sys.path.insert(0, "tests"); from live_vm import SHIM; print(SHIM)') || return
+  /usr/bin/python3 -I -c "$shim" "$fixture" "$PWD/scripts/devctl" "$@"
+}
+testdev status
+testdev qualify
+testdev sizing
+sleep 30
+testdev recover
+```
+
+Expect a running, ready guest, `Guest acceptance passed`, the expected allocation and no blocking guest workloads once test processes exit. Inspect unexpected PIDs before stopping. If an identified disposable probe remains, and its exact recovery target is still present, use `testdev recover --terminate TARGET --confirm` only for that test process; it requests SIGTERM rather than a forced kill. Recheck `testdev recover` before a normal `testdev stop`. Do not use regular `devctl recover` or `devctl stop` for this fixture, and do not use the disposable wrapper to import personal credentials. See [ws command reference](ws.md) for workspace-specific lifecycle operations.

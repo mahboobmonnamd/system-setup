@@ -1,6 +1,6 @@
 # Guest workspace setup and usage
 
-`workspace` (short form `ws`, compatible name `guest-workspace`) is the task manager inside the isolated Linux VM. It is installed automatically by provisioning; it is not a Mac command or a prerequisite for ordinary Git development.
+`workspace` (short form `ws`, compatible name `guest-workspace`) is the task manager inside the isolated Linux VM. It is installed automatically by provisioning; it is not a Mac command or a prerequisite for ordinary Git development. See the [dedicated ws command reference](ws.md) for the condensed commands.
 
 ## Choose a workflow
 

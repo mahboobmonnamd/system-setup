@@ -63,6 +63,17 @@ class PagesTests(unittest.TestCase):
         for needle in ("devctl status", "ha name", "ws list", "clipboard"):
             self.assertTrue(any(needle in entry["text"].lower() for entry in entries), needle)
 
+    def test_ws_has_separate_navigation_and_search(self):
+        docs = ROOT / "docs"
+        index = (docs / "index.html").read_text()
+        self.assertIn("Workspace management (ws)", index)
+        self.assertIn('href="ws.html"', index)
+        self.assertIn("workspaces", Page(docs / "index.html").ids)
+        entries = json.loads((docs / "assets/search-index.json").read_text())
+        ws_entries = [entry for entry in entries if entry["url"].startswith("ws.html")]
+        for command in ("ws reopen", "ws sessions", "ws clean", "ws metrics"):
+            self.assertTrue(any(command in entry["text"].lower() for entry in ws_entries), command)
+
     def test_plain_command_reference_links_are_relative_to_the_published_site(self):
         docs = ROOT / "docs"
         text = (docs / "commands.md").read_text()

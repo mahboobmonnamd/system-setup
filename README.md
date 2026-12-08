@@ -307,7 +307,7 @@ Only an explicitly requested PNG (up to 20 MiB) is transferred into a private te
 - [ ] Clipboard security checks, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
 - [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
 
-See [workflow qualification](docs/workflow-qualification.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
+See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. The [ws command reference](docs/ws.md) has its own workspace-management section in GitHub Pages. A green CI run does not replace these operator checks.
 
 ## 7. Maintenance and troubleshooting
 

@@ -1,5 +1,6 @@
 import pathlib
 import subprocess
+import tempfile
 import unittest
 
 VM = pathlib.Path(__file__).resolve().parents[1] / "vm"
@@ -95,6 +96,58 @@ class GuestContractTests(unittest.TestCase):
         self.assertIn("/usr/local/bin/codex sandbox -- /usr/bin/true", provision)
         self.assertIn("codex sandbox -- /usr/bin/true", accept)
         self.assertIn("apparmor_restrict_unprivileged_userns) == 1", accept)
+
+    def test_codex_probe_scopes_cleanup_and_preserves_failed_cleanup_home(self):
+        accept = (VM / "accept.sh").read_text()
+        probe = accept[accept.index("probe_home=$(run_agent"):accept.index("run_agent guest-workspace --help")]
+        harness = r"""
+set -euo pipefail
+trace=$1
+mode=$2
+agent_uid=1001
+run_agent() {
+  printf '%s\n' "$*" >> "$trace"
+  case "$1" in
+    mktemp) echo /home/agent/.codex-probe.ABC12345 ;;
+    systemd-run) [[ $mode != probe-fails ]] ;;
+    systemctl)
+      if [[ $2 == --user && $3 == stop ]]; then
+        [[ $mode == success || $mode == probe-fails ]]
+      elif [[ $mode == collected ]]; then
+        echo not-found
+        return 1
+      else
+        echo loaded
+      fi
+      ;;
+    rm) : ;;
+    *) return 99 ;;
+  esac
+}
+"""
+        for mode in ("success", "collected", "probe-fails", "cleanup-fails"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                trace = pathlib.Path(tmp) / "trace"
+                result = subprocess.run(
+                    ["bash", "-c", harness + probe, "probe", str(trace), mode],
+                    capture_output=True, text=True,
+                )
+                calls = trace.read_text()
+                unit = "devbox-codex-probe-ABC12345.service"
+                self.assertIn(f"systemd-run --user --wait --pipe --collect --quiet --unit={unit}", calls)
+                self.assertIn("--property=KillMode=control-group", calls)
+                self.assertIn("--property=RuntimeMaxSec=130s", calls)
+                self.assertIn("CODEX_HOME=/home/agent/.codex-probe.ABC12345", calls)
+                stop = f"systemctl --user stop {unit}"
+                remove = "rm -rf -- /home/agent/.codex-probe.ABC12345"
+                self.assertIn(stop, calls)
+                if mode == "cleanup-fails":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn(remove, calls)
+                    self.assertIn("retaining", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 1 if mode == "probe-fails" else 0)
+                    self.assertLess(calls.index(stop), calls.index(remove))
 
     def test_amd64_runs_through_a_read_only_translation_share(self):
         provision = (VM / "provision.sh").read_text()

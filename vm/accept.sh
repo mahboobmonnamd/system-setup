@@ -91,11 +91,37 @@ if run_agent unshare --user --map-root-user true >/dev/null 2>&1; then
   exit 1
 fi
 probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
-sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
-  XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
-run_agent env CODEX_HOME="$probe_home" timeout 60 codex app-server daemon start
-run_agent env CODEX_HOME="$probe_home" timeout 30 codex app-server daemon stop
-run_agent rm -rf -- "$probe_home"
+probe_unit="devbox-codex-probe-${probe_home##*.}.service"
+cleanup_probe() {
+  # The unique transient service owns only this fresh CODEX_HOME probe.
+  # Never signal by process name or stop another provider's daemon.
+  if ! run_agent systemctl --user stop "$probe_unit" >/dev/null 2>&1; then
+    local state
+    state=$(run_agent systemctl --user show --property=LoadState --value "$probe_unit" 2>/dev/null) || true
+    if [[ $state != not-found ]]; then
+      echo "Codex probe cleanup failed; retaining $probe_home for diagnosis." >&2
+      return 1
+    fi
+  fi
+  run_agent rm -rf -- "$probe_home"
+}
+trap cleanup_probe EXIT
+# A daemon stop can leave its short-lived updater alive. A transient user
+# service confines every descendant to this particular probe's cgroup. The
+# service is torn down when its foreground command exits (also on failure).
+# shellcheck disable=SC2016
+run_agent systemd-run --user --wait --pipe --collect --quiet --unit="$probe_unit" \
+  --property=Type=exec --property=ExitType=main --property=KillMode=control-group \
+  --property=TimeoutStopSec=15s --property=RuntimeMaxSec=130s \
+  /usr/bin/env -i HOME=/home/agent USER=agent LOGNAME=agent \
+  PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" \
+  CODEX_HOME="$probe_home" /bin/bash -ec '
+    timeout 30 codex sandbox -- /usr/bin/true
+    timeout 60 codex app-server daemon start
+    timeout 30 codex app-server daemon stop
+  ' </dev/null
+cleanup_probe
+trap - EXIT
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
 run_agent cc --version
