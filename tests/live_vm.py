@@ -549,8 +549,6 @@ done
 
 def check_maintenance_recovery(driver, home):
     """Only on this disposable guest: simulate a pending security revision."""
-    unit = "devbox-fixture-recovery-" + uuid.uuid4().hex[:12]
-    marker = "/home/agent/." + unit
     script = """
 import signal, sys
 from pathlib import Path
@@ -563,16 +561,24 @@ marker.write_text("running")
 while True:
     signal.pause()
 """
-    guest(driver, "systemd-run", "--user", "--collect", "--unit=" + unit,
-          "/usr/bin/python3", "-c", script, marker)
-    for _ in range(30):
-        if guest(driver, "test", "-s", marker, check=False).returncode == 0:
-            break
-        time.sleep(1)
-    else:
-        raise RuntimeError("Recovery fixture did not start")
-    pid = guest(driver, "systemctl", "--user", "show", "--property=MainPID", "--value", unit).stdout.strip()
-    require(pid.isdigit() and int(pid) > 1, "No recovery fixture PID")
+    markers = []
+    pids = []
+    for _ in range(3):
+        unit = "devbox-fixture-recovery-" + uuid.uuid4().hex[:12]
+        marker = "/home/agent/." + unit
+        guest(driver, "systemd-run", "--user", "--collect", "--unit=" + unit,
+              "/usr/bin/python3", "-c", script, marker)
+        for _ in range(30):
+            if guest(driver, "test", "-s", marker, check=False).returncode == 0:
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError("Recovery fixture did not start")
+        pid = guest(driver, "systemctl", "--user", "show", "--property=MainPID", "--value", unit).stdout.strip()
+        require(pid.isdigit() and int(pid) > 1, "No recovery fixture PID")
+        markers.append(marker)
+        pids.append(pid)
+    pid = pids[0]
     stamp = home / ".devbox/provision.sha256"
     old = stamp.read_text().split()
     require(len(old) == 2, "Expected current two-digest stamp")
@@ -601,13 +607,22 @@ while True:
         time.sleep(1)
     else:
         raise RuntimeError("Recovery fixture did not stop")
+    require(dev(driver, "recover", "--all", check=False).returncode != 0,
+            "Bulk recovery accepted without confirmation")
+    remaining = dev(driver, "recover").stdout
+    for pid in pids[1:]:
+        require(re.search(rb"(?m)^" + pid + rb" +", remaining) is not None,
+                "Unconfirmed recovery stopped another fixture")
+    result = dev(driver, "recover", "--all", "--confirm")
+    require(b"No blocking guest workloads" in result.stdout, "Bulk recovery did not reach idle guest")
     require(stamp.read_bytes() == pending, "Recovery changed readiness stamp")
     require(dev(driver, "reconnect", check=False).returncode != 0,
             "Recovery admitted a session before maintenance")
     dev(driver, "up", timeout=1800)
-    require(guest(driver, "cat", marker).stdout == b"graceful", "SIGTERM cleanup handler did not run")
-    guest(driver, "rm", "--", marker)
-    print("PASS pending security update, bounded recovery, graceful termination and normal provisioning", flush=True)
+    for marker in markers:
+        require(guest(driver, "cat", marker).stdout == b"graceful", "SIGTERM cleanup handler did not run")
+    guest(driver, "rm", "--", *markers)
+    print("PASS pending security update, individual and bulk recovery, graceful termination and normal provisioning", flush=True)
 
 
 def main():

@@ -126,7 +126,13 @@ This lists the same blocking workloads used by the maintenance check (PID, elaps
 devctl recover --terminate TARGET --confirm
 ```
 
-Replace TARGET with the exact token printed for that process. Recovery refuses stale targets, idle services and processes that cannot be signaled as the unprivileged agent account. An `(inspect only)` row (for example a container process using a subordinate UID) cannot be terminated by this command; stop it through its existing controller/session if possible. SIGTERM is a request, not a guarantee of exit or saving work; a service may ignore it or respawn. There is no automatic escalation or bulk kill. Recheck with `devctl recover`, close remaining host clients, and run `devctl up` only when idle. Normal admission and provisioning checks remain in force.
+Replace TARGET with the exact token printed for that process. Recovery refuses stale targets, idle services and processes that cannot be signaled as the unprivileged agent account. An `(inspect only)` row (for example a container process using a subordinate UID) cannot be terminated by this command; stop it through its existing controller/session if possible. SIGTERM is a request, not a guarantee of exit or saving work; a service may ignore it or respawn. To request shutdown of **all eligible current blockers** at once, after saving work and accepting the risk to unsaved sessions:
+
+```sh
+devctl recover --all --confirm
+```
+
+This snapshots the blockers once, requests SIGTERM for eligible descendants before their parents, waits briefly and checks again. Newly started, respawned, inspect-only or unresponsive processes are reported rather than repeatedly signaled or force-killed. Cleanup exits nonzero if blockers remain; it never provisions or removes files. Close remaining host clients and run `devctl up` only when idle (or use `devctl recover --all --confirm && devctl up` to apply updates only after cleanup succeeds). Normal admission and provisioning checks remain in force.
 
 ### Live resource monitoring
 

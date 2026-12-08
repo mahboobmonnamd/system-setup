@@ -33,11 +33,11 @@ class RecoveryProbeTests(unittest.TestCase):
         boot.write_text(BOOT + "\n")
         (self.proc / "uptime").write_text("1000.00 500.00\n")
 
-    def process(self, pid, uid=1001, start=100, name="worker", state="S", cgroup=""):
+    def process(self, pid, uid=1001, start=100, name="worker", state="S", cgroup="", parent=1):
         path = self.proc / str(pid)
         path.mkdir()
         (path / "status").write_text(f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}\nState:\t{state}\n")
-        (path / "stat").write_text(f"{pid} ({name}) {state} " + "0 " * 18 + str(start) + "\n")
+        (path / "stat").write_text(f"{pid} ({name}) {state} {parent} " + "0 " * 17 + str(start) + "\n")
         (path / "comm").write_text(name + "\n")
         (path / "cgroup").write_text(cgroup)
 
@@ -50,7 +50,7 @@ class RecoveryProbeTests(unittest.TestCase):
         return out.getvalue()
 
     def test_inventory_matches_gate_and_never_prints_command_line(self):
-        self.process(100, name="worker)")
+        self.process(100, name="worker)", parent=200)
         (self.proc / "100/cmdline").write_bytes(b"secret-token")
         self.process(101, uid=12345, cgroup="0::/user.slice/user-1001.slice/container")
         self.process(102, uid=0)
@@ -62,6 +62,7 @@ class RecoveryProbeTests(unittest.TestCase):
         self.assertEqual([row["pid"] for row in rows], [100, 101])
         self.assertEqual(rows[0]["token"], f"100:{BOOT}:100")
         self.assertEqual(rows[0]["name"], "worker)")
+        self.assertEqual(rows[0]["ppid"], 200)
         self.assertGreater(rows[0]["seconds"], 0)
         self.assertIsNone(rows[1]["token"])
 

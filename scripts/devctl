@@ -190,7 +190,7 @@ def identity(pid):
     ids = next(line for line in (path / "status").read_text().splitlines()
                if line.startswith("Uid:")).split()[1:]
     name = (path / "comm").read_text(errors="replace").rstrip("\n")
-    return start, name, ids == [str(agent.pw_uid)] * 4
+    return start, int(fields[1]), name, ids == [str(agent.pw_uid)] * 4
 
 if len(sys.argv) == 1:
     uptime = float(Path("/proc/uptime").read_text().split()[0])
@@ -198,8 +198,8 @@ if len(sys.argv) == 1:
     rows = []
     for pid in blocking_pids(agent.pw_uid):
         try:
-            start, name, signalable = identity(pid)
-            rows.append({"pid": pid, "name": name,
+            start, parent, name, signalable = identity(pid)
+            rows.append({"pid": pid, "ppid": parent, "name": name,
                          "seconds": max(0, int(uptime - start / hz)),
                          "token": f"{pid}:{boot}:{start}" if signalable and pid > 1 else None})
         except (FileNotFoundError, ProcessLookupError):
@@ -216,7 +216,7 @@ elif len(sys.argv) == 2:
     try:
         if pid not in blocking_pids(agent.pw_uid):
             raise SystemExit("Not a blocking workload")
-        start, _, signalable = identity(pid)
+        start, _, _, signalable = identity(pid)
         if start != int(expected_start) or not signalable:
             raise SystemExit("Stale or non-agent recovery target")
         # Drop all privilege before sending the signal, including supplemental
@@ -968,51 +968,106 @@ class ManagedVM:
                             + "). Save work and stop detached agents, Herdr, remote daemons "
                               "and other workloads before maintenance. Run devctl recover to inspect blockers.")
 
-    def recover(self, args):
-        """Inspect or explicitly request termination of one existing workload."""
-        if self.state() != "Running":
-            raise HostError("Recovery requires a running guest; nothing was started.")
-        if args and (len(args) != 1 or not RECOVERY_TOKEN.fullmatch(args[0])):
-            raise HostError("Invalid recovery target.")
+    def recovery_probe(self, *args):
         try:
-            result = self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
-                                                "-I", "-c", RECOVERY_PROBE, *args),
-                               capture=True, capture_stderr=True, timeout=20)
+            return self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
+                                             "-I", "-c", RECOVERY_PROBE, *args),
+                             capture=True, capture_stderr=True, timeout=20).stdout
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             raise HostError("Recovery refused or unavailable; run devctl recover again. "
                             "No forced kill or update was attempted; check whether the target is still running.") from None
-        if args:
-            if result.stdout.strip() != b"SIGTERM sent":
-                raise HostError("Recovery result unavailable; inspect workloads before retrying.")
-            print("SIGTERM sent. This requests shutdown; it does not guarantee work was saved. "
-                  "Run devctl recover again, then devctl up only when idle.")
-            return 0
+
+    def recovery_rows(self):
         try:
-            rows = json.loads(result.stdout)
+            rows = json.loads(self.recovery_probe())
             if not isinstance(rows, list):
                 raise ValueError
+            seen = set()
             for row in rows:
-                if (not isinstance(row, dict) or set(row) != {"pid", "name", "seconds", "token"}
-                        or type(row["pid"]) is not int or row["pid"] < 1
+                if (not isinstance(row, dict) or set(row) != {"pid", "ppid", "name", "seconds", "token"}
+                        or type(row["pid"]) is not int or row["pid"] < 1 or row["pid"] in seen
+                        or type(row["ppid"]) is not int or row["ppid"] < 0 or row["ppid"] == row["pid"]
                         or type(row["seconds"]) is not int or row["seconds"] < 0
                         or not isinstance(row["name"], str)
                         or (row["token"] is not None and
                             (not isinstance(row["token"], str) or not RECOVERY_TOKEN.fullmatch(row["token"])
-                             or int(row["token"].split(":")[0]) != row["pid"]))):
+                             or int(row["token"].split(":")[0]) != row["pid"] or row["pid"] <= 1))):
                     raise ValueError
+                seen.add(row["pid"])
         except (ValueError, UnicodeError):
-            raise HostError("Invalid guest workload report; no recovery action taken.") from None
+            raise HostError("Invalid guest workload report; no new recovery action taken.") from None
+        return rows
+
+    @staticmethod
+    def show_recovery_rows(rows):
         if not rows:
             print("No blocking guest workloads found. Close any remaining host clients before devctl up.")
-            return 0
+            return
         print("PID       ELAPSED(s)  PROCESS  RECOVERY TARGET")
         for row in rows:
             print(f"{row['pid']:<9} {row['seconds']:<11} "
                   f"{json.dumps(row['name'], ensure_ascii=True)}  {row['token'] or '(inspect only)'}")
-        print("Prefer saving and exiting through existing terminals. If unavailable and you accept "
-              "possible loss of unsaved work, request SIGTERM for one target with:\n"
-              "  devctl recover --terminate TARGET --confirm\n"
-              "No new guest session is admitted. Recheck after each request.")
+
+    def terminate_recovery_target(self, token):
+        if not RECOVERY_TOKEN.fullmatch(token):
+            raise HostError("Invalid recovery target.")
+        if self.recovery_probe(token).strip() != b"SIGTERM sent":
+            raise HostError("Recovery result unavailable; inspect workloads before retrying.")
+
+    def recover_all(self, rows):
+        # Snapshot once. Sort descendants before ancestors (regardless of PID
+        # numbering). Never signal an identity discovered during the final scan.
+        pending = {row["pid"]: row for row in rows}
+        ordered = []
+        while pending:
+            parents = {row["ppid"] for row in pending.values()}
+            leaves = sorted(set(pending) - parents)
+            if not leaves:
+                raise HostError("Invalid guest process tree; no recovery action taken.")
+            ordered.extend(pending.pop(pid) for pid in leaves)
+        for row in ordered:
+            if row["token"] is None:
+                continue
+            try:
+                self.terminate_recovery_target(row["token"])
+            except HostError:
+                print(f"PID {row['pid']}: SIGTERM not confirmed (may already have exited).", file=sys.stderr)
+            else:
+                print(f"PID {row['pid']}: SIGTERM requested.", flush=True)
+        # Allow shutdown handlers to finish. Recheck only; don't chase new or
+        # respawned processes and don't escalate to SIGKILL.
+        for attempt in range(6):
+            remaining = self.recovery_rows()
+            if not remaining:
+                self.require_guest_idle()
+                self.show_recovery_rows([])
+                return 0
+            if attempt < 5:
+                time.sleep(1)
+        self.show_recovery_rows(remaining)
+        raise HostError("Recovery incomplete: workloads remain. No forced kill or update was attempted.")
+
+    def recover(self, args):
+        """Inspect or explicitly request termination of existing workloads."""
+        if self.state() != "Running":
+            raise HostError("Recovery requires a running guest; nothing was started.")
+        if args == ["--all"]:
+            return self.recover_all(self.recovery_rows())
+        if args:
+            if len(args) != 1:
+                raise HostError("Invalid recovery target.")
+            self.terminate_recovery_target(args[0])
+            print("SIGTERM sent. This requests shutdown; it does not guarantee work was saved. "
+                  "Run devctl recover again, then devctl up only when idle.")
+            return 0
+        rows = self.recovery_rows()
+        self.show_recovery_rows(rows)
+        if rows:
+            print("Prefer saving and exiting through existing terminals. If unavailable and you accept "
+                  "possible loss of unsaved work, request SIGTERM:\n"
+                  "  devctl recover --terminate TARGET --confirm\n"
+                  "  devctl recover --all --confirm  # all eligible blockers in the current snapshot\n"
+                  "No new guest session is admitted and no forced kill is attempted.")
         return 0
 
     def provision(self):
@@ -1552,8 +1607,10 @@ def parse_args(argv):
                             help="attach to a specific running Herdr terminal without takeover")
     command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
     recovery = command_parser("recover", help="inspect blocking workloads without admitting a guest session")
-    recovery.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
-    recovery.add_argument("--confirm", action="store_true", help="accept possible loss of unsaved work for that target")
+    recovery_targets = recovery.add_mutually_exclusive_group()
+    recovery_targets.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
+    recovery_targets.add_argument("--all", action="store_true", help="request SIGTERM for all eligible current blockers, then recheck")
+    recovery.add_argument("--confirm", action="store_true", help="accept possible loss of unsaved work")
     up = command_parser("up", help="create, start and provision the guest")
     resize = command_parser("resize", help="edit CPU, RAM or disk only while the VM is stopped")
     resize.add_argument("--auto", action="store_true",
@@ -1603,11 +1660,11 @@ def parse_args(argv):
             reconnect.error("invalid Herdr session or terminal identity")
         parsed.terminal = (name, terminal)
     if parsed.action == "recover":
-        if parsed.confirm != (parsed.terminate is not None):
-            recovery.error("--terminate TARGET and --confirm must be used together")
+        if parsed.confirm != (parsed.terminate is not None or parsed.all):
+            recovery.error("--terminate TARGET or --all requires --confirm; --confirm alone is not allowed")
         if parsed.terminate is not None and not RECOVERY_TOKEN.fullmatch(parsed.terminate):
             recovery.error("invalid recovery target; copy the exact target from devctl recover")
-        parsed.args = [parsed.terminate] if parsed.terminate else []
+        parsed.args = ["--all"] if parsed.all else [parsed.terminate] if parsed.terminate else []
     if parsed.action in {"up", "resize"}:
         parsed.overrides = {key: getattr(parsed, key) for key in RESOURCE_FLAGS
                             if getattr(parsed, key) is not None}

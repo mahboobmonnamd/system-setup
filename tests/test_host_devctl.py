@@ -567,8 +567,8 @@ class HostPolicyTests(unittest.TestCase):
         stamp = self.vm.root / "provision.sha256"
         devctl.record(stamp, "pending")
         token = "123:00000000-1111-2222-3333-444444444444:765"
-        rows = [{"pid": 123, "name": "herdr\x1b[31m", "seconds": 30, "token": token},
-                {"pid": 456, "name": "rootless", "seconds": 1, "token": None}]
+        rows = [{"pid": 123, "ppid": 1, "name": "herdr\x1b[31m", "seconds": 30, "token": token},
+                {"pid": 456, "ppid": 123, "name": "rootless", "seconds": 1, "token": None}]
         responses = [subprocess.CompletedProcess([], 0, json.dumps(rows).encode(), b""),
                      subprocess.CompletedProcess([], 0, b"SIGTERM sent\n", b"")]
         with self.vm.lock("shell"), self.vm.lock("recover"), \
@@ -605,9 +605,60 @@ class HostPolicyTests(unittest.TestCase):
         token = "123:00000000-1111-2222-3333-444444444444:765"
         self.assertEqual(devctl.parse_args(["recover"]).args, [])
         self.assertEqual(devctl.parse_args(["recover", "--terminate", token, "--confirm"]).args, [token])
-        for args in (["--terminate", token], ["--confirm"], ["--terminate", "123", "--confirm"]):
+        self.assertEqual(devctl.parse_args(["recover", "--all", "--confirm"]).args, ["--all"])
+        for args in (["--terminate", token], ["--confirm"], ["--terminate", "123", "--confirm"],
+                     ["--all"], ["--all", "--terminate", token, "--confirm"]):
             with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 devctl.parse_args(["recover", *args])
+
+    def test_bulk_recovery_signals_snapshotted_children_before_parents(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "pending")
+        def row(pid, ppid, token=True):
+            return {"pid": pid, "ppid": ppid, "name": "work", "seconds": 1,
+                    "token": f"{pid}:00000000-1111-2222-3333-444444444444:765" if token else None}
+        # The child PID is lower than its parent, so numeric sorting would be wrong.
+        rows = [row(100, 300), row(200, 1, False), row(300, 1), row(400, 100)]
+        with self.vm.lock("shell"), self.vm.lock("recover"), \
+                patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_ready", side_effect=AssertionError("admission")), \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                patch.object(self.vm, "prepare_credentials", side_effect=AssertionError("credentials")), \
+                patch.object(self.vm, "recovery_rows", side_effect=[rows, []]), \
+                patch.object(self.vm, "terminate_recovery_target") as term, \
+                patch.object(self.vm, "require_guest_idle") as idle, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(self.vm.dispatch("recover", ["--all"]), 0)
+        self.assertEqual([call.args[0] for call in term.call_args_list],
+                         [rows[3]["token"], rows[0]["token"], rows[2]["token"]])
+        idle.assert_called_once_with()
+        self.assertIn("No blocking guest workloads", out.getvalue())
+        self.assertEqual(stamp.read_text().strip(), "pending")
+
+    def test_bulk_recovery_does_not_chase_new_or_unsignalable_processes(self):
+        target = {"pid": 100, "ppid": 1, "name": "work", "seconds": 1,
+                  "token": "100:00000000-1111-2222-3333-444444444444:765"}
+        new = dict(target, pid=101, token="101:00000000-1111-2222-3333-444444444444:766")
+        inspect = dict(target, pid=102, token=None)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "recovery_rows", side_effect=[[target, inspect]] + [[new, inspect]] * 6), \
+                patch.object(self.vm, "terminate_recovery_target", side_effect=devctl.HostError("gone")) as term, \
+                patch.object(devctl.time, "sleep"), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(devctl.HostError, "Recovery incomplete"):
+                self.vm.recover(["--all"])
+        term.assert_called_once_with(target["token"])
+        self.assertIn(new["token"], out.getvalue())
+        self.assertIn("inspect only", out.getvalue())
+
+    def test_bulk_recovery_refuses_cyclic_snapshot_before_signaling(self):
+        rows = [{"pid": 100, "ppid": 101, "token": "target-a"},
+                {"pid": 101, "ppid": 100, "token": "target-b"}]
+        with patch.object(self.vm, "terminate_recovery_target") as term:
+            with self.assertRaisesRegex(devctl.HostError, "process tree"):
+                self.vm.recover_all(rows)
+        term.assert_not_called()
 
     def test_recovery_cannot_race_host_lifecycle_mutation(self):
         with self.vm.lock("up"), self.assertRaisesRegex(devctl.HostError, "active"):
