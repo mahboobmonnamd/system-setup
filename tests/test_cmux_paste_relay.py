@@ -195,7 +195,17 @@ raise SystemExit(7)
                     return None
                 status = relay.run_pty([sys.executable, "-c", child_code],
                                        {"cwd": str(ROOT), "env": dict(os.environ)}, replace)
-                os.write(1, b"RESTORED " + str(termios.tcgetattr(0) == old).encode() + b"\n")
+                if sys.platform == "darwin":
+                    # XNU sets the transient PENDIN state when returning from
+                    # raw to canonical mode without flushing the input queue.
+                    # A normal input-readiness check processes that state
+                    # (ttnread/ttypend) without discarding pending characters.
+                    # Then compare *all* restored attributes, not a masked set.
+                    select.select([0], [], [], 0)
+                restored = termios.tcgetattr(0)
+                os.write(1, b"RESTORED " + str(restored == old).encode() + b"\n")
+                if restored != old:
+                    os.write(1, f"Expected termios: {old!r}\nActual termios: {restored!r}\n".encode())
                 os._exit(status)
             except BaseException:
                 os._exit(99)
