@@ -2,6 +2,7 @@
 """Exercise a disposable Apple Silicon VM through its trusted devctl entry point."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -547,6 +548,21 @@ done
 """)
 
 
+def check_image_import(driver):
+    # A one-pixel synthetic PNG; no real Mac clipboard is involved.
+    data = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
+    result = dev(driver, "paste-image", "--stdin-png", input_bytes=data)
+    path = result.stdout.decode().strip()
+    require(re.fullmatch(r"/tmp/devbox-images-[1-9][0-9]*/image-[0-9a-f]{32}\.png", path) is not None,
+            "Invalid guest image path")
+    require(guest(driver, "cat", "--", path).stdout == data, "PNG bytes were altered")
+    require(guest(driver, "stat", "-c", "%a", "--", path).stdout.strip() == b"600", "Image is not private")
+    guest(driver, "rm", "--", path)
+    require(dev(driver, "paste-image", "--stdin-png", input_bytes=b"not PNG", check=False).returncode != 0,
+            "Non-PNG image import accepted")
+    print("PASS explicit PNG import through normal guest admission", flush=True)
+
+
 def check_maintenance_recovery(driver, home):
     """Only on this disposable guest: simulate a pending security revision."""
     script = """
@@ -643,6 +659,7 @@ def main():
     task = f"live-smoke-{uuid.uuid4().hex[:12]}"
     dev(driver, "up", "--cpus", "4", "--memory-gib", "4", "--disk-gib", "30", timeout=1800)
     channels(driver)
+    check_image_import(driver)
     print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
     resource_limits(driver, 4, 4, 30)
     print("PASS guest CPU, memory and root disk limits", flush=True)

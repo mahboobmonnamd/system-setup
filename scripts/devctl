@@ -351,24 +351,49 @@ finally:
 """
 
 
-def clipboard_png():
+def clipboard_png(*, match_materialized=False):
     # AppKit through JXA (built into macOS); no Homebrew or GUI helper needed.
     script = """
 ObjC.import('AppKit');
 var board = $.NSPasteboard.generalPasteboard;
-var image = $.NSImage.alloc.initWithPasteboard(board);
-if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
-var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
-if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
-    throw Error('Unsupported image dimensions');
-var data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-if (!data || data.isNil() || data.length > 20971520) throw Error('Image unavailable or exceeds 20 MiB');
-ObjC.unwrap(data.base64EncodedStringWithOptions(0));
+var generation = Number(board.changeCount);
+var data = null;
+var noImage = false;
+if (MATCH_MATERIALIZED) {
+    // cmux saves an existing PNG verbatim and normalizes TIFF only when needed.
+    data = board.dataForType($.NSPasteboardTypePNG);
+    if (!data || data.isNil()) {
+        var tiff = board.dataForType($.NSPasteboardTypeTIFF);
+        if (!tiff || tiff.isNil()) {
+            noImage = true;
+        } else {
+            var image = $.NSImage.alloc.initWithData(tiff);
+            if (!image || image.isNil()) throw Error('Unsupported image representation');
+            var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+            if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+                throw Error('Unsupported image representation');
+            data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+        }
+    }
+} else {
+    var image = $.NSImage.alloc.initWithPasteboard(board);
+    if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
+    var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+    if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+        throw Error('Unsupported image dimensions');
+    data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+}
+if (Number(board.changeCount) !== generation) throw Error('Clipboard changed');
+if (!noImage && (!data || data.isNil() || data.length > 20971520)) throw Error('Image unavailable or exceeds 20 MiB');
+noImage ? 'NO_IMAGE' : ObjC.unwrap(data.base64EncodedStringWithOptions(0));
 """
+    script = script.replace("MATCH_MATERIALIZED", "true" if match_materialized else "false")
     result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
                             capture_output=True, timeout=20)
     if result.returncode:
         raise HostError("Cannot read a clipboard image; copy a screenshot first (max 20 MiB).")
+    if match_materialized and result.stdout.strip() == b"NO_IMAGE":
+        return None
     try:
         data = base64.b64decode(result.stdout.strip(), validate=True)
     except ValueError as exc:
@@ -1326,6 +1351,45 @@ class ManagedVM:
                 return 141
             return child.wait()
 
+    def run_cmux_agent(self, args, uid):
+        """Use a host-only paste relay for verified direct cmux connections."""
+        clipboard = host_helper("cmux_clipboard")
+        surface = os.environ.get("CMUX_SURFACE_ID")
+        with clipboard.direct_connection(self.root, surface) as owner:
+            if owner is None:
+                return self.run_agent(args, uid, interactive=True)
+            relay = host_helper("cmux_paste_relay")
+            try:
+                temp = relay.darwin_temp_root()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                print("Image paste unavailable: cannot establish the private Mac temporary directory.",
+                      file=sys.stderr)
+                return self.run_agent(args, uid, interactive=True)
+
+            def verify():
+                if not clipboard.still_foreground(owner) or clipboard.focused().lower() != surface.lower():
+                    raise ValueError("cmux terminal focus changed")
+
+            def image():
+                try:
+                    return clipboard_png(match_materialized=True)
+                except HostError as exc:
+                    raise ValueError("Clipboard unavailable") from exc
+
+            def transfer(data):
+                # Re-enter through the current host controller so every image
+                # import runs the normal readiness check and shared lifecycle
+                # lock, even if this direct connection predates a host update.
+                result = subprocess.run(
+                    ["/usr/bin/python3", "-I", str(REPO / "scripts/devctl"), "paste-image", "--stdin-png"],
+                    input=data, capture_output=True, check=True, timeout=50)
+                return result.stdout.strip()
+
+            replace = relay.image_replacer(temp, verify, image, transfer,
+                                           lambda text: print("\r\n" + text + "\r", file=sys.stderr))
+            command = [LIMACTL, *self.agent_args(args, uid)]
+            return relay.run_pty(command, {"cwd": self.root, "env": self.lima_environment()}, replace)
+
     def storage_status(self, uid):
         command = r"""
 import os
@@ -1513,7 +1577,12 @@ print(*map(int, subprocess.check_output(
             clipboard = host_helper("cmux_clipboard") if args == ["cmux"] else None
             if clipboard and clipboard_target is None:
                 raise HostError("Missing original cmux input target")
-            data = clipboard_png()
+            if args == ["stdin-png"]:
+                data = sys.stdin.buffer.read(MAX_CLIP_IMAGE + 1)
+                if len(data) > MAX_CLIP_IMAGE or not data.startswith(PNG_HEADER):
+                    raise HostError("Expected a PNG image of at most 20 MiB")
+            else:
+                data = clipboard_png()
             result = self.lima(*self.agent_args(["/usr/bin/python3", "-I", "-c", CLIP_RECEIVER], uid),
                                input_bytes=data, capture=True, timeout=30)
             path = result.stdout.strip()
@@ -1543,14 +1612,12 @@ print(*map(int, subprocess.check_output(
             elif action == "reconnect" and len(args) == 3 and args[0] == "terminal":
                 command = self.navigation_command("attach", *args[1:])
             if action == "reconnect" and len(args) == 3 and args[0] == "terminal":
-                with host_helper("cmux_clipboard").direct_connection(self.root, os.environ.get("CMUX_SURFACE_ID")):
-                    return self.run_agent(command, uid, interactive=True)
+                return self.run_cmux_agent(command, uid)
             return self.run_agent(command, uid, interactive=True)
         if action == "run":
             command = ["/usr/local/bin/guest-workspace", "run", task, "--", *args]
             if args and args[0] in {"claude", "codex"}:
-                with host_helper("cmux_clipboard").direct_connection(self.root, os.environ.get("CMUX_SURFACE_ID")):
-                    return self.run_agent(command, uid, interactive=True)
+                return self.run_cmux_agent(command, uid)
             return self.run_agent(command, uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
@@ -1599,7 +1666,9 @@ def parse_args(argv):
                           ("qualify", "run the guest security checks")):
         command_parser(command, help=text)
     paste = command_parser("paste-image", help="transfer a clipboard image to the running guest")
-    paste.add_argument("--cmux", action="store_true", help="paste into the original registered direct cmux surface")
+    paste_mode = paste.add_mutually_exclusive_group()
+    paste_mode.add_argument("--cmux", action="store_true", help="paste into the original registered direct cmux surface")
+    paste_mode.add_argument("--stdin-png", action="store_true", help="import explicit PNG bytes from standard input")
     reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
     navigation = reconnect.add_mutually_exclusive_group()
     navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or server")
@@ -1730,13 +1799,15 @@ def main(argv):
     destination = getattr(parsed, "destination", None)
     if destination is not None:
         destination = destination.expanduser().absolute()
+    if parsed.action == "paste-image":
+        parsed.args = ["cmux"] if parsed.cmux else ["stdin-png"] if parsed.stdin_png else []
     with vm.lock(parsed.action, force=force):
         if parsed.action == "resize":
             return vm.resize(parsed.overrides, parsed.auto)
         if parsed.action == "up" and parsed.overrides:
             vm.up(parsed.overrides)
             return 0
-        return vm.dispatch(parsed.action, ["cmux"] if parsed.action == "paste-image" and parsed.cmux else getattr(parsed, "args", []),
+        return vm.dispatch(parsed.action, getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination,
                            since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False),
                            clipboard_target=clipboard_target)

@@ -126,12 +126,12 @@ def still_foreground(owner):
 def direct_connection(root, surface=None):
     """A marker exists only for an explicit direct input connection's lifetime."""
     if not surface or not UUID.fullmatch(surface):
-        yield
+        yield None
         return
     owner = foreground_connection(surface)
     if owner is None:
-        print("Image shortcut unavailable: cannot verify a direct foreground cmux terminal.", file=sys.stderr)
-        yield
+        print("Image paste unavailable: cannot verify a direct foreground cmux terminal.", file=sys.stderr)
+        yield None
         return
     fd = os.open(marker(root, surface), os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
@@ -139,7 +139,7 @@ def direct_connection(root, surface=None):
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.ftruncate(fd, 0)
         os.write(fd, json.dumps({"token": secrets.token_hex(16), "owner": owner}).encode("ascii"))
-        yield
+        yield owner
     finally:
         os.close(fd)
 

@@ -284,21 +284,15 @@ No additional browser download is required for that channel. For macOS/iOS/Safar
 
 ### Paste Mac screenshots into Linux agents
 
-Normal text paste remains Cmd+V. A copied screenshot needs to be transferred into Linux first. Set up a one-action image shortcut on Mac:
+**Use Cmd+V for both text and screenshots in a verified direct Linux agent terminal.** No macOS Shortcut, Accessibility permission, or clipboard synchronization is required.
 
-1. In cmux's command palette, choose **Connect to Linux agent terminal (direct)** and select a live Herdr agent. Alternatively, start an agent from a plain Mac cmux tab with `devctl run TASK -- claude` or `devctl run TASK -- codex`.
-2. In macOS Shortcuts, create a shortcut named **Paste image into Linux**, with a Run Shell Script action (no input). Enable it as a Quick Action/Services shortcut and assign Cmd+Shift+V if available.
+1. In cmux's command palette (Cmd+Shift+P), choose **Connect to Linux agent terminal (direct)** and select a live Herdr agent. This action is supplied by system-setup and attaches to the same agent, conversation and checkout. Alternatively, start an agent from a plain Mac cmux tab with `devctl run TASK -- claude` or `devctl run TASK -- codex`.
+2. Keep that terminal focused. Copy a screenshot (for example, macOS Control+Cmd+Shift+4) and press **Cmd+V** at the agent prompt. The host-side relay recognizes a complete bracketed paste containing a fresh, matching cmux clipboard PNG, transfers its bytes through the normal guest admission checks, and replaces only that path with the guest image path. Normal text and terminal control bytes are passed through. It never presses Enter; add your question and submit it yourself.
+3. In Codex, a supported pasted image should become an image attachment; Claude may display the guest path and can read the image by that path. Confirm the agent can describe an actual recognizable screenshot. A `/var/folders/.../clipboard-...png` path is a Mac-only image and has **not** been imported.
 
-   ```sh
-   "$HOME/Developer/system-setup/scripts/devctl" paste-image --cmux
-   ```
+Existing direct clients launched before this change need to close/reconnect their **client only** (detach Herdr first; do not stop the agent). This is a host-only change and does not require `devctl up`. Keep the terminal focused when connecting and approve existing cmux Automation if requested. The relay is restricted to a verified direct cmux connection. Full-screen Herdr browsers, nested Mac multiplexers and plain guest shells remain unregistered; ordinary Cmd+V in them is not image-aware. The relay supports single cmux-materialized PNG screenshots and refuses unsafe, stale or mismatched files; it does not transfer arbitrary pasted paths or other files.
 
-   Adjust the checkout path if necessary. Allow cmux Automation when macOS asks during direct connection or shortcut setup. Keep the new terminal focused while connecting; if its foreground ownership cannot be verified, the shortcut is unavailable until reconnecting. Use a cmux release with AppleScript terminal identity and input support; older releases fail closed.
-3. Copy a Mac screenshot. Focus the direct Claude or Codex terminal, invoke the shortcut, and wait. The Linux pathname is inserted in that prompt without changing the Mac clipboard or pressing Enter. Add your question and submit it yourself.
-
-A direct Herdr terminal attachment is the same live agent, not a new conversation or checkout. A full-screen Herdr browser can switch inner panes without changing the outer cmux surface, so the shortcut refuses that ambiguous target. Local nested multiplexers, background jobs and suspended direct connections are also refused. Connect to the intended terminal directly once before using the shortcut. If it reports a focus/connection change, select the intended target and retry. The surface is checked immediately before delivery; the final input is addressed to the original UUID, never another focused surface. There is no atomic compare-and-paste API, so a connection that exits at exactly the last moment can lose the paste or leave the literal path in the original surface; it will not submit a command.
-
-For older cmux or an unregistered terminal, the explicit manual fallback is `devctl paste-image` in a separate Mac shell, followed by copying and pasting its Linux pathname yourself.
+For an older cmux, a plain guest terminal or an unsupported clipboard representation, the explicit manual fallback is `devctl paste-image` in a separate Mac shell, followed by the Linux pathname in your agent prompt. Existing `devctl paste-image --cmux` shortcuts continue to work if configured; they are not required for the normal direct connection.
 
 Only an explicitly requested PNG (up to 20 MiB) is transferred into a private temporary guest directory outside repositories. It requires a running, admitted guest. No shared mounts, guest-to-host clipboard reads, continuous synchronization, or unrestricted cmux socket access are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; this is not guaranteed deletion. Verify on your Mac that both agents correctly describe a recognizable screenshot, not merely that the path appears.
 

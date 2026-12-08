@@ -988,6 +988,53 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
                 self.vm.dispatch("paste-image", [])
 
+    def test_relay_stdin_png_uses_normal_admission_and_never_reads_host_clipboard(self):
+        from unittest.mock import Mock
+        self.vm.instance_dir.mkdir(mode=0o700)
+        data = devctl.PNG_HEADER + b"fixture"
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        stdin = Mock(buffer=io.BytesIO(data))
+        with patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(devctl.sys, "stdin", stdin), \
+                patch.object(devctl, "clipboard_png", side_effect=AssertionError("clipboard read")), \
+                patch.object(self.vm, "lima", return_value=subprocess.CompletedProcess([], 0, path)) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("paste-image", ["stdin-png"]), 0)
+            ready.assert_called_once_with(allow_pending=True)
+            self.assertEqual(lima.call_args.kwargs["input_bytes"], data)
+            self.assertEqual(output.getvalue().strip(), path.decode())
+            lima.reset_mock()
+            stdin.buffer = io.BytesIO(b"not PNG")
+            with self.assertRaisesRegex(devctl.HostError, "Expected a PNG"):
+                self.vm.dispatch("paste-image", ["stdin-png"])
+            lima.assert_not_called()
+            ready.side_effect = devctl.HostError("security update pending")
+            stdin.buffer = io.BytesIO(data)
+            with self.assertRaisesRegex(devctl.HostError, "security update"):
+                self.vm.dispatch("paste-image", ["stdin-png"])
+            self.assertEqual(stdin.buffer.tell(), 0)
+            lima.assert_not_called()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["paste-image", "--stdin-png", "--cmux"])
+
+    def test_direct_cmux_relay_requires_verified_connection(self):
+        from unittest.mock import Mock
+        clipboard, relay = Mock(), Mock()
+        with patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
+                patch.object(self.vm, "run_agent", return_value=7) as run:
+            clipboard.direct_connection.return_value = contextlib.nullcontext(None)
+            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 7)
+            run.assert_called_once_with(["codex"], "1001", interactive=True)
+            relay.run_pty.assert_not_called()
+            run.reset_mock()
+            clipboard.direct_connection.return_value = contextlib.nullcontext({"pid": 1})
+            relay.darwin_temp_root.return_value = self.scratch
+            relay.run_pty.return_value = 8
+            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 8)
+            run.assert_not_called()
+            self.assertEqual(relay.run_pty.call_args.args[0][0], devctl.LIMACTL)
+
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock
         helper = Mock()
@@ -1055,6 +1102,19 @@ class HostPolicyTests(unittest.TestCase):
         os.utime(path, (1, 1))
         self.assertEqual(receive(data).returncode, 0)
         self.assertFalse(path.exists())
+
+    def test_relay_clipboard_reads_raw_png_and_allows_text_only_sentinel(self):
+        data = devctl.PNG_HEADER + b"synthetic"
+        import base64
+        with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, base64.b64encode(data), b"")) as run:
+            self.assertEqual(devctl.clipboard_png(match_materialized=True), data)
+            self.assertIn("dataForType($.NSPasteboardTypePNG)", run.call_args.args[0][-1])
+            self.assertIn("if (true)", run.call_args.args[0][-1])
+            run.return_value.stdout = b"NO_IMAGE\n"
+            self.assertIsNone(devctl.clipboard_png(match_materialized=True))
+            with self.assertRaises(devctl.HostError):
+                devctl.clipboard_png()
 
     def test_clipboard_host_rejects_non_png(self):
         with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
