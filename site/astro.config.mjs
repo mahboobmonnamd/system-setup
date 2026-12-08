@@ -5,6 +5,7 @@ export default defineConfig({
   site: 'https://mahboobmonnamd.github.io',
   base: '/system-setup',
   trailingSlash: 'always',
+  redirects: { '/development/remote/': '/system-setup/development/' },
   integrations: [
     starlight({
       title: 'system-setup',

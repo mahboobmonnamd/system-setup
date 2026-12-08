@@ -10,7 +10,7 @@ AI agents are optional, and their setup is separate from ordinary Mac developmen
 | Your situation | Recommended mode |
 |---|---|
 | Approved local Linux workloads | [Isolated guest](../development/lima/) |
-| Employer-managed cloud/devbox | [Approved remote environment](../development/remote/) |
+| Employer-managed cloud/devbox | [Development mode decision](../reference/full/development-modes/) |
 | Local VMs prohibited | Approved remote or human-supervised sandboxed host only |
 | Agents not allowed | Native human development |
 
