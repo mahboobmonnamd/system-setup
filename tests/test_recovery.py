@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import pwd
 import signal
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -36,7 +37,7 @@ class RecoveryProbeTests(unittest.TestCase):
     def process(self, pid, uid=1001, start=100, name="worker", state="S", cgroup="", parent=1):
         path = self.proc / str(pid)
         path.mkdir()
-        (path / "status").write_text(f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}\nState:\t{state}\n")
+        (path / "status").write_text(f"Uid:\t{uid}\t{uid}\t{uid}\t{uid}\nState:\t{state}\nPPid:\t{parent}\n")
         (path / "stat").write_text(f"{pid} ({name}) {state} {parent} " + "0 " * 17 + str(start) + "\n")
         (path / "comm").write_text(name + "\n")
         (path / "cgroup").write_text(cgroup)
@@ -65,6 +66,54 @@ class RecoveryProbeTests(unittest.TestCase):
         self.assertEqual(rows[0]["ppid"], 200)
         self.assertGreater(rows[0]["seconds"], 0)
         self.assertIsNone(rows[1]["token"])
+
+    def test_systemd_executor_pam_helper_requires_exact_root_managed_identity(self):
+        group = "0::/user.slice/user-1001.slice/user@1001.service/init.scope"
+        self.process(100, name="systemd", parent=1, cgroup=group)
+        self.process(101, name="(sd-pam)", parent=100, cgroup=group)
+        self.process(102, name="systemd-executor", parent=100, cgroup=group)
+        self.process(103, name="(sd-pam)", parent=100, cgroup=group + "/untrusted")
+        self.process(104, name="(sd-pam)", parent=99, cgroup=group)
+        self.process(105, name="(sd-pam)", parent=100, cgroup=group)
+        # A process with a mixed UID is never the expected dropped PAM child.
+        (self.proc / "105/status").write_text("Uid:\t1001\t0\t1001\t1001\nState:\tS\nPPid:\t100\n")
+        self.process(106, name="(sd-pam)", parent=100, cgroup=group)
+        (self.proc / "100/cmdline").write_bytes(b"/usr/lib/systemd/systemd\0--user\0")
+        original_stat, original_readlink = Path.stat, os.readlink
+
+        def stat_path(path, *args, **kwargs):
+            if path.name == "exe" and path.parent.parent == self.proc:
+                return SimpleNamespace(st_uid=1001 if path.parent.name == "106" else 0)
+            return original_stat(path, *args, **kwargs)
+
+        def readlink(path, *args, **kwargs):
+            path = Path(path)
+            if path.name == "exe" and path.parent.parent == self.proc:
+                return "/usr/lib/systemd/systemd" if path.parent.name == "100" else "/usr/lib/systemd/systemd-executor"
+            return original_readlink(path, *args, **kwargs)
+
+        result = subprocess.CompletedProcess([], 0, b"100\n", b"")
+        with patch.object(Path, "stat", autospec=True, side_effect=stat_path), \
+                patch.object(os, "readlink", side_effect=readlink), \
+                patch.object(subprocess, "run", return_value=result) as unit:
+            self.assertEqual(self.execute(devctl.IDLE_PROBE).strip(), "102 103 104 105 106")
+            self.assertEqual([row["pid"] for row in json.loads(self.execute(devctl.RECOVERY_PROBE))],
+                             [102, 103, 104, 105, 106])
+            unit.assert_called_with(["/usr/bin/systemctl", "show", "--property=MainPID",
+                                    "--value", "user@1001.service"],
+                                    capture_output=True, timeout=3, check=True)
+            # A reparented or spoofed process is not the root unit's MainPID.
+            result.stdout = b"999\n"
+            self.assertIn("101", self.execute(devctl.IDLE_PROBE).split())
+            result.stdout = b"100\n"
+            (self.proc / "100/status").write_text("Uid:\t1001\t1001\t1001\t1001\nState:\tS\nPPid:\t2\n")
+            self.assertIn("101", self.execute(devctl.IDLE_PROBE).split())
+            (self.proc / "100/status").write_text("Uid:\t1001\t1001\t1001\t1001\nState:\tS\nPPid:\t1\n")
+            (self.proc / "100/cmdline").write_bytes(b"systemd\0--user\0")
+            self.assertIn("101", self.execute(devctl.IDLE_PROBE).split())
+            (self.proc / "100/cmdline").write_bytes(b"/usr/lib/systemd/systemd\0--user\0")
+            unit.side_effect = subprocess.TimeoutExpired(["systemctl"], 3)
+            self.assertIn("101", self.execute(devctl.IDLE_PROBE).split())
 
     def test_signal_pins_target_and_drops_privileges_before_sigterm(self):
         self.process(100)

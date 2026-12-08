@@ -116,7 +116,48 @@ printf '%s\n' "$uid"
 WORKLOAD_SCAN = r"""
 import os
 import pwd
+import subprocess
 from pathlib import Path
+
+def idle_user_manager_pam(path, uid, ids, exe):
+    # systemd 255 (Ubuntu 24.04) forks its long-lived PAM session helper
+    # from systemd-executor before the parent execs the real user manager.
+    # Unlike older systemd, the helper keeps the executor's executable.
+    # This is not an exemption for general executor processes: verify the
+    # root-managed user@ unit's actual MainPID, parent identity and cgroup.
+    executors = {Path("/usr/lib/systemd/systemd-executor"), Path("/lib/systemd/systemd-executor")}
+    managers = {Path("/usr/lib/systemd/systemd"), Path("/lib/systemd/systemd")}
+    if exe not in executors or ids != [str(uid)] * 4:
+        return False
+    try:
+        group = f"0::/user.slice/user-{uid}.slice/user@{uid}.service/init.scope"
+        if (path / "cgroup").read_text().splitlines() != [group]:
+            return False
+        status = (path / "status").read_text().splitlines()
+        ppid = next(line for line in status if line.startswith("PPid:")).split()[1]
+        if not ppid.isascii() or not ppid.isdecimal() or int(ppid) <= 1:
+            return False
+        parent = Path("/proc") / ppid
+        parent_status = (parent / "status").read_text().splitlines()
+        parent_ids = next(line for line in parent_status if line.startswith("Uid:")).split()[1:]
+        parent_ppid = next(line for line in parent_status if line.startswith("PPid:")).split()[1]
+        if (parent_ids != ids or parent_ppid != "1"
+                or (parent / "cgroup").read_text().splitlines() != [group]
+                or (parent / "comm").read_text().strip() != "systemd"):
+            return False
+        if (Path(os.readlink(parent / "exe")) not in managers
+                or (parent / "exe").stat().st_uid != 0):
+            return False
+        argv = (parent / "cmdline").read_bytes().split(b"\0")
+        if len(argv) != 3 or argv[0] not in {os.fsencode(p) for p in managers} or argv[1:] != [b"--user", b""]:
+            return False
+        main = subprocess.run(["/usr/bin/systemctl", "show", "--property=MainPID", "--value",
+                                   f"user@{uid}.service"], capture_output=True, timeout=3, check=True)
+        return main.stdout.strip() == ppid.encode("ascii")
+    except (OSError, ValueError, StopIteration, IndexError, subprocess.SubprocessError):
+        # Inability to verify the parent is not evidence the helper is idle.
+        return False
+
 
 def blocking_pids(uid):
     allowed = {"systemd", "(sd-pam)", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
@@ -144,6 +185,8 @@ def blocking_pids(uid):
                     if (name in allowed and
                             (exe.name == name or (name == "(sd-pam)" and exe.name == "systemd")) and
                             (exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib"))):
+                        continue
+                    if name == "(sd-pam)" and idle_user_manager_pam(path, uid, ids, exe):
                         continue
                     if exe == Path("/usr/bin/git"):
                         argv = (path / "cmdline").read_bytes().split(b"\0")
