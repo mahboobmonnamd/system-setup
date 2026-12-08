@@ -37,6 +37,7 @@ Find the command you need, then follow the linked section for the full explanati
 | Task | Command | Where | Details |
 |---|---|---|---|
 | Inspect guest state | `devctl status` | Mac | Read-only; check before entering |
+| Inspect maintenance blockers | `devctl recover` | Mac | No session admission; shows recovery targets |
 | Show supported commands | `devctl --help` | Mac | Commands depend on installed version |
 | View provisioning logs | `devctl logs` | Mac | Diagnose a failed update |
 | Enter or start a guest | `devshell` | Mac | Use only when ready or when intentionally starting |

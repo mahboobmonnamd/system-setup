@@ -323,7 +323,7 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
 
-After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and apply guest changes explicitly with `devctl up` during idle maintenance. See [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
+After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
 
 ## References
 

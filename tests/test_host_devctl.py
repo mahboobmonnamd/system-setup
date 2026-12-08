@@ -562,6 +562,58 @@ class HostPolicyTests(unittest.TestCase):
             admitted.assert_called_once()
             self.assertEqual(stamp.read_text().strip(), original)
 
+    def test_recovery_is_fixed_admin_operation_not_agent_admission(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "pending")
+        token = "123:00000000-1111-2222-3333-444444444444:765"
+        rows = [{"pid": 123, "name": "herdr\x1b[31m", "seconds": 30, "token": token},
+                {"pid": 456, "name": "rootless", "seconds": 1, "token": None}]
+        responses = [subprocess.CompletedProcess([], 0, json.dumps(rows).encode(), b""),
+                     subprocess.CompletedProcess([], 0, b"SIGTERM sent\n", b"")]
+        with self.vm.lock("shell"), self.vm.lock("recover"), \
+                patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_ready", side_effect=AssertionError("admission")), \
+                patch.object(self.vm, "prepare_credentials", side_effect=AssertionError("credentials")), \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                patch.object(self.vm, "lima", side_effect=responses) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("recover", []), 0)
+            self.assertEqual(self.vm.dispatch("recover", [token]), 0)
+        self.assertIn(token, output.getvalue())
+        self.assertIn("inspect only", output.getvalue())
+        self.assertNotIn("\x1b", output.getvalue())
+        for call, args in zip(lima.call_args_list, [[], [token]]):
+            self.assertEqual(call.args, tuple(self.vm.admin_args(
+                "/usr/bin/sudo", "-n", "/usr/bin/python3", "-I", "-c", devctl.RECOVERY_PROBE, *args)))
+            self.assertTrue(call.kwargs["capture_stderr"])
+        self.assertEqual(stamp.read_text().strip(), "pending")
+
+    def test_recovery_refuses_stopped_guest_and_invalid_target(self):
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "running guest"):
+                self.vm.recover([])
+            lima.assert_not_called()
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "Invalid recovery target"):
+                self.vm.recover(["123; ls"])
+            lima.assert_not_called()
+
+    def test_recovery_cli_requires_exact_target_and_explicit_confirmation(self):
+        token = "123:00000000-1111-2222-3333-444444444444:765"
+        self.assertEqual(devctl.parse_args(["recover"]).args, [])
+        self.assertEqual(devctl.parse_args(["recover", "--terminate", token, "--confirm"]).args, [token])
+        for args in (["--terminate", token], ["--confirm"], ["--terminate", "123", "--confirm"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                devctl.parse_args(["recover", *args])
+
+    def test_recovery_cannot_race_host_lifecycle_mutation(self):
+        with self.vm.lock("up"), self.assertRaisesRegex(devctl.HostError, "active"):
+            with self.vm.lock("recover"):
+                pass
+
     def test_compatible_refresh_does_not_execute_full_provisioning(self):
         assets = self.vm.provision_assets()
         stamp = self.vm.root / "provision.sha256"

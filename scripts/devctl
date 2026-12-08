@@ -112,57 +112,127 @@ printf '%s\n' "$uid"
 """
 
 
-IDLE_PROBE = r"""
+# The inspection and recovery paths use exactly the same workload selection.
+WORKLOAD_SCAN = r"""
 import os
 import pwd
 from pathlib import Path
+
+def blocking_pids(uid):
+    allowed = {"systemd", "(sd-pam)", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
+               "gpg-agent", "pipewire", "pipewire-pulse", "wireplumber"}
+    busy = []
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():
+            continue
+        try:
+            status = (path / "status").read_text()
+            ids = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
+            if str(uid) not in ids:
+                # Rootless containers may contain processes mapped to subordinate IDs.
+                groups = (path / "cgroup").read_text().splitlines()
+                if not any(f"/user-{uid}.slice/" in line or line.endswith(f"/user-{uid}.slice")
+                           for line in groups):
+                    continue
+            state = next(line for line in status.splitlines() if line.startswith("State:")).split()[1]
+            if state == "Z":
+                continue
+            name = (path / "comm").read_text(errors="replace").strip()
+            if name in allowed or name.startswith("git") or name in {"catatonit", "podman pause"}:
+                exe = Path(os.readlink(path / "exe"))
+                if exe.is_absolute() and (path / "exe").stat().st_uid == 0:
+                    if (name in allowed and
+                            (exe.name == name or (name == "(sd-pam)" and exe.name == "systemd")) and
+                            (exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib"))):
+                        continue
+                    if exe == Path("/usr/bin/git"):
+                        argv = (path / "cmdline").read_bytes().split(b"\0")
+                        if (len(argv) == 4 and argv[1] == b"credential-cache--daemon"
+                                and not argv[3]
+                                and argv[2].startswith(f"/run/user/{uid}/devbox-git-".encode())
+                                and argv[2].endswith(b".sock")):
+                            continue
+                    # A rootless namespace keeper is idle; an infra/container
+                    # process is not. Podman exports this before execing the keeper.
+                    if str(exe) in {"/usr/bin/podman", "/usr/bin/catatonit", "/usr/libexec/podman/catatonit"}:
+                        if b"_PODMAN_PAUSE=1" in (path / "environ").read_bytes().split(b"\0"):
+                            continue
+            busy.append(int(path.name))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return sorted(busy)
+"""
+
+IDLE_PROBE = WORKLOAD_SCAN + r"""
 try:
     uid = pwd.getpwnam("agent").pw_uid
 except KeyError:
     raise SystemExit(0)  # Fresh VM, before account creation.
-allowed = {"systemd", "(sd-pam)", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
-           "gpg-agent", "pipewire", "pipewire-pulse", "wireplumber"}
-busy = []
-for path in Path("/proc").iterdir():
-    if not path.name.isdecimal():
-        continue
-    try:
-        status = (path / "status").read_text()
-        ids = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
-        if str(uid) not in ids:
-            # Rootless containers may contain processes mapped to subordinate IDs.
-            groups = (path / "cgroup").read_text().splitlines()
-            if not any(f"/user-{uid}.slice/" in line or line.endswith(f"/user-{uid}.slice")
-                       for line in groups):
-                continue
-        state = next(line for line in status.splitlines() if line.startswith("State:")).split()[1]
-        if state == "Z":
-            continue
-        name = (path / "comm").read_text().strip()
-        if name in allowed or name.startswith("git") or name in {"catatonit", "podman pause"}:
-            exe = Path(os.readlink(path / "exe"))
-            if exe.is_absolute() and (path / "exe").stat().st_uid == 0:
-                if (name in allowed and
-                        (exe.name == name or (name == "(sd-pam)" and exe.name == "systemd")) and
-                        (exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib"))):
-                    continue
-                if exe == Path("/usr/bin/git"):
-                    argv = (path / "cmdline").read_bytes().split(b"\0")
-                    if (len(argv) == 4 and argv[1] == b"credential-cache--daemon"
-                            and not argv[3]
-                            and argv[2].startswith(f"/run/user/{uid}/devbox-git-".encode())
-                            and argv[2].endswith(b".sock")):
-                        continue
-                # A rootless namespace keeper is idle; an infra/container
-                # process is not. Podman exports this before execing the keeper.
-                if str(exe) in {"/usr/bin/podman", "/usr/bin/catatonit", "/usr/libexec/podman/catatonit"}:
-                    if b"_PODMAN_PAUSE=1" in (path / "environ").read_bytes().split(b"\0"):
-                        continue
-        busy.append(int(path.name))
-    except (FileNotFoundError, ProcessLookupError):
-        continue
-print(" ".join(map(str, sorted(busy))))
+print(" ".join(map(str, blocking_pids(uid))))
 """
+
+# A fixed administrative operation, not an agent session. No guest executable,
+# command line, credential or environment data is exposed. Never signal as root.
+RECOVERY_PROBE = WORKLOAD_SCAN + r"""
+import json
+import signal
+import sys
+
+agent = pwd.getpwnam("agent")
+if agent.pw_uid == 0 or agent.pw_gid == 0:
+    raise SystemExit("Invalid agent account")
+boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+def identity(pid):
+    path = Path("/proc") / str(pid)
+    fields = (path / "stat").read_text().rsplit(")", 1)[1].split()
+    start = int(fields[19])  # /proc/PID/stat field 22, in clock ticks
+    ids = next(line for line in (path / "status").read_text().splitlines()
+               if line.startswith("Uid:")).split()[1:]
+    name = (path / "comm").read_text(errors="replace").rstrip("\n")
+    return start, name, ids == [str(agent.pw_uid)] * 4
+
+if len(sys.argv) == 1:
+    uptime = float(Path("/proc/uptime").read_text().split()[0])
+    hz = os.sysconf("SC_CLK_TCK")
+    rows = []
+    for pid in blocking_pids(agent.pw_uid):
+        try:
+            start, name, signalable = identity(pid)
+            rows.append({"pid": pid, "name": name,
+                         "seconds": max(0, int(uptime - start / hz)),
+                         "token": f"{pid}:{boot}:{start}" if signalable and pid > 1 else None})
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    print(json.dumps(rows))
+elif len(sys.argv) == 2:
+    pid_text, expected_boot, expected_start = sys.argv[1].split(":")
+    pid = int(pid_text)
+    # Pin this process before inspecting it. Never fall back to kill(PID):
+    # the process can exit and its numeric PID can be reused after validation.
+    if expected_boot != boot or pid <= 1:
+        raise SystemExit("Stale recovery target")
+    pidfd = os.pidfd_open(pid)
+    try:
+        if pid not in blocking_pids(agent.pw_uid):
+            raise SystemExit("Not a blocking workload")
+        start, _, signalable = identity(pid)
+        if start != int(expected_start) or not signalable:
+            raise SystemExit("Stale or non-agent recovery target")
+        # Drop all privilege before sending the signal, including supplemental
+        # groups. The kernel still checks permissions on the actual target.
+        os.setgroups([])
+        os.setresgid(agent.pw_gid, agent.pw_gid, agent.pw_gid)
+        os.setresuid(agent.pw_uid, agent.pw_uid, agent.pw_uid)
+        signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+    finally:
+        os.close(pidfd)
+    print("SIGTERM sent")
+else:
+    raise SystemExit("Invalid recovery operation")
+"""
+
+RECOVERY_TOKEN = re.compile(r"[1-9][0-9]{0,9}:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]{1,20}")
 
 
 # Exit 75 is reserved for refusals before the first mutation.
@@ -780,7 +850,7 @@ class ManagedVM:
                 "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
             ), capture=True, capture_stderr=True, timeout=12)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            raise HostError("The guest firewall or account admission check failed. Run devctl up.") from exc
+            raise HostError("The guest firewall or account admission check failed. Run devctl up; use devctl recover to inspect blockers.") from exc
         uid = result.stdout.strip()
         if not re.fullmatch(rb"[1-9][0-9]*", uid):
             raise HostError("The guest did not report a valid unprivileged UID for agent.")
@@ -814,7 +884,7 @@ class ManagedVM:
         self.require_template()
         stamp = self.root / "provision.sha256"
         if not owned_file(stamp, optional=True):
-            raise HostError("The managed guest needs provisioning. Run devctl up.")
+            raise HostError("The managed guest needs provisioning. Run devctl up; use devctl recover to inspect blockers.")
         assets = self.provision_assets()
         installed = stamp.read_text(encoding="ascii").split()
         version = self.provision_digest(assets)
@@ -825,7 +895,7 @@ class ManagedVM:
         if installed == [version]:
             return self.ready_in_guest()
         if len(installed) != 2 or installed[1] != security:
-            raise HostError("Guest security or infrastructure update pending. Run devctl up during maintenance.")
+            raise HostError("Guest security or infrastructure update pending. Run devctl up during maintenance; use devctl recover to inspect and stop blockers.")
         if not allow_pending:
             raise HostError("Compatible guest update pending. Run devctl up during maintenance.")
         uid = self.ready_in_guest()
@@ -896,7 +966,54 @@ class ManagedVM:
                 raise HostError("Invalid guest workload report; maintenance refused.")
             raise HostError("Guest processes are still active (PIDs " + pids.decode("ascii")
                             + "). Save work and stop detached agents, Herdr, remote daemons "
-                              "and other workloads before maintenance.")
+                              "and other workloads before maintenance. Run devctl recover to inspect blockers.")
+
+    def recover(self, args):
+        """Inspect or explicitly request termination of one existing workload."""
+        if self.state() != "Running":
+            raise HostError("Recovery requires a running guest; nothing was started.")
+        if args and (len(args) != 1 or not RECOVERY_TOKEN.fullmatch(args[0])):
+            raise HostError("Invalid recovery target.")
+        try:
+            result = self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
+                                                "-I", "-c", RECOVERY_PROBE, *args),
+                               capture=True, capture_stderr=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Recovery refused or unavailable; run devctl recover again. "
+                            "No forced kill or update was attempted; check whether the target is still running.") from None
+        if args:
+            if result.stdout.strip() != b"SIGTERM sent":
+                raise HostError("Recovery result unavailable; inspect workloads before retrying.")
+            print("SIGTERM sent. This requests shutdown; it does not guarantee work was saved. "
+                  "Run devctl recover again, then devctl up only when idle.")
+            return 0
+        try:
+            rows = json.loads(result.stdout)
+            if not isinstance(rows, list):
+                raise ValueError
+            for row in rows:
+                if (not isinstance(row, dict) or set(row) != {"pid", "name", "seconds", "token"}
+                        or type(row["pid"]) is not int or row["pid"] < 1
+                        or type(row["seconds"]) is not int or row["seconds"] < 0
+                        or not isinstance(row["name"], str)
+                        or (row["token"] is not None and
+                            (not isinstance(row["token"], str) or not RECOVERY_TOKEN.fullmatch(row["token"])
+                             or int(row["token"].split(":")[0]) != row["pid"]))):
+                    raise ValueError
+        except (ValueError, UnicodeError):
+            raise HostError("Invalid guest workload report; no recovery action taken.") from None
+        if not rows:
+            print("No blocking guest workloads found. Close any remaining host clients before devctl up.")
+            return 0
+        print("PID       ELAPSED(s)  PROCESS  RECOVERY TARGET")
+        for row in rows:
+            print(f"{row['pid']:<9} {row['seconds']:<11} "
+                  f"{json.dumps(row['name'], ensure_ascii=True)}  {row['token'] or '(inspect only)'}")
+        print("Prefer saving and exiting through existing terminals. If unavailable and you accept "
+              "possible loss of unsaved work, request SIGTERM for one target with:\n"
+              "  devctl recover --terminate TARGET --confirm\n"
+              "No new guest session is admitted. Recheck after each request.")
+        return 0
 
     def provision(self):
         assets = self.provision_assets()
@@ -1324,6 +1441,8 @@ print(*map(int, subprocess.check_output(
         self.prepare_layout()
         if action == "logs":
             return self.logs()
+        if action == "recover":
+            return self.recover(args)
         if action in {"archive", "archive-all"}:
             # Recovering work must not depend on provisioning being current.
             if self.state() != "Running":
@@ -1393,6 +1512,7 @@ Typical workflow:
   devctl status                  Check readiness and pending updates
   devctl shell                   Enter the guest (then run ws --help)
   devctl reconnect               Attach only; never provision
+  devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
   devctl sizing                  Inspect host recommendation and current allocation
@@ -1431,6 +1551,9 @@ def parse_args(argv):
     navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
                             help="attach to a specific running Herdr terminal without takeover")
     command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
+    recovery = command_parser("recover", help="inspect blocking workloads without admitting a guest session")
+    recovery.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
+    recovery.add_argument("--confirm", action="store_true", help="accept possible loss of unsaved work for that target")
     up = command_parser("up", help="create, start and provision the guest")
     resize = command_parser("resize", help="edit CPU, RAM or disk only while the VM is stopped")
     resize.add_argument("--auto", action="store_true",
@@ -1479,6 +1602,12 @@ def parse_args(argv):
                 or not re.fullmatch(r"term_[0-9a-f]{2,48}", terminal)):
             reconnect.error("invalid Herdr session or terminal identity")
         parsed.terminal = (name, terminal)
+    if parsed.action == "recover":
+        if parsed.confirm != (parsed.terminate is not None):
+            recovery.error("--terminate TARGET and --confirm must be used together")
+        if parsed.terminate is not None and not RECOVERY_TOKEN.fullmatch(parsed.terminate):
+            recovery.error("invalid recovery target; copy the exact target from devctl recover")
+        parsed.args = [parsed.terminate] if parsed.terminate else []
     if parsed.action in {"up", "resize"}:
         parsed.overrides = {key: getattr(parsed, key) for key in RESOURCE_FLAGS
                             if getattr(parsed, key) is not None}

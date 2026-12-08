@@ -547,6 +547,69 @@ done
 """)
 
 
+def check_maintenance_recovery(driver, home):
+    """Only on this disposable guest: simulate a pending security revision."""
+    unit = "devbox-fixture-recovery-" + uuid.uuid4().hex[:12]
+    marker = "/home/agent/." + unit
+    script = """
+import signal, sys
+from pathlib import Path
+marker = Path(sys.argv[1])
+def cleanup(*_):
+    marker.write_text("graceful")
+    raise SystemExit(0)
+signal.signal(signal.SIGTERM, cleanup)
+marker.write_text("running")
+while True:
+    signal.pause()
+"""
+    guest(driver, "systemd-run", "--user", "--collect", "--unit=" + unit,
+          "/usr/bin/python3", "-c", script, marker)
+    for _ in range(30):
+        if guest(driver, "test", "-s", marker, check=False).returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Recovery fixture did not start")
+    pid = guest(driver, "systemctl", "--user", "show", "--property=MainPID", "--value", unit).stdout.strip()
+    require(pid.isdigit() and int(pid) > 1, "No recovery fixture PID")
+    stamp = home / ".devbox/provision.sha256"
+    old = stamp.read_text().split()
+    require(len(old) == 2, "Expected current two-digest stamp")
+    # Deliberately make the disposable host's stamp stale, never mark it ready.
+    pending = (old[0] + " " + ("0" if old[1][0] != "0" else "1") + old[1][1:] + "\n").encode()
+    stamp.write_bytes(pending)
+    for args in (("reconnect",), ("exec", "--", "true")):
+        refused = dev(driver, *args, check=False)
+        require(refused.returncode != 0 and b"security or infrastructure" in refused.stderr,
+                "Pending security update admitted a guest command")
+    refused = dev(driver, "up", check=False)
+    require(refused.returncode != 0 and b"Guest processes are still active" in refused.stderr,
+            "Pending update did not refuse busy guest")
+    listed = dev(driver, "recover").stdout
+    token = re.search(rb"(?m)^" + pid + rb" +[0-9]+ +.*? +(" + pid
+                      + rb":[0-9a-f-]{36}:[0-9]+)$", listed)
+    require(token is not None, f"Missing fixture target in {listed!r}")
+    target = token[1].decode()
+    stale = target.rsplit(":", 1)[0] + ":0"
+    require(dev(driver, "recover", "--terminate", stale, "--confirm", check=False).returncode != 0,
+            "Stale recovery identity was accepted")
+    dev(driver, "recover", "--terminate", target, "--confirm")
+    for _ in range(30):
+        if target.encode() not in dev(driver, "recover").stdout:
+            break
+        time.sleep(1)
+    else:
+        raise RuntimeError("Recovery fixture did not stop")
+    require(stamp.read_bytes() == pending, "Recovery changed readiness stamp")
+    require(dev(driver, "reconnect", check=False).returncode != 0,
+            "Recovery admitted a session before maintenance")
+    dev(driver, "up", timeout=1800)
+    require(guest(driver, "cat", marker).stdout == b"graceful", "SIGTERM cleanup handler did not run")
+    guest(driver, "rm", "--", marker)
+    print("PASS pending security update, bounded recovery, graceful termination and normal provisioning", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--devctl", type=Path, default=DEFAULT_DEVCTL)
@@ -596,6 +659,7 @@ def main():
     check_archive(driver, task, archive)
     check_shared_archive(driver, home)
     print("PASS linked archive-all and separate restore/repair through Lima", flush=True)
+    check_maintenance_recovery(driver, home)
     print(f"PASS archive and in-guest restore; host archive kept at {archive}", flush=True)
 
 

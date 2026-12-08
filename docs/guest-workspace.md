@@ -114,6 +114,20 @@ Use `ws sessions` for registered projects, task checkouts, named Herdr servers, 
 
 Ordinary stop, both archive commands and disruptive updates refuse busy guests. Close active host clients and gracefully exit agents, Herdr servers and background workloads first. Host and guest locks block managed starts; the process probe catches unmanaged work already running. A start that bypasses managed admission (for example a directly scheduled user service) can still race the probe. Do not initiate such work during maintenance. A refusal does not terminate anything. Treat `devctl stop --force` as an emergency action, not an update step. If provisioning is interrupted, inspect `devctl logs`, resolve the error and retry `devctl up` when idle. Never create a ready stamp manually.
 
+If security or infrastructure changes prevent reconnection but detached processes block maintenance, use the Mac recovery command:
+
+```sh
+devctl recover
+```
+
+This lists the same blocking workloads used by the maintenance check (PID, elapsed seconds, process name and exact recovery target), without entering a shell, starting the VM, refreshing credentials or changing readiness stamps. Prefer saving and gracefully exiting through existing guest terminals. If those are unavailable, inspect the list and, **only if you accept possible loss of unsaved work**, request SIGTERM for one existing process:
+
+```sh
+devctl recover --terminate TARGET --confirm
+```
+
+Replace TARGET with the exact token printed for that process. Recovery refuses stale targets, idle services and processes that cannot be signaled as the unprivileged agent account. An `(inspect only)` row (for example a container process using a subordinate UID) cannot be terminated by this command; stop it through its existing controller/session if possible. SIGTERM is a request, not a guarantee of exit or saving work; a service may ignore it or respawn. There is no automatic escalation or bulk kill. Recheck with `devctl recover`, close remaining host clients, and run `devctl up` only when idle. Normal admission and provisioning checks remain in force.
+
 ### Live resource monitoring
 
 Inside Linux, for example in a second Herdr pane:
