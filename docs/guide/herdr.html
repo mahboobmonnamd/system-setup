@@ -140,13 +140,13 @@
         </section>
 
         <section>
-          <h2 id="sessions-mac-shell">Sessions (Mac shell)</h2>
+          <h2 id="sessions-mac-shell">Sessions (Mac or Linux shell)</h2>
           <table class="bind-table">
             <thead>
               <tr><th>Command</th><th>Action</th></tr>
             </thead>
             <tbody>
-              <tr data-bind-row><td class="keys"><code>hr</code></td><td>Attach the default session, or pick with fzf when there are several</td></tr>
+              <tr data-bind-row><td class="keys"><code>hr</code></td><td>Attach the sole running session, or select with fzf when there are several</td></tr>
               <tr data-bind-row><td class="keys"><code>hn name</code></td><td>Create or attach a named session</td></tr>
               <tr data-bind-row><td class="keys"><code>ha name</code></td><td>Attach a named session</td></tr>
               <tr data-bind-row><td class="keys"><code>hl</code></td><td>List sessions</td></tr>
@@ -157,7 +157,7 @@
               <tr data-bind-row><td class="keys"><code>herdrconf</code></td><td>Edit Herdr config</td></tr>
             </tbody>
           </table>
-          <p class="tip">In the <code>hr</code> picker, <kbd>Ctrl</kbd>+<kbd>d</kbd> stops a session. These aliases act on Herdr on the Mac.</p>
+          <p class="tip">The picker only attaches running sessions. Stop separately with <code>hk NAME</code>; this ends the session’s panes. On the Mac these commands act on local Herdr; inside Linux they act on the guest.</p>
         </section>
 
         <section>

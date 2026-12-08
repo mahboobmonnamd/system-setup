@@ -1,0 +1,27 @@
+---
+import Default from '@astrojs/starlight/components/MarkdownContent.astro';
+---
+<Default><slot /></Default>
+<script>
+  const toolPage = location.pathname.startsWith(import.meta.env.BASE_URL + 'tools/');
+  if (toolPage) {
+    const tables = [...document.querySelectorAll<HTMLTableElement>('.sl-markdown-content table')];
+    if (tables.length) {
+      const label = document.createElement('label');
+      label.textContent = 'Filter shortcuts ';
+      const input = document.createElement('input');
+      input.type = 'search';
+      input.placeholder = 'Search keys and actions';
+      label.append(input);
+      tables[0].before(label);
+      input.addEventListener('input', () => {
+        const q = input.value.trim().toLowerCase();
+        for (const table of tables) {
+          for (const row of table.querySelectorAll<HTMLTableRowElement>('tbody tr')) {
+            row.hidden = !row.textContent?.toLowerCase().includes(q);
+          }
+        }
+      });
+    }
+  }
+</script>
