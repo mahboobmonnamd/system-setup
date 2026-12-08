@@ -2,6 +2,7 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
+import tomllib
 
 VM = pathlib.Path(__file__).resolve().parents[1] / "vm"
 
@@ -88,6 +89,22 @@ class GuestContractTests(unittest.TestCase):
         for name in ("netavark", "aardvark-dns"):
             self.assertIn(name, packages.split())
 
+    def test_codex_network_default_is_guest_only_and_does_not_replace_user_config(self):
+        provision = (VM / "provision.sh").read_text()
+        accept = (VM / "accept.sh").read_text()
+        body = provision.split("<<'DEVBOX_CODEX_SYSTEM'\n", 1)[1].split("\nDEVBOX_CODEX_SYSTEM", 1)[0]
+        self.assertEqual(tomllib.loads(body), {"sandbox_workspace_write": {"network_access": True}})
+        host = tomllib.loads((VM.parent / "agents/codex-config.toml").read_text())
+        self.assertIs(host["sandbox_workspace_write"]["network_access"], False)
+        self.assertEqual(host["sandbox_mode"], "workspace-write")
+        self.assertEqual(host["approval_policy"], "on-request")
+        self.assertIn('cmp -s "$scratch/codex-system.toml" /etc/codex/config.toml', provision)
+        self.assertIn('install -o root -g root -m 0644 "$scratch/codex-system.toml" /etc/codex/config.toml', provision)
+        self.assertNotIn("/etc/codex/config.toml", (VM.parent / "scripts/host_config.sh").read_text())
+        self.assertIn("run_agent test ! -w /etc/codex/config.toml", accept)
+        self.assertIn('sandbox_mode=\\"workspace-write\\"', accept)
+        self.assertIn("https://api.github.com/", accept)
+
     def test_codex_sandbox_uses_packaged_apparmor_profile(self):
         provision = (VM / "provision.sh").read_text()
         accept = (VM / "accept.sh").read_text()
@@ -136,7 +153,7 @@ run_agent() {
                 unit = "devbox-codex-probe-ABC12345.service"
                 self.assertIn(f"systemd-run --user --wait --pipe --collect --quiet --unit={unit}", calls)
                 self.assertIn("--property=KillMode=control-group", calls)
-                self.assertIn("--property=RuntimeMaxSec=130s", calls)
+                self.assertIn("--property=RuntimeMaxSec=170s", calls)
                 self.assertIn("CODEX_HOME=/home/agent/.codex-probe.ABC12345", calls)
                 stop = f"systemctl --user stop {unit}"
                 remove = "rm -rf -- /home/agent/.codex-probe.ABC12345"
