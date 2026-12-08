@@ -646,7 +646,7 @@ class ManagedVM:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def enter_shell(self, reconnect=False, choose_herdr=False, terminal=None):
+    def enter_shell(self, reconnect=False, choose_herdr=False, terminal=None, herdr_browser=False):
         """Reuse a ready guest under shared locks; otherwise start it exclusively."""
         owned_directory(self.root, create=True, private=True)
         # Never upgrade a shared flock in place: release both before requesting
@@ -661,20 +661,28 @@ class ManagedVM:
                         raise
                 else:
                     if choose_herdr:
+                        print("Looking for running Linux agent terminals…", flush=True)
                         targets = self.herdr_targets(uid)
                         if targets:
                             for index, row in enumerate(targets, 1):
                                 print(f"{index:2}. {row['session']} · {row['pane']} · {row['provider']}")
                             selected = input("Choose terminal (Enter cancels): ").strip()
                             if not selected:
+                                print("Terminal selection cancelled; no sessions changed.")
                                 return 0
                             if (not selected.isascii() or not selected.isdecimal() or len(selected) > 3
                                     or not 1 <= int(selected) <= len(targets)):
                                 raise HostError("Invalid terminal selection")
                             row = targets[int(selected) - 1]
                             terminal = (row["session"], row["terminal"])
+                        else:
+                            print("No running agent terminal IDs reported; opening the ordinary Herdr session picker.",
+                                  file=sys.stderr)
+                    if herdr_browser:
+                        print("Opening the regular Linux Herdr session…", flush=True)
                     return self.dispatch("reconnect" if reconnect else "shell",
-                                         ["terminal", *terminal] if terminal else ["herdr"] if choose_herdr else [], admitted_uid=uid)
+                                         ["terminal", *terminal] if terminal else ["herdr"] if (choose_herdr or herdr_browser) else [],
+                                         admitted_uid=uid)
         if reconnect:
             raise HostError("No running guest to reconnect to; run devctl up explicitly.")
         try:
@@ -1351,11 +1359,25 @@ class ManagedVM:
                 return 141
             return child.wait()
 
-    def run_cmux_agent(self, args, uid):
-        """Use a host-only paste relay for verified direct cmux connections."""
+    def run_cmux_agent(self, args, uid, direct=True):
+        """In-band paste on any verified cmux guest connection.
+
+        Only explicit direct agent/terminal attachments register a marker for
+        the old out-of-band shortcut. Ordinary shell/Herdr browsers use the
+        original outer PTY, with normal pane selection at delivery.
+        """
         clipboard = host_helper("cmux_clipboard")
         surface = os.environ.get("CMUX_SURFACE_ID")
-        with clipboard.direct_connection(self.root, surface) as owner:
+        if direct:
+            registration = clipboard.direct_connection(self.root, surface)
+        else:
+            owner = None
+            if surface and clipboard.UUID.fullmatch(surface):
+                owner = clipboard.foreground_connection(surface)
+                if owner is None:
+                    print("Image paste unavailable: cannot verify the foreground cmux terminal.", file=sys.stderr)
+            registration = contextlib.nullcontext(owner)
+        with registration as owner:
             if owner is None:
                 return self.run_agent(args, uid, interactive=True)
             relay = host_helper("cmux_paste_relay")
@@ -1611,9 +1633,10 @@ print(*map(int, subprocess.check_output(
                 command = self.navigation_command("pick-server")
             elif action == "reconnect" and len(args) == 3 and args[0] == "terminal":
                 command = self.navigation_command("attach", *args[1:])
-            if action == "reconnect" and len(args) == 3 and args[0] == "terminal":
+            direct = action == "reconnect" and len(args) == 3 and args[0] == "terminal"
+            if direct:
                 return self.run_cmux_agent(command, uid)
-            return self.run_agent(command, uid, interactive=True)
+            return self.run_cmux_agent(command, uid, direct=False)
         if action == "run":
             command = ["/usr/local/bin/guest-workspace", "run", task, "--", *args]
             if args and args[0] in {"claude", "codex"}:
@@ -1634,6 +1657,7 @@ Typical workflow:
   devctl status                  Check readiness and pending updates
   devctl shell                   Enter the guest (then run ws --help)
   devctl reconnect               Attach only; never provision
+  devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
@@ -1671,7 +1695,8 @@ def parse_args(argv):
     paste_mode.add_argument("--stdin-png", action="store_true", help="import explicit PNG bytes from standard input")
     reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
     navigation = reconnect.add_mutually_exclusive_group()
-    navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or server")
+    navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or fall back to its server")
+    navigation.add_argument("--herdr-browser", action="store_true", help="open the regular Herdr session browser, without selecting an individual agent")
     navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
                             help="attach to a specific running Herdr terminal without takeover")
     command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
@@ -1786,7 +1811,8 @@ def main(argv):
     if parsed.action == "shell":
         return vm.enter_shell()
     if parsed.action == "reconnect":
-        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr, terminal=parsed.terminal)
+        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr, terminal=parsed.terminal,
+                              herdr_browser=parsed.herdr_browser)
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")

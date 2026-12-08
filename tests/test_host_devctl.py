@@ -435,6 +435,45 @@ class HostPolicyTests(unittest.TestCase):
                 self.vm.enter_shell(reconnect=True, choose_herdr=True)
         up.assert_not_called()
 
+    def test_regular_herdr_reconnect_skips_individual_agent_picker_and_never_starts(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "herdr_targets", side_effect=AssertionError("agent picker")), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, herdr_browser=True), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["herdr"], admitted_uid="1001")
+        self.assertIn("regular Linux Herdr", output.getvalue())
+        self.assertTrue(devctl.parse_args(["reconnect", "--herdr-browser"]).herdr_browser)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["reconnect", "--herdr-browser", "--herdr"])
+        for error in (devctl.GuestNotRunning("stopped"), devctl.HostError("security update pending")):
+            with self.subTest(error=error), patch.object(self.vm, "require_ready", side_effect=error), \
+                    patch.object(self.vm, "dispatch") as dispatch, patch.object(self.vm, "up") as up:
+                with self.assertRaises(type(error)):
+                    self.vm.enter_shell(reconnect=True, herdr_browser=True)
+                dispatch.assert_not_called()
+                up.assert_not_called()
+
+    def test_direct_picker_reports_fallback_and_cancellation(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[]), \
+                patch.object(self.vm, "dispatch", return_value=0), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        self.assertIn("No running agent terminal IDs", output.getvalue())
+        row = dict(session="_review", terminal="term_ab", pane="w1:p1", provider="claude")
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[row]), \
+                patch("builtins.input", return_value=""), patch.object(self.vm, "dispatch") as dispatch, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        dispatch.assert_not_called()
+        self.assertIn("cancelled", output.getvalue())
+
     def test_exact_terminal_reconnect_allows_compatible_pending_update(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
@@ -1034,6 +1073,44 @@ class HostPolicyTests(unittest.TestCase):
             self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 8)
             run.assert_not_called()
             self.assertEqual(relay.run_pty.call_args.args[0][0], devctl.LIMACTL)
+
+    def test_ordinary_cmux_shell_and_herdr_use_in_band_relay_without_direct_marker(self):
+        from unittest.mock import Mock
+        self.vm.instance_dir.mkdir(mode=0o700)
+        clipboard, relay = Mock(), Mock()
+        surface = "12345678-1234-1234-1234-123456789abc"
+        clipboard.foreground_connection.return_value = {"pid": 1}
+        relay.darwin_temp_root.return_value = self.scratch
+        relay.run_pty.return_value = 7
+        with patch.dict(os.environ, {"CMUX_SURFACE_ID": surface}), \
+                patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "sync_clock"), patch.object(self.vm, "prepare_credentials"), \
+                patch.object(self.vm, "run_agent") as plain:
+            for action, args in (("shell", []), ("reconnect", []), ("reconnect", ["herdr"])):
+                with self.subTest(action=action, args=args):
+                    self.assertEqual(self.vm.dispatch(action, args), 7)
+            self.assertEqual(relay.run_pty.call_count, 3)
+            clipboard.direct_connection.assert_not_called()
+            plain.assert_not_called()
+            clipboard.foreground_connection.return_value = None
+            plain.return_value = 8
+            self.assertEqual(self.vm.dispatch("shell", []), 8)
+            plain.assert_called_once()
+            self.assertEqual(relay.run_pty.call_count, 3)
+            clipboard.direct_connection.assert_not_called()
+
+    def test_linux_palette_uses_visible_commands_and_regular_herdr_option(self):
+        text = (ROOT / "stow/cmux/.config/cmux/cmux.json").read_text()
+        config = json.loads("\n".join(line for line in text.splitlines()
+                                        if not line.lstrip().startswith("//")))
+        actions = config["actions"]
+        browser = actions["linux-herdr-browser"]
+        self.assertEqual(browser["title"], "Open Linux Herdr (existing session)")
+        self.assertTrue(browser["command"].endswith("reconnect --herdr-browser"))
+        for key in ("reconnect-linux", "linux-herdr-browser", "linux-agent-terminal"):
+            self.assertEqual(actions[key]["target"], "newTabInCurrentPane")
+            self.assertFalse(actions[key]["command"].startswith("exec "))
 
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock
