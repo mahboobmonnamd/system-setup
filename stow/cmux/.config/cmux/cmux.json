@@ -14,10 +14,34 @@
   "actions": {
     "start-herdr": {
       "type": "command",
-      "title": "Start Herdr",
+      "title": "Mac Herdr (local only)",
       "keywords": ["herdr", "multiplexer", "agents"],
       "palette": true,
       "command": "exec herdr",
+      "target": "newTabInCurrentPane"
+    },
+    "reconnect-linux": {
+      "type": "command",
+      "title": "Reconnect to Linux (running VM only)",
+      "keywords": ["lima", "guest", "devctl"],
+      "palette": true,
+      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect",
+      "target": "newTabInCurrentPane"
+    },
+    "linux-herdr-browser": {
+      "type": "command",
+      "title": "Open Linux Herdr (existing session)",
+      "keywords": ["herdr", "agent", "clipboard", "linux", "session"],
+      "palette": true,
+      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect --herdr-browser",
+      "target": "newTabInCurrentPane"
+    },
+    "linux-agent-terminal": {
+      "type": "command",
+      "title": "Connect to Linux agent terminal (direct)",
+      "keywords": ["herdr", "agent", "clipboard", "linux"],
+      "palette": true,
+      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect --herdr",
       "target": "newTabInCurrentPane"
     }
   }

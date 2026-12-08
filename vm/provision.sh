@@ -82,6 +82,9 @@ starship_asset=starship-aarch64-unknown-linux-musl.tar.gz
 starship_sha=341f5cbf24699fa0b27ec88965ad25f862ea09e15d35a543fd6ffdff1d2aa00d
 mise_version=2026.12.3
 mise_sha=6bb0706a6a4b227ea8e8994b160e7ee9659ebc5c2d1105c5eb28f9300fa5cdec
+uv_version=0.13.13
+uv_asset=uv-aarch64-unknown-linux-gnu.tar.gz
+uv_sha=0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e
 herdr_version=0.9.5
 herdr_sha=17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c
 scratch=$(mktemp -d)
@@ -312,6 +315,8 @@ install_cli_archive yazi "https://github.com/sxyazi/yazi/releases/download/v26.9
   "dd569daecaae914185f295634109295ccd25c1b42b02eb89a74f651970024f2e" "yazi-aarch64-unknown-linux-musl.zip"
 install_cli_archive lazygit "https://github.com/jesseduffield/lazygit/releases/download/v0.67.0/lazygit_0.67.0_linux_arm64.tar.gz" \
   "9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db" "lazygit_0.67.0_linux_arm64.tar.gz"
+install_cli_archive uv "https://github.com/astral-sh/uv/releases/download/$uv_version/$uv_asset" \
+  "$uv_sha" "$uv_asset"
 # Ubuntu names bat and fd differently; expose familiar command names without replacing standard utilities.
 ln -sfn /usr/bin/batcat /usr/local/bin/bat
 ln -sfn /usr/bin/fdfind /usr/local/bin/fd
@@ -371,6 +376,7 @@ install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
 ln -sfn guest-workspace /usr/local/bin/workspace
 ln -sfn guest-workspace /usr/local/bin/ws
+install -o root -g root -m 0755 "$assets/ai_toolkit.sh" /usr/local/bin/ai-toolkit
 install -d -o root -g root -m 0755 /usr/local/lib/devbox
 install -o root -g root -m 0644 "$assets/devmon.py" "$assets/devmon_top.py" /usr/local/lib/devbox/
 # Git and gh share owner-specific in-memory caches; no token is persisted here.
@@ -510,6 +516,15 @@ DEVBOX_CODEX_REMOTE
 # Also use Zsh for new Herdr panes and login shells.
 usermod -s /usr/bin/zsh agent
 as_agent /usr/local/bin/mise --version >/dev/null
+[[ $(as_agent /usr/local/bin/uv --version) == "uv $uv_version"* ]]
+# Optional free tools: installation is user-owned, during the existing idle
+# provisioning gate only. A package outage must not make the development VM unusable.
+# MCP registration and indexing remain explicit user choices.
+# shellcheck disable=SC2016
+for package in serena-agent==2.1.0 graphifyy==0.9.126; do
+  as_agent /bin/bash -c 'cd "$HOME" && exec /usr/bin/timeout --kill-after=15s 180s /usr/local/bin/uv tool install --python /usr/bin/python3 "$1"' toolkit "$package" ||
+    echo "warning: optional toolkit install failed ($package); retry when idle" >&2
+done
 as_agent /usr/local/bin/starship --version >/dev/null
 for tool in atuin zoxide yazi ya lazygit nvim bat eza; do
   as_agent "$tool" --version >/dev/null
@@ -533,6 +548,10 @@ fi'
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2
+# Offer the status line that records Claude limits for ws top, once, as the agent.
+as_agent /usr/bin/python3 -I /usr/local/lib/devbox/devmon.py configure-statusline \
+  --once --command '/usr/local/bin/ws statusline' >/dev/null ||
+  echo "warning: could not configure the Claude Code status line" >&2
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
@@ -589,7 +608,8 @@ User=agent
 Group=agent
 Environment=HOME=/home/agent
 Environment=XDG_RUNTIME_DIR=/run/user/$agent_uid
-ExecStart=/usr/bin/podman image prune --force --filter until=168h
+ExecStart=/usr/bin/flock --shared --nonblock --conflict-exit-code 75 /var/lib/devbox /usr/bin/podman image prune --force --filter until=168h
+SuccessExitStatus=75
 UNIT
 cat > /etc/systemd/system/devbox-image-prune.timer <<'UNIT'
 [Unit]
@@ -603,13 +623,11 @@ Persistent=true
 WantedBy=timers.target
 UNIT
 systemctl daemon-reload
-# Damaged agent data must not block admission; the timers will retry.
-systemctl start devbox-workspace-clean.service || echo "warning: workspace cleanup reported errors" >&2
-systemctl start devbox-image-prune.service || echo "warning: image pruning reported errors" >&2
-systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 
 nft -s list table inet devbox > /var/lib/devbox/firewall.nft.new
 test -s /var/lib/devbox/firewall.nft.new
 mv -fT /var/lib/devbox/firewall.nft.new /var/lib/devbox/firewall.nft
+# Background cleanup must not run inside provisioning's maintenance gate.
+systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
 printf 'codex-cli %s\n' "$codex_version" > /var/lib/devbox/ready.new
 mv -fT /var/lib/devbox/ready.new /var/lib/devbox/ready

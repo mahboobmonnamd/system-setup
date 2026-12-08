@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -51,6 +53,174 @@ class WorkspaceFixture(unittest.TestCase):
         return Path(self.cli("start", self.repo, task))
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_export_all_preserves_shared_objects_and_dirty_worktrees(self):
+        self.cli("register", "project", self.repo)
+        first = Path(self.cli("start", "project", "first"))
+        second = Path(self.cli("start", "project", "second"))
+        self.git(first, "config", "user.name", "Test")
+        self.git(first, "config", "user.email", "test@example.invalid")
+        (first / "tracked").write_text("unpublished")
+        self.git(first, "commit", "-am", "Unpublished")
+        commit = self.git(first, "rev-parse", "HEAD")
+        self.git(second, "config", "user.name", "Test")
+        self.git(second, "config", "user.email", "test@example.invalid")
+        (second / "tracked").write_text("stash")
+        self.git(second, "stash", "push", "-m", "keep this")
+        (second / "keep.private").write_text("ignored")
+        (second / "untracked").write_text("untracked")
+        (second / "tracked").write_text("staged")
+        self.git(second, "add", "tracked")
+        (second / "tracked").write_text("dirty")
+        snapshot = lambda checkout: self.git(checkout, "status", "--porcelain=v1", "--ignored")
+        source_state = snapshot(second)
+        original_pointers = {path: path.read_bytes() for path in
+                             (first / ".git", second / ".git", *(
+                                 self.root / ".repositories/project/.git/worktrees").glob("*/gitdir"))}
+        result = subprocess.run(self.command("export-all"), env=self.env,
+                                capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        restored = self.base / "restored"
+        archive_path = self.base / "workspaces.tgz"
+        archive_path.write_bytes(result.stdout)
+        restore_command = [sys.executable, SCRIPT, "--root", restored]
+        subprocess.run([*restore_command, "restore", archive_path, "--sha256",
+                        hashlib.sha256(result.stdout).hexdigest()], env=self.env, check=True,
+                       capture_output=True)
+        repaired = subprocess.run([*restore_command, "repair-all"], env=self.env, capture_output=True)
+        self.assertEqual(repaired.returncode, 0, repaired.stderr)
+        self.assertEqual(self.git(restored / "first/checkout", "rev-parse", "HEAD"), commit)
+        self.assertEqual((restored / "second/checkout/keep.private").read_text(), "ignored")
+        self.assertEqual((restored / "second/checkout/tracked").read_text(), "dirty")
+        self.assertFalse((restored / "first/cache").exists())
+        relocated = restored / "second/checkout"
+        self.assertEqual(snapshot(relocated), source_state)
+        self.assertEqual(self.git(relocated, "show", ":tracked"), "staged")
+        self.assertEqual(self.git(relocated, "show", "stash@{0}:tracked"), "stash")
+        self.assertEqual(self.git(relocated, "reflog", "--format=%H"),
+                         self.git(second, "reflog", "--format=%H"))
+        self.assertEqual({path: path.read_bytes() for path in original_pointers}, original_pointers)
+
+    def test_archives_refuse_object_store_in_excluded_cache(self):
+        checkout = self.start()
+        cache = checkout.parent / "cache"
+        cache.mkdir()
+        (cache / "borrowed").mkdir()
+        alternates = checkout / ".git/objects/info/alternates"
+        alternates.write_text(str(cache / "borrowed") + "\n")
+        self.cli("export", "task", success=False)
+        self.cli("export-all", success=False)
+        alternates.unlink()
+        objects = checkout / ".git/objects"
+        objects.rename(cache / "objects")
+        objects.symlink_to("../.." + "/cache/objects")
+        self.cli("export", "task", success=False)
+        self.cli("export-all", success=False)
+
+    def test_archives_refuse_nested_repo_with_external_git_directory(self):
+        checkout = self.start()
+        nested = checkout / "nested"
+        nested.mkdir()
+        (nested / ".git").write_text(f"gitdir: {self.repo / '.git'}\n")
+        for args in (("export", "task"), ("export-all",)):
+            result = subprocess.run(self.command(*args), env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b"Nested Git checkout", result.stderr)
+            self.assertFalse(result.stdout)
+
+    def test_archives_refuse_worktree_beside_checkout(self):
+        checkout = self.start()
+        self.git(checkout, "worktree", "add", "-b", "side", str(checkout.parent / "second"))
+        for args in (("export", "task"), ("export-all",)):
+            result = subprocess.run(self.command(*args), env=self.env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
+
+    def test_restore_rejects_invalid_archive_members_and_checksums(self):
+        def make_tar(entries):
+            result = io.BytesIO()
+            with tarfile.open(fileobj=result, mode="w:gz") as stream:
+                for name, kind, target in entries:
+                    member = tarfile.TarInfo(name)
+                    member.type, member.linkname = kind, target
+                    stream.addfile(member)
+            return result.getvalue()
+        for entries in (
+            [("../escape", tarfile.REGTYPE, "")],
+            [("/absolute", tarfile.REGTYPE, "")],
+            [("pipe", tarfile.FIFOTYPE, "")],
+            [("link", tarfile.SYMTYPE, "../escape")],
+            [("link", tarfile.LNKTYPE, "../escape")],
+            [("dir", tarfile.SYMTYPE, "unrelated"), ("dir/file", tarfile.REGTYPE, "")],
+            [("duplicate", tarfile.REGTYPE, ""), ("duplicate", tarfile.REGTYPE, "")],
+        ):
+            with self.subTest(entries=entries):
+                data = make_tar(entries)
+                archive = self.base / "bad.tar.gz"
+                archive.write_bytes(data)
+                self.cli("restore", archive, "--sha256", hashlib.sha256(data).hexdigest(), success=False)
+                self.assertFalse(self.root.exists())
+                self.assertFalse((self.base / "escape").exists())
+        output = self.cli("restore", archive, "--sha256", "0" * 64, success=False)
+        self.assertFalse(output)
+        self.assertFalse(self.root.exists())
+
+    def test_sessions_match_recorded_ids_only_and_never_print_payloads(self):
+        first = self.start("claude-task")
+        second = self.start("codex-task")
+        claude_id = "6e2944bb-5dc5-475e-917a-74c10a5bff62"
+        codex_id = "4ea8d66a-bed3-487e-b3c0-696eeab14cb1"
+        self.env.update(CLAUDE_CONFIG_DIR=str(self.base / "claude"),
+                        CODEX_HOME=str(self.base / "codex"))
+        for state, event in (
+            ("claude/projects/project/log.jsonl",
+             {"sessionId": claude_id, "cwd": str(first), "message": "PRIVATE_PAYLOAD"}),
+            ("codex/sessions/rollout-fixture.jsonl",
+             {"type": "session_meta", "payload": {"id": codex_id, "cwd": str(second),
+                                                  "instructions": "PRIVATE_PAYLOAD"}}),
+        ):
+            path = self.base / state
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(event) + "\n")
+        tools = self.base / "tools"
+        tools.mkdir()
+        herdr = tools / "herdr"
+        herdr.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = session ]; then\n"
+            "  echo '{\"sessions\":[{\"name\":\"design\",\"running\":true},{\"name\":\"_review\",\"running\":false},{\"name\":\".local\",\"running\":false,\"connection_error\":\"error\"}]}'; exit; fi\n"
+            + "echo '" + json.dumps({"result": {"agents": [{
+                "pane_id": "w1:p1", "terminal_id": "term_ab", "foreground_cwd": str(second),
+                "agent_session": {"agent": "codex", "kind": "id", "value": codex_id},
+                "title": "PRIVATE_PAYLOAD",
+            }]}}) + "'\n")
+        herdr.chmod(0o755)
+        self.env["PATH"] = f"{tools}:{self.env['PATH']}"
+        output = self.cli("sessions")
+        self.assertIn("design\trunning", output)
+        self.assertIn("_review\tstopped", output)
+        self.assertIn(".local\tunreachable", output)
+        self.assertIn(f"claude-task\tclaude\t{claude_id}\tsaved", output)
+        self.assertIn(f"codex-task\tcodex\t{codex_id}\treported by Herdr", output)
+        self.assertNotIn("PRIVATE_PAYLOAD", output)
+        self.assertIn("terminal term_ab", output)
+
+    def test_help_shows_workflow_without_creating_workspace_root(self):
+        self.assertIn("Typical workflow:", subprocess.check_output(
+            [sys.executable, SCRIPT, "help"], env=self.env, text=True))
+        self.assertIn("Reactivate a released task", subprocess.check_output(
+            [sys.executable, SCRIPT, "help", "reopen"], env=self.env, text=True))
+        self.assertFalse(self.root.exists())
+
+    def test_reopen_preserves_dirty_checkout(self):
+        checkout = self.start()
+        (checkout / "tracked").write_text("pending change")
+        self.cli("finish", "task")
+        self.cli("reopen", "task")
+        self.cli("reopen", "task")
+        self.assertEqual(self.cli("run", "task", "--", "cat", "tracked"), "pending change")
+        self.assertIn("active", self.cli("list"))
+        self.assertNotIn("released", self.cli("list"))
+
     def test_clean_accepts_a_task_whose_scratch_storage_was_never_created(self):
         # Short task paths keep temporary files under the cache, so /tmp/aw-* may never exist.
         self.start()
@@ -101,14 +271,16 @@ class WorkspaceTests(WorkspaceFixture):
             "run", "task", "--", sys.executable, "-c",
             "import pathlib, sys, time; pathlib.Path(sys.argv[1]).touch(); time.sleep(2)",
             ready,
-        ))
+        ), env=self.env)
         try:
             for _ in range(100):
                 if ready.exists():
                     break
                 time.sleep(0.02)
             self.assertTrue(ready.exists())
+            self.assertIn("running", self.cli("list"))
             self.cli("finish", "task", success=False)
+            self.cli("export-all", success=False)
             self.cli("start", self.repo, "other")
             self.cli("clean", "--min-age-days", "0")
             self.assertEqual(waiter.wait(timeout=5), 0)
@@ -210,7 +382,7 @@ class WorkspaceTests(WorkspaceFixture):
         result = subprocess.run(self.command(
             "run", "task", "--", sys.executable, "-c",
             "from pathlib import Path; assert Path('tracked').exists(); raise SystemExit(19)",
-        ))
+        ), env=self.env)
         self.assertEqual(result.returncode, 19)
 
     def test_independent_tasks_run_concurrently_with_isolated_source(self):
@@ -261,7 +433,7 @@ subprocess.run(["git", "diff", "--check"], check=True)
 """
             workers.append(subprocess.Popen(self.command(
                 "run", task, "--", sys.executable, "-c", script, ready, task,
-            ), stdout=subprocess.PIPE, stderr=subprocess.PIPE))
+            ), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.env))
         results = [worker.communicate(timeout=12) + (worker.returncode,) for worker in workers]
         self.assertTrue(all(result[2] == 0 for result in results), results)
         self.assertEqual(self.git(checkout_a, "branch", "--show-current"), "parallel-a")
@@ -361,6 +533,7 @@ class ProcessControlTests(WorkspaceFixture):
         (self.units / "agent-task:task:41.scope").touch()
         (self.units / "agent-task:task-other:42.scope").touch()
         self.cli("finish", "task", success=False)
+        self.cli("run", "task", "--", "true", success=False)
         self.assertIn("running", self.cli("list"))
         self.cli("stop", "task")
         self.assertEqual([unit.name for unit in self.units.iterdir()], ["agent-task:task-other:42.scope"])
@@ -377,7 +550,7 @@ class RetirementTests(WorkspaceFixture):
         config = self.base / "gitconfig"
         config.write_text(f'[url "{self.remote}"]\n\tinsteadOf = {self.URL}\n'
                           "[user]\n\tname = Test\n\temail = test@example.invalid\n")
-        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
+        self.env = {**self.env, "GIT_CONFIG_GLOBAL": str(config), "GIT_CONFIG_NOSYSTEM": "1"}
         self.checkout = Path(self.cli("start", self.URL, "task"))
 
     def g(self, *args):

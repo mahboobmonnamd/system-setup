@@ -1,6 +1,6 @@
 # Remaining workflow qualification
 
-Run after merging the stacked setup changes locally, with a disposable repository and no production credentials or personal data. Record actual versions, commands, results and failures. This is a runbook, not evidence of completed testing.
+Run after merging the stacked setup changes locally, with a disposable repository and no production credentials or personal data. Record actual versions, commands, results and failures. This is a runbook, not evidence of completed testing. For PR #22's disposable VM commands, operator-reported lifecycle results and remaining checks, see [development reliability qualification](development-reliability.md).
 
 ## Recorded live evidence (2026-12-05)
 Operator reported successful devqualify at 8d275cf81203b2dbe9e54dd193f99c678d5961b4 (16 seconds, Guest acceptance passed); Chrome 158.0.8127.107 launched with Playwright channel chrome and chromiumSandbox true; Codex 0.174.0 started normally and daemon start/stop passed; blue underlined suggestions and basic clipboard copying worked. These are operator-provided results, not fresh CI or independent review evidence. Full UI journey, cloud teleport and agent-specific clipboard remain unverified.

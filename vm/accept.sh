@@ -5,7 +5,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 agent_uid=$(id -u agent)
 run_agent() {
   sudo -n -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
-    PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
+    PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
 
 getent -s files hosts "$(hostname)" >/dev/null
@@ -37,6 +37,19 @@ sudo -n test ! -S /run/podman/podman.sock
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 run_agent herdr --version
+run_agent uv --version
+[[ $(stat -c '%u:%a' /usr/local/bin/{uv,ai-toolkit} | sort -u) == 0:755 ]]
+# Optional toolkit failures are reported separately from mandatory VM admission.
+if run_agent uv tool list | grep -F 'serena-agent v2.1.0' >/dev/null; then
+  run_agent timeout 20 serena --help >/dev/null || echo "warning: Serena CLI check failed" >&2
+else
+  echo "warning: optional pinned Serena not installed" >&2
+fi
+if run_agent uv tool list | grep -F 'graphifyy v0.9.126' >/dev/null; then
+  run_agent timeout 20 graphify --help >/dev/null || echo "warning: Graphify CLI check failed" >&2
+else
+  echo "warning: optional pinned Graphify not installed" >&2
+fi
 for tool in mise starship atuin zoxide yazi ya lazygit nvim bat eza; do
   run_agent "$tool" --version
 done
@@ -78,11 +91,37 @@ if run_agent unshare --user --map-root-user true >/dev/null 2>&1; then
   exit 1
 fi
 probe_home=$(run_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
-sudo -n -u agent -- env -i HOME=/home/agent PATH=/usr/local/bin:/usr/bin:/bin \
-  XDG_RUNTIME_DIR="/run/user/$agent_uid" CODEX_HOME="$probe_home" codex sandbox -- /usr/bin/true
-run_agent env CODEX_HOME="$probe_home" timeout 60 codex app-server daemon start
-run_agent env CODEX_HOME="$probe_home" timeout 30 codex app-server daemon stop
-run_agent rm -rf -- "$probe_home"
+probe_unit="devbox-codex-probe-${probe_home##*.}.service"
+cleanup_probe() {
+  # The unique transient service owns only this fresh CODEX_HOME probe.
+  # Never signal by process name or stop another provider's daemon.
+  if ! run_agent systemctl --user stop "$probe_unit" >/dev/null 2>&1; then
+    local state
+    state=$(run_agent systemctl --user show --property=LoadState --value "$probe_unit" 2>/dev/null) || true
+    if [[ $state != not-found ]]; then
+      echo "Codex probe cleanup failed; retaining $probe_home for diagnosis." >&2
+      return 1
+    fi
+  fi
+  run_agent rm -rf -- "$probe_home"
+}
+trap cleanup_probe EXIT
+# A daemon stop can leave its short-lived updater alive. A transient user
+# service confines every descendant to this particular probe's cgroup. The
+# service is torn down when its foreground command exits (also on failure).
+# shellcheck disable=SC2016
+run_agent systemd-run --user --wait --pipe --collect --quiet --unit="$probe_unit" \
+  --property=Type=exec --property=ExitType=main --property=KillMode=control-group \
+  --property=TimeoutStopSec=15s --property=RuntimeMaxSec=130s \
+  /usr/bin/env -i HOME=/home/agent USER=agent LOGNAME=agent \
+  PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" \
+  CODEX_HOME="$probe_home" /bin/bash -ec '
+    timeout 30 codex sandbox -- /usr/bin/true
+    timeout 60 codex app-server daemon start
+    timeout 30 codex app-server daemon stop
+  ' </dev/null
+cleanup_probe
+trap - EXIT
 run_agent guest-workspace --help >/dev/null
 run_agent git --version
 run_agent cc --version

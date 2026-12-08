@@ -10,10 +10,11 @@ TO ?= local
 
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
+MONITOR ?= 0
 
 .PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
 	dotfiles stow unstow macos touchid guide add check \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health monitor monitor-status
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
@@ -21,9 +22,11 @@ help:
 	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
-	@echo "make ai-toolkit   optional AI tools (ARGS=status); see docs/ai-toolkit.md"
+	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
 	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
-	@echo "make vm           Lima, for the isolated agent guest where VMs are allowed"
+	@echo "make vm           Lima, for the isolated agent guest (MONITOR=1 includes DevMonitor)"
+	@echo "make monitor      install/update DevMonitor for Mac only (no guest changes)"
+	@echo "make monitor-status  read provider and VM metrics in this terminal"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
@@ -63,6 +66,15 @@ dev:
 
 vm:
 	brew bundle --file=brew/Brewfile.vm
+ifeq ($(MONITOR),1)
+	$(MAKE) monitor
+endif
+
+monitor:
+	bash desktop/macos/install.sh
+
+monitor-status:
+	@python3 -I desktop/macos/status.py
 
 dotfiles: shell-tools stow
 
@@ -138,7 +150,9 @@ obsidian-sync-install:
 obsidian-sync-uninstall:
 	bash scripts/obsidian_sync_install.sh uninstall
 
-# Explicit, optional AI tools; no provisioning or existing settings replacement.
+# Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit
 ai-toolkit:
-	bash scripts/ai_toolkit.sh $(ARGS)
+	@if [ "$$(uname -s)" = Darwin ] && [ "$(AI_TOOLKIT_NATIVE)" != 1 ]; then \
+		scripts/devctl exec -- /usr/local/bin/ai-toolkit $(or $(ARGS),status); \
+	else bash scripts/ai_toolkit.sh $(or $(ARGS),status); fi

@@ -9,12 +9,14 @@ import getpass
 import fcntl
 import gzip
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import platform
 import pwd
 import re
+import select
 import shutil
 import stat
 import subprocess
@@ -26,8 +28,14 @@ import zlib
 REPO = Path(__file__).resolve().parents[1]
 INSTANCE = "agent"
 GIB = 1024 ** 3
-# vm/lima.yaml caps the guest disk at 30 GiB; keep room for it and the downloaded image.
-MINIMUM_FREE_GIB = 40
+# Reserve space for macOS, Lima downloads and sparse-disk growth.
+HOST_DISK_RESERVE_GIB = 20
+DEFAULT_CREDENTIAL_CACHE_HOURS = 7 * 24
+MAX_CREDENTIAL_CACHE_HOURS = 30 * 24
+RESOURCE_FLAGS = {"cpus": "--cpus", "memory": "--memory", "disk": "--disk"}
+# The only template shipped before creation stamps (introduced in #13). Do not
+# advance this value: an older guest must never attest to a new template.
+LEGACY_TEMPLATE_SHA256 = "064f11f1898be91564dd9d9454df50c17afab630b9cca01f1d7a31443fc04f15"
 # Lima's VZ driver tries to install Rosetta itself when the template enables it,
 # which can stall or fail at boot. Present once installed.
 ROSETTA_RUNTIME = Path("/Library/Apple/usr/libexec/oah/libRosettaRuntime")
@@ -35,9 +43,20 @@ PROVISION_TIMEOUT = 15 * 60
 FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
+COMPATIBLE_DESTINATIONS = {
+    "workspace.py": ("/usr/local/bin/guest-workspace", "0755"),
+    "ai_toolkit.sh": ("/usr/local/bin/ai-toolkit", "0755"),
+    "devmon.py": ("/usr/local/lib/devbox/devmon.py", "0644"),
+    "devmon_top.py": ("/usr/local/lib/devbox/devmon_top.py", "0644"),
+    "starship.toml": ("/usr/local/share/devbox/starship.toml", "0644"),
+    **{name: ("/usr/local/share/devbox/dotfiles/" + name, "0644") for name in (
+        "zshrc", "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh",
+        "atuin.toml", "nvim-guest.lua", "common.gitconfig")},
+}
 ASSETS = {
     "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
     "workspace.py": REPO / "scripts/workspace.py",
+    "ai_toolkit.sh": REPO / "scripts/ai_toolkit.sh",
     "devmon.py": REPO / "scripts/devmon.py",
     "devmon_top.py": REPO / "scripts/devmon_top.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
@@ -93,13 +112,361 @@ printf '%s\n' "$uid"
 """
 
 
+# The inspection and recovery paths use exactly the same workload selection.
+WORKLOAD_SCAN = r"""
+import os
+import pwd
+import subprocess
+from pathlib import Path
+
+def idle_user_manager_pam(path, uid, ids, exe):
+    # systemd 255 (Ubuntu 24.04) forks its long-lived PAM session helper
+    # from systemd-executor before the parent execs the real user manager.
+    # Unlike older systemd, the helper keeps the executor's executable.
+    # This is not an exemption for general executor processes: verify the
+    # root-managed user@ unit's actual MainPID, parent identity and cgroup.
+    executors = {Path("/usr/lib/systemd/systemd-executor"), Path("/lib/systemd/systemd-executor")}
+    managers = {Path("/usr/lib/systemd/systemd"), Path("/lib/systemd/systemd")}
+    if exe not in executors or ids != [str(uid)] * 4:
+        return False
+    try:
+        group = f"0::/user.slice/user-{uid}.slice/user@{uid}.service/init.scope"
+        if (path / "cgroup").read_text().splitlines() != [group]:
+            return False
+        status = (path / "status").read_text().splitlines()
+        ppid = next(line for line in status if line.startswith("PPid:")).split()[1]
+        if not ppid.isascii() or not ppid.isdecimal() or int(ppid) <= 1:
+            return False
+        parent = Path("/proc") / ppid
+        parent_status = (parent / "status").read_text().splitlines()
+        parent_ids = next(line for line in parent_status if line.startswith("Uid:")).split()[1:]
+        parent_ppid = next(line for line in parent_status if line.startswith("PPid:")).split()[1]
+        if (parent_ids != ids or parent_ppid != "1"
+                or (parent / "cgroup").read_text().splitlines() != [group]
+                or (parent / "comm").read_text().strip() != "systemd"):
+            return False
+        if (Path(os.readlink(parent / "exe")) not in managers
+                or (parent / "exe").stat().st_uid != 0):
+            return False
+        argv = (parent / "cmdline").read_bytes().split(b"\0")
+        if len(argv) != 3 or argv[0] not in {os.fsencode(p) for p in managers} or argv[1:] != [b"--user", b""]:
+            return False
+        main = subprocess.run(["/usr/bin/systemctl", "show", "--property=MainPID", "--value",
+                                   f"user@{uid}.service"], capture_output=True, timeout=3, check=True)
+        return main.stdout.strip() == ppid.encode("ascii")
+    except (OSError, ValueError, StopIteration, IndexError, subprocess.SubprocessError):
+        # Inability to verify the parent is not evidence the helper is idle.
+        return False
+
+
+def blocking_pids(uid):
+    allowed = {"systemd", "(sd-pam)", "dbus-daemon", "dbus-broker", "dbus-broker-launch",
+               "gpg-agent", "pipewire", "pipewire-pulse", "wireplumber"}
+    busy = []
+    for path in Path("/proc").iterdir():
+        if not path.name.isdecimal():
+            continue
+        try:
+            status = (path / "status").read_text()
+            ids = next(line for line in status.splitlines() if line.startswith("Uid:")).split()[1:]
+            if str(uid) not in ids:
+                # Rootless containers may contain processes mapped to subordinate IDs.
+                groups = (path / "cgroup").read_text().splitlines()
+                if not any(f"/user-{uid}.slice/" in line or line.endswith(f"/user-{uid}.slice")
+                           for line in groups):
+                    continue
+            state = next(line for line in status.splitlines() if line.startswith("State:")).split()[1]
+            if state == "Z":
+                continue
+            name = (path / "comm").read_text(errors="replace").strip()
+            if name in allowed or name.startswith("git") or name in {"catatonit", "podman pause"}:
+                exe = Path(os.readlink(path / "exe"))
+                if exe.is_absolute() and (path / "exe").stat().st_uid == 0:
+                    if (name in allowed and
+                            (exe.name == name or (name == "(sd-pam)" and exe.name == "systemd")) and
+                            (exe.is_relative_to("/usr/bin") or exe.is_relative_to("/usr/lib"))):
+                        continue
+                    if name == "(sd-pam)" and idle_user_manager_pam(path, uid, ids, exe):
+                        continue
+                    if exe == Path("/usr/bin/git"):
+                        argv = (path / "cmdline").read_bytes().split(b"\0")
+                        if (len(argv) == 4 and argv[1] == b"credential-cache--daemon"
+                                and not argv[3]
+                                and argv[2].startswith(f"/run/user/{uid}/devbox-git-".encode())
+                                and argv[2].endswith(b".sock")):
+                            continue
+                    # A rootless namespace keeper is idle; an infra/container
+                    # process is not. Podman exports this before execing the keeper.
+                    if str(exe) in {"/usr/bin/podman", "/usr/bin/catatonit", "/usr/libexec/podman/catatonit"}:
+                        if b"_PODMAN_PAUSE=1" in (path / "environ").read_bytes().split(b"\0"):
+                            continue
+            busy.append(int(path.name))
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    return sorted(busy)
+"""
+
+IDLE_PROBE = WORKLOAD_SCAN + r"""
+try:
+    uid = pwd.getpwnam("agent").pw_uid
+except KeyError:
+    raise SystemExit(0)  # Fresh VM, before account creation.
+print(" ".join(map(str, blocking_pids(uid))))
+"""
+
+# A fixed administrative operation, not an agent session. No guest executable,
+# command line, credential or environment data is exposed. Never signal as root.
+RECOVERY_PROBE = WORKLOAD_SCAN + r"""
+import json
+import signal
+import sys
+
+agent = pwd.getpwnam("agent")
+if agent.pw_uid == 0 or agent.pw_gid == 0:
+    raise SystemExit("Invalid agent account")
+boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+def identity(pid):
+    path = Path("/proc") / str(pid)
+    fields = (path / "stat").read_text().rsplit(")", 1)[1].split()
+    start = int(fields[19])  # /proc/PID/stat field 22, in clock ticks
+    ids = next(line for line in (path / "status").read_text().splitlines()
+               if line.startswith("Uid:")).split()[1:]
+    name = (path / "comm").read_text(errors="replace").rstrip("\n")
+    return start, int(fields[1]), name, ids == [str(agent.pw_uid)] * 4
+
+if len(sys.argv) == 1:
+    uptime = float(Path("/proc/uptime").read_text().split()[0])
+    hz = os.sysconf("SC_CLK_TCK")
+    rows = []
+    for pid in blocking_pids(agent.pw_uid):
+        try:
+            start, parent, name, signalable = identity(pid)
+            rows.append({"pid": pid, "ppid": parent, "name": name,
+                         "seconds": max(0, int(uptime - start / hz)),
+                         "token": f"{pid}:{boot}:{start}" if signalable and pid > 1 else None})
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+    print(json.dumps(rows))
+elif len(sys.argv) == 2:
+    pid_text, expected_boot, expected_start = sys.argv[1].split(":")
+    pid = int(pid_text)
+    # Pin this process before inspecting it. Never fall back to kill(PID):
+    # the process can exit and its numeric PID can be reused after validation.
+    if expected_boot != boot or pid <= 1:
+        raise SystemExit("Stale recovery target")
+    pidfd = os.pidfd_open(pid)
+    try:
+        if pid not in blocking_pids(agent.pw_uid):
+            raise SystemExit("Not a blocking workload")
+        start, _, _, signalable = identity(pid)
+        if start != int(expected_start) or not signalable:
+            raise SystemExit("Stale or non-agent recovery target")
+        # Drop all privilege before sending the signal, including supplemental
+        # groups. The kernel still checks permissions on the actual target.
+        os.setgroups([])
+        os.setresgid(agent.pw_gid, agent.pw_gid, agent.pw_gid)
+        os.setresuid(agent.pw_uid, agent.pw_uid, agent.pw_uid)
+        signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+    finally:
+        os.close(pidfd)
+    print("SIGTERM sent")
+else:
+    raise SystemExit("Invalid recovery operation")
+"""
+
+RECOVERY_TOKEN = re.compile(r"[1-9][0-9]{0,9}:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:[0-9]{1,20}")
+
+
+# Exit 75 is reserved for refusals before the first mutation.
+GUEST_GATE = b"""exec 7</var/lib/devbox
+flock -nx 7 || exit 75
+pids=$(/usr/bin/python3 -I - <<'DEVBOX_IDLE'
+""" + IDLE_PROBE.encode("ascii") + b"""DEVBOX_IDLE
+)
+test -z "$pids" || exit 75
+"""
+
+
 class HostError(Exception):
     pass
 
 
+class GuestNotRunning(HostError):
+    pass
+
+
+# Only an explicit host invocation reads the pasteboard. The guest receives bytes,
+# never a host pathname or a capability to query the clipboard.
+MAX_CLIP_IMAGE = 20 * 1024 * 1024
+PNG_HEADER = b"\x89PNG\r\n\x1a\n"
+CLIP_RECEIVER = r"""
+import os
+from pathlib import Path
+import re
+import secrets
+import stat
+import struct
+import sys
+import time
+import zlib
+
+data = sys.stdin.buffer.read(20 * 1024 * 1024 + 1)
+if len(data) > 20 * 1024 * 1024 or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    raise SystemExit("Expected PNG image of at most 20 MiB")
+
+def valid_png(data):
+    offset = 8
+    row_bytes = expected = decoded = 0
+    compressed = zlib.decompressobj()
+    view = memoryview(data)
+    while offset + 12 <= len(view):
+        length, kind = struct.unpack_from(">I4s", view, offset)
+        end = offset + 8 + length
+        if end + 4 > len(view):
+            return False
+        crc, = struct.unpack_from(">I", view, end)
+        if zlib.crc32(view[offset + 4:end]) != crc:
+            return False
+        if kind == b"IHDR":
+            if offset != 8 or length != 13:
+                return False
+            width, height, depth, color, comp, filt, interlace = struct.unpack_from(">IIBBBBB", view, offset + 8)
+            if not (0 < width <= 16384 and 0 < height <= 16384 and width * height <= 64_000_000):
+                return False
+            depths = {0: (1, 2, 4, 8, 16), 2: (8, 16), 3: (1, 2, 4, 8), 4: (8, 16), 6: (8, 16)}
+            if depth not in depths.get(color, ()) or comp or filt or interlace:
+                return False  # AppKit produces non-interlaced clipboard PNGs.
+            channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+            row_bytes = 1 + (width * channels * depth + 7) // 8
+            expected = height * row_bytes
+        elif offset == 8:
+            return False
+        elif kind == b"IDAT":
+            pending = view[offset + 8:end]
+            try:
+                while pending:
+                    output = compressed.decompress(pending, 65536)
+                    if compressed.unused_data or decoded + len(output) > expected:
+                        return False
+                    if any(code > 4 for code in output[(-decoded % row_bytes)::row_bytes]):
+                        return False
+                    decoded += len(output)
+                    pending = compressed.unconsumed_tail
+            except zlib.error:
+                return False
+        elif kind == b"IEND":
+            return compressed.eof and decoded == expected and length == 0 and end + 4 == len(view)
+        offset = end + 4
+    return False
+
+if not valid_png(data):
+    raise SystemExit("Malformed PNG or unsupported image dimensions")
+inbox = Path("/tmp") / ("devbox-images-" + str(os.getuid()))
+inbox.mkdir(mode=0o700, exist_ok=True)
+fd = os.open(inbox, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+try:
+    info = os.fstat(fd)
+    if info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise SystemExit("Unsafe image inbox")
+    cutoff = time.time() - 86400
+    for previous in os.listdir(fd):
+        if not re.fullmatch(r"image-[a-f0-9]{32}\.png", previous):
+            continue
+        try:
+            info = os.stat(previous, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_mtime < cutoff:
+                os.unlink(previous, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+    name = "image-" + secrets.token_hex(16) + ".png"
+    output = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=fd)
+    try:
+        with os.fdopen(output, "wb") as stream:
+            stream.write(data)
+    except BaseException:
+        os.unlink(name, dir_fd=fd)
+        raise
+    print(inbox / name)
+finally:
+    os.close(fd)
+"""
+
+
+def clipboard_png(*, match_materialized=False):
+    # AppKit through JXA (built into macOS); no Homebrew or GUI helper needed.
+    script = """
+ObjC.import('AppKit');
+var board = $.NSPasteboard.generalPasteboard;
+var generation = Number(board.changeCount);
+var data = null;
+var noImage = false;
+if (MATCH_MATERIALIZED) {
+    // cmux saves an existing PNG verbatim and normalizes TIFF only when needed.
+    data = board.dataForType($.NSPasteboardTypePNG);
+    if (!data || data.isNil()) {
+        var tiff = board.dataForType($.NSPasteboardTypeTIFF);
+        if (!tiff || tiff.isNil()) {
+            noImage = true;
+        } else {
+            var image = $.NSImage.alloc.initWithData(tiff);
+            if (!image || image.isNil()) throw Error('Unsupported image representation');
+            var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+            if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+                throw Error('Unsupported image representation');
+            data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+        }
+    }
+} else {
+    var image = $.NSImage.alloc.initWithPasteboard(board);
+    if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
+    var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+    if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+        throw Error('Unsupported image dimensions');
+    data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+}
+if (Number(board.changeCount) !== generation) throw Error('Clipboard changed');
+if (!noImage && (!data || data.isNil() || data.length > 20971520)) throw Error('Image unavailable or exceeds 20 MiB');
+noImage ? 'NO_IMAGE' : ObjC.unwrap(data.base64EncodedStringWithOptions(0));
+"""
+    script = script.replace("MATCH_MATERIALIZED", "true" if match_materialized else "false")
+    result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
+                            capture_output=True, timeout=20)
+    if result.returncode:
+        raise HostError("Cannot read a clipboard image; copy a screenshot first (max 20 MiB).")
+    if match_materialized and result.stdout.strip() == b"NO_IMAGE":
+        return None
+    try:
+        data = base64.b64decode(result.stdout.strip(), validate=True)
+    except ValueError as exc:
+        raise HostError("Invalid clipboard image data") from exc
+    if len(data) > MAX_CLIP_IMAGE or not data.startswith(PNG_HEADER):
+        raise HostError("Expected a PNG image of at most 20 MiB")
+    return data
+
+
+def host_helper(name):
+    spec = importlib.util.spec_from_file_location(name, REPO / "scripts" / (name + ".py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def monitor_format():
+    """The shared metrics module, which validates whatever the guest sends back."""
+    spec = importlib.util.spec_from_file_location("devmon", REPO / "scripts/devmon.py")
+    module = importlib.util.module_from_spec(spec)
+    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
 KEYCHAIN_SERVICE = b"system-setup.linux-github"
 KEYCHAIN_ACCOUNT = b"agent"
-CACHE_TIMEOUT = 28800
 
 
 def keychain_token(replacement=None):
@@ -274,7 +641,7 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action in {"status", "logs"}:
+        if action in {"status", "logs", "metrics"}:
             yield  # Read-only: it must answer even while a lifecycle change hangs.
             return
         if action == "stop" and force:
@@ -286,7 +653,7 @@ class ManagedVM:
                     self.lifecycle_busy = True
                 yield
             return
-        if action not in {"up", "stop"}:
+        if action not in {"up", "stop", "archive", "archive-all", "resize"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
                 with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
@@ -322,7 +689,7 @@ class ManagedVM:
         except (OSError, subprocess.TimeoutExpired):
             pass
 
-    def enter_shell(self):
+    def enter_shell(self, reconnect=False, choose_herdr=False, terminal=None, herdr_browser=False):
         """Reuse a ready guest under shared locks; otherwise start it exclusively."""
         owned_directory(self.root, create=True, private=True)
         # Never upgrade a shared flock in place: release both before requesting
@@ -331,11 +698,36 @@ class ManagedVM:
             if self.instance_dir.exists():
                 self.prepare_layout()
                 try:
-                    self.require_ready()
-                except HostError:
-                    pass
+                    uid = self.require_ready(allow_pending=True)
+                except GuestNotRunning:
+                    if reconnect:
+                        raise
                 else:
-                    return self.dispatch("shell", [])
+                    if choose_herdr:
+                        print("Looking for running Linux agent terminals…", flush=True)
+                        targets = self.herdr_targets(uid)
+                        if targets:
+                            for index, row in enumerate(targets, 1):
+                                print(f"{index:2}. {row['session']} · {row['pane']} · {row['provider']}")
+                            selected = input("Choose terminal (Enter cancels): ").strip()
+                            if not selected:
+                                print("Terminal selection cancelled; no sessions changed.")
+                                return 0
+                            if (not selected.isascii() or not selected.isdecimal() or len(selected) > 3
+                                    or not 1 <= int(selected) <= len(targets)):
+                                raise HostError("Invalid terminal selection")
+                            row = targets[int(selected) - 1]
+                            terminal = (row["session"], row["terminal"])
+                        else:
+                            print("No running agent terminal IDs reported; opening the ordinary Herdr session picker.",
+                                  file=sys.stderr)
+                    if herdr_browser:
+                        print("Opening the regular Linux Herdr session…", flush=True)
+                    return self.dispatch("reconnect" if reconnect else "shell",
+                                         ["terminal", *terminal] if terminal else ["herdr"] if (choose_herdr or herdr_browser) else [],
+                                         admitted_uid=uid)
+        if reconnect:
+            raise HostError("No running guest to reconnect to; run devctl up explicitly.")
         try:
             with self.lock("up"):
                 self.up()
@@ -353,11 +745,95 @@ class ManagedVM:
         with self.lock("shell"):
             return self.dispatch("shell", [])
 
-    def require_headroom(self):
+    def require_headroom(self, additional_bytes=0):
         available = shutil.disk_usage(self.root).free
-        if available < MINIMUM_FREE_GIB * GIB:
-            raise HostError(f"Starting the guest requires {MINIMUM_FREE_GIB} GiB free. "
+        required = additional_bytes + HOST_DISK_RESERVE_GIB * GIB
+        if available < required:
+            raise HostError(f"Guest operation requires {required / GIB:g} GiB free "
+                            f"(including {HOST_DISK_RESERVE_GIB} GiB left for macOS). "
                             f"Currently available: {available / GIB:.1f} GiB.")
+
+    def host_capacity(self):
+        result = subprocess.check_output(
+            ["/usr/sbin/sysctl", "-n", "hw.logicalcpu", "hw.memsize"], timeout=5,
+        )
+        cpus, memory = map(int, result.split())
+        # Use the actual filesystem holding Lima, not the SSD marketing size.
+        filesystem = shutil.disk_usage(self.root if self.root.exists() else self.root.parent)
+        return cpus, memory, filesystem
+
+    @staticmethod
+    def recommended_size(cpus, memory, filesystem):
+        # Keep at least half of the host CPU/RAM and budget for sparse-disk growth.
+        free = filesystem.free // GIB - HOST_DISK_RESERVE_GIB
+        capacity = filesystem.total // GIB
+        # Roughly one fifth of the filesystem, in nominal 20 GiB tiers:
+        # a 1 TB SSD typically reports about 931 GiB and recommends 200 GiB.
+        disk_budget = min(200, ((capacity + 99) // 100) * 20)
+        return {"cpus": max(1, min(8, cpus // 2)),
+                "memory": max(1, min(16, memory // GIB // 2)),
+                "disk": max(30, min(disk_budget, free // 10 * 10))}
+
+    def validate_size(self, limits, cpus, memory):
+        if limits.get("cpus", 1) > max(1, cpus - 1):
+            raise HostError("Leave at least one logical CPU for macOS.")
+        if limits.get("memory", 1) * GIB > memory - 4 * GIB:
+            raise HostError("Leave at least 4 GiB of RAM for macOS.")
+        if "disk" in limits and limits["disk"] < 30:
+            raise HostError("The managed guest requires at least a 30 GiB primary disk.")
+
+    @staticmethod
+    def size_flags(limits):
+        return [f"{RESOURCE_FLAGS[key]}={value}" for key, value in limits.items()]
+
+    def sizing(self):
+        cpu, memory, filesystem = self.host_capacity()
+        desired = self.recommended_size(cpu, memory, filesystem)
+        print(f"Host: {cpu} logical CPUs, {memory / GIB:g} GiB RAM, "
+              f"{filesystem.free / GIB:.1f} / {filesystem.total / GIB:.1f} GiB filesystem free")
+        print(f"Recommended for new guests: {desired['cpus']} CPUs, {desired['memory']} GiB RAM, "
+              f"{desired['disk']} GiB disk")
+        if self.instance_dir.exists():
+            instance = self.instance_info()
+            current = self.instance_size(instance)
+            print(f"Current ({instance['status']}): {current['cpus']} CPUs, "
+                  f"{current['memory'] / GIB:g} GiB RAM, {current['disk'] / GIB:g} GiB disk")
+            print("Recommendations are not applied automatically. See devctl resize --help.")
+        return 0
+
+    def resize(self, overrides, automatic):
+        self.prepare_layout()
+        if owned_file(self.root / "creating", optional=True, private=True):
+            raise HostError("Guest creation did not finish; resize refused.")
+        instance = self.instance_info()
+        if instance["status"] != "Stopped":
+            raise HostError("Resize requires a stopped guest. Save work and run devctl stop explicitly.")
+        current = self.instance_size(instance)
+        cpus, memory, filesystem = self.host_capacity()
+        limits = self.recommended_size(cpus, memory, filesystem) if automatic else dict(overrides)
+        if automatic and limits["disk"] * GIB <= current["disk"]:
+            limits.pop("disk")
+        self.validate_size(limits, cpus, memory)
+        requested = {key: value for key, value in limits.items()
+                     if value * (1 if key == "cpus" else GIB) != current[key]}
+        if not requested:
+            print("Guest already has the requested allocation; no change.")
+            return 0
+        if "disk" in requested:
+            growth = requested["disk"] * GIB - current["disk"]
+            if growth < 0:
+                raise HostError("Primary disk shrink is not supported; restore a backup into a new guest instead.")
+            self.require_headroom(growth)
+        self.require_lima_version()
+        self.lima("edit", "--tty=false", "--start=false", *self.size_flags(requested), INSTANCE)
+        updated = self.instance_info()
+        actual = self.instance_size(updated)
+        if updated["status"] != "Stopped" or any(
+            actual[k] != v * (1 if k == "cpus" else GIB) for k, v in requested.items()
+        ):
+            raise HostError("Lima did not report the requested stopped configuration. Inspect devctl sizing.")
+        print("Guest allocation updated. It remains stopped; run devctl up when ready.")
+        return 0
 
     def prepare_layout(self, create=False):
         for name in ("lima", "home"):
@@ -403,29 +879,42 @@ class ManagedVM:
             raise HostError("The guest needs Rosetta for linux/amd64. An administrator can install it with: "
                             "softwareupdate --install-rosetta --agree-to-license")
 
-    def discard_unfinished_creation(self):
-        """A guest whose creation was interrupted never booted, so it holds no work."""
+    def check_unfinished_creation(self):
+        """Never assume a journalled Lima instance can be deleted safely."""
         journal = self.root / "creating"
         if not owned_file(journal, optional=True, private=True):
             return
         if self.instance_dir.exists():
-            print(f"{INSTANCE}: removing an interrupted first creation", file=sys.stderr)
-            self.lima("delete", "--force", INSTANCE)
+            raise HostError("Guest creation was interrupted and an instance exists. "
+                            "Inspect it before attempting manual recovery; nothing was deleted.")
         journal.unlink()
 
-    def create(self):
+    def create(self, limits):
         record(self.root / "creating", INSTANCE)
-        self.lima("create", "--tty=false", "--name", INSTANCE, "-", input_bytes=self.template.read_bytes())
+        template = self.template.read_bytes()
+        self.lima("create", "--tty=false", "--name", INSTANCE, *self.size_flags(limits), "-",
+                  input_bytes=template)
+        record(self.root / "lima-template.sha256", digest(template))
         (self.root / "creating").unlink()
 
-    def state(self):
+    def instance_info(self, timeout=20):
         if not self.instance_dir.exists():
-            return "Not created"
-        result = self.lima("list", "--json", INSTANCE, capture=True)
+            raise HostError("The managed guest is not created. Run devctl up.")
+        result = self.lima("list", "--json", INSTANCE, capture=True, timeout=timeout)
         entries = [json.loads(line) for line in result.stdout.splitlines()]
-        if len(entries) != 1 or entries[0].get("name") != INSTANCE:
+        if len(entries) != 1 or not isinstance(entries[0], dict) or entries[0].get("name") != INSTANCE:
             raise HostError("Could not determine the managed Lima instance state.")
-        return entries[0]["status"]
+        return entries[0]
+
+    @staticmethod
+    def instance_size(instance):
+        limits = {key: instance.get(key) for key in RESOURCE_FLAGS}
+        if any(type(value) is not int or value < 1 for value in limits.values()):
+            raise HostError("Lima did not report a valid CPU, memory and disk allocation.")
+        return limits
+
+    def state(self, timeout=20):
+        return self.instance_info(timeout)["status"] if self.instance_dir.exists() else "Not created"
 
     def admin_args(self, *args):
         return ["shell", "--workdir=/", INSTANCE, "--", *args]
@@ -435,9 +924,9 @@ class ManagedVM:
         try:
             result = self.lima(*self.admin_args(
                 "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
-            ), capture=True, capture_stderr=True)
-        except subprocess.CalledProcessError as exc:
-            raise HostError("The guest firewall or account admission check failed. Run devctl up.") from exc
+            ), capture=True, capture_stderr=True, timeout=12)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise HostError("The guest firewall or account admission check failed. Run devctl up; use devctl recover to inspect blockers.") from exc
         uid = result.stdout.strip()
         if not re.fullmatch(rb"[1-9][0-9]*", uid):
             raise HostError("The guest did not report a valid unprivileged UID for agent.")
@@ -451,14 +940,43 @@ class ManagedVM:
         return digest(json.dumps({name: digest(data) for name, data in assets.items() if name != "herdr.toml"},
                                  sort_keys=True).encode("ascii"))
 
-    def require_ready(self):
+    def security_digest(self, assets):
+        # Every new asset is security-sensitive unless explicitly classified.
+        critical = {name: data for name, data in assets.items() if name not in COMPATIBLE_DESTINATIONS}
+        critical["admission-policy"] = ADMISSION_CHECK.encode()
+        return self.provision_digest(critical)
+
+    def require_template(self):
+        stamp = self.root / "lima-template.sha256"
+        installed = (stamp.read_text(encoding="ascii").strip() if owned_file(stamp, optional=True)
+                     else LEGACY_TEMPLATE_SHA256)
+        if installed != digest(self.template.read_bytes()):
+            raise HostError("Lima creation template changed. Existing guest configuration was not "
+                            "updated. Back up and plan a separate migration before admitting workloads.")
+
+    def require_ready(self, allow_pending=False):
         if self.state() != "Running":
-            raise HostError("The managed guest is stopped. Run devctl up.")
+            raise GuestNotRunning("The managed guest is stopped. Run devctl up.")
+        self.require_template()
         stamp = self.root / "provision.sha256"
-        if (not owned_file(stamp, optional=True) or
-                stamp.read_text(encoding="ascii").strip() != self.provision_digest(self.provision_assets())):
-            raise HostError("The managed guest needs provisioning. Run devctl up.")
-        return self.ready_in_guest()
+        if not owned_file(stamp, optional=True):
+            raise HostError("The managed guest needs provisioning. Run devctl up; use devctl recover to inspect blockers.")
+        assets = self.provision_assets()
+        installed = stamp.read_text(encoding="ascii").split()
+        version = self.provision_digest(assets)
+        security = self.security_digest(assets)
+        if installed == [version, security]:
+            return self.ready_in_guest()
+        # Legacy stamps cannot prove infrastructure equivalence on a changed checkout.
+        if installed == [version]:
+            return self.ready_in_guest()
+        if len(installed) != 2 or installed[1] != security:
+            raise HostError("Guest security or infrastructure update pending. Run devctl up during maintenance; use devctl recover to inspect and stop blockers.")
+        if not allow_pending:
+            raise HostError("Compatible guest update pending. Run devctl up during maintenance.")
+        uid = self.ready_in_guest()
+        print("Compatible guest update pending; installed guest assets are unchanged.", file=sys.stderr)
+        return uid
 
     def logs(self):
         """Read the fixed provisioning log without requiring guest readiness."""
@@ -505,32 +1023,184 @@ class ManagedVM:
         except (ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             raise HostError("Could not synchronize guest clock; check Mac automatic date and time, then retry devctl up.") from None
 
+    def require_guest_idle(self):
+        """Conservatively refuse maintenance with any agent-owned workload.
+
+        Host locks do not cover detached Herdr panes or remote-control daemons.
+        Inspect as root through the trusted administrator, not through agent PATH.
+        This is a point-in-time check, not a guarantee against concurrent remote starts.
+        """
+        try:
+            result = self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
+                                                "-I", "-c", IDLE_PROBE),
+                               capture=True, capture_stderr=True, timeout=20)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            raise HostError("Cannot establish guest workload state; maintenance refused.") from exc
+        pids = result.stdout.strip()
+        if pids:
+            if not re.fullmatch(rb"[0-9]+(?: [0-9]+)*", pids):
+                raise HostError("Invalid guest workload report; maintenance refused.")
+            raise HostError("Guest processes are still active (PIDs " + pids.decode("ascii")
+                            + "). Save work and stop detached agents, Herdr, remote daemons "
+                              "and other workloads before maintenance. Run devctl recover to inspect blockers.")
+
+    def recovery_probe(self, *args):
+        try:
+            return self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/usr/bin/python3",
+                                             "-I", "-c", RECOVERY_PROBE, *args),
+                             capture=True, capture_stderr=True, timeout=20).stdout
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            raise HostError("Recovery refused or unavailable; run devctl recover again. "
+                            "No forced kill or update was attempted; check whether the target is still running.") from None
+
+    def recovery_rows(self):
+        try:
+            rows = json.loads(self.recovery_probe())
+            if not isinstance(rows, list):
+                raise ValueError
+            seen = set()
+            for row in rows:
+                if (not isinstance(row, dict) or set(row) != {"pid", "ppid", "name", "seconds", "token"}
+                        or type(row["pid"]) is not int or row["pid"] < 1 or row["pid"] in seen
+                        or type(row["ppid"]) is not int or row["ppid"] < 0 or row["ppid"] == row["pid"]
+                        or type(row["seconds"]) is not int or row["seconds"] < 0
+                        or not isinstance(row["name"], str)
+                        or (row["token"] is not None and
+                            (not isinstance(row["token"], str) or not RECOVERY_TOKEN.fullmatch(row["token"])
+                             or int(row["token"].split(":")[0]) != row["pid"] or row["pid"] <= 1))):
+                    raise ValueError
+                seen.add(row["pid"])
+        except (ValueError, UnicodeError):
+            raise HostError("Invalid guest workload report; no new recovery action taken.") from None
+        return rows
+
+    @staticmethod
+    def show_recovery_rows(rows):
+        if not rows:
+            print("No blocking guest workloads found. Close any remaining host clients before devctl up.")
+            return
+        print("PID       ELAPSED(s)  PROCESS  RECOVERY TARGET")
+        for row in rows:
+            print(f"{row['pid']:<9} {row['seconds']:<11} "
+                  f"{json.dumps(row['name'], ensure_ascii=True)}  {row['token'] or '(inspect only)'}")
+
+    def terminate_recovery_target(self, token):
+        if not RECOVERY_TOKEN.fullmatch(token):
+            raise HostError("Invalid recovery target.")
+        if self.recovery_probe(token).strip() != b"SIGTERM sent":
+            raise HostError("Recovery result unavailable; inspect workloads before retrying.")
+
+    def recover_all(self, rows):
+        # Snapshot once. Sort descendants before ancestors (regardless of PID
+        # numbering). Never signal an identity discovered during the final scan.
+        pending = {row["pid"]: row for row in rows}
+        ordered = []
+        while pending:
+            parents = {row["ppid"] for row in pending.values()}
+            leaves = sorted(set(pending) - parents)
+            if not leaves:
+                raise HostError("Invalid guest process tree; no recovery action taken.")
+            ordered.extend(pending.pop(pid) for pid in leaves)
+        for row in ordered:
+            if row["token"] is None:
+                continue
+            try:
+                self.terminate_recovery_target(row["token"])
+            except HostError:
+                print(f"PID {row['pid']}: SIGTERM not confirmed (may already have exited).", file=sys.stderr)
+            else:
+                print(f"PID {row['pid']}: SIGTERM requested.", flush=True)
+        # Allow shutdown handlers to finish. Recheck only; don't chase new or
+        # respawned processes and don't escalate to SIGKILL.
+        for attempt in range(6):
+            remaining = self.recovery_rows()
+            if not remaining:
+                self.require_guest_idle()
+                self.show_recovery_rows([])
+                return 0
+            if attempt < 5:
+                time.sleep(1)
+        self.show_recovery_rows(remaining)
+        raise HostError("Recovery incomplete: workloads remain. No forced kill or update was attempted.")
+
+    def recover(self, args):
+        """Inspect or explicitly request termination of existing workloads."""
+        if self.state() != "Running":
+            raise HostError("Recovery requires a running guest; nothing was started.")
+        if args == ["--all"]:
+            return self.recover_all(self.recovery_rows())
+        if args:
+            if len(args) != 1:
+                raise HostError("Invalid recovery target.")
+            self.terminate_recovery_target(args[0])
+            print("SIGTERM sent. This requests shutdown; it does not guarantee work was saved. "
+                  "Run devctl recover again, then devctl up only when idle.")
+            return 0
+        rows = self.recovery_rows()
+        self.show_recovery_rows(rows)
+        if rows:
+            print("Prefer saving and exiting through existing terminals. If unavailable and you accept "
+                  "possible loss of unsaved work, request SIGTERM:\n"
+                  "  devctl recover --terminate TARGET --confirm\n"
+                  "  devctl recover --all --confirm  # all eligible blockers in the current snapshot\n"
+                  "No new guest session is admitted and no forced kill is attempted.")
+        return 0
+
     def provision(self):
         assets = self.provision_assets()
         stamp = self.root / "provision.sha256"
+        self.require_template()
         version = self.provision_digest(assets)
-        if owned_file(stamp, optional=True):
-            if stamp.read_text(encoding="ascii").strip() == version:
-                try:
-                    self.ready_in_guest()
+        security = self.security_digest(assets)
+        previous = stamp.read_text(encoding="ascii") if owned_file(stamp, optional=True) else None
+        installed = previous.split() if previous else []
+        compatible = False
+        if installed in ([version], [version, security]) or (len(installed) == 2 and installed[1] == security):
+            try:
+                self.ready_in_guest()
+            except HostError:
+                pass
+            else:
+                if installed in ([version], [version, security]):
+                    if installed == [version]:
+                        # Upgrade an exact legacy asset stamp without reinstalling anything.
+                        record(stamp, version + " " + security)
                     return
-                except HostError:
-                    pass
+                compatible = True
+        self.require_guest_idle()
+        if previous is not None:
             stamp.unlink()
         script = bytearray(
-            b"umask 077\ndir=$(mktemp -d)\ntrap 'rm -rf -- \"$dir\"' EXIT\n"
+            b"umask 077\ninstall -d -o root -g root -m 0755 /var/lib/devbox\n"
+            + GUEST_GATE
+            + b"dir=$(mktemp -d)\ntrap 'rm -rf -- \"$dir\"' EXIT\n"
         )
         for name, data in assets.items():
+            if compatible and name not in COMPATIBLE_DESTINATIONS:
+                continue
             script.extend(f'base64 -d > "$dir/{name}" <<\'DEVBOX_ASSET\'\n'.encode("ascii"))
             script.extend(base64.encodebytes(data))
             script.extend(b"\nDEVBOX_ASSET\n")
-        script.extend(
-            b'install -d -m 0700 /var/log/devbox\n'
-            b'exec 8>/var/log/devbox/provision.log.lock\n'
-            b'flock -w 60 8\n'
-            b'/bin/bash "$dir/provision.sh" "$dir" </dev/null >/var/log/devbox/provision.log 2>&1 8>&-\n'
-        )
-        print(f"{INSTANCE}: provisioning (guest log /var/log/devbox/provision.log)", file=sys.stderr)
+        if compatible:
+            # Same files/modes as full provisioning; no package manager, systemd
+            # restart or changes to user-owned configuration.
+            script.extend(b'mv -fT /var/lib/devbox/ready /var/lib/devbox/ready.refreshing\n')
+            for name, (path, mode) in COMPATIBLE_DESTINATIONS.items():
+                script.extend(f'tmp=$(mktemp "{path}.XXXXXX")\n'
+                              f'install -o root -g root -m {mode} "$dir/{name}" "$tmp"\n'
+                              f'mv -fT -- "$tmp" "{path}"\n'.encode("ascii"))
+            script.extend(b'mv -fT /var/lib/devbox/ready.refreshing /var/lib/devbox/ready\n')
+        else:
+            script.extend(
+                b'install -d -m 0700 /var/log/devbox\n'
+                b'exec 8>/var/log/devbox/provision.log.lock\n'
+                b'flock -w 60 8\n'
+                b'status=0\n'
+                b'/bin/bash "$dir/provision.sh" "$dir" </dev/null >/var/log/devbox/provision.log 2>&1 8>&- || status=$?\n'
+                b'test "$status" -eq 0\n'
+            )
+        operation = "refreshing guest tools and shell files" if compatible else "provisioning"
+        print(f"{INSTANCE}: {operation}", file=sys.stderr)
         try:
             self.lima(*self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-es"),
                       input_bytes=bytes(script), capture=True, timeout=PROVISION_TIMEOUT)
@@ -538,28 +1208,41 @@ class ManagedVM:
             self.report_provision_failure()
             raise HostError("Guest provisioning timed out. Run devctl logs, then retry devctl up.") from exc
         except subprocess.CalledProcessError as exc:
+            if exc.returncode == 75:
+                if previous is not None:
+                    record(stamp, previous.strip())
+                raise HostError("A workload started before maintenance acquired admission; no changes applied.") from exc
             self.report_provision_failure()
             raise HostError("Guest provisioning failed. Run devctl logs, then retry devctl up.") from exc
         self.ready_in_guest()
-        record(stamp, version)
+        record(stamp, version + " " + security)
 
     def earlier_attached(self):
         return os.path.ismount(self.earlier_mount)
 
-    def up(self):
+    def up(self, overrides=None):
         if self.earlier_attached():
             raise HostError(f"An earlier revision's disk image is still attached at {self.earlier_mount}, "
                             "so its guest may be running. Stop it first: see docs/reset.md.")
         if not os.access(LIMACTL, os.X_OK):
             raise HostError("Install native Homebrew Lima with make vm.")
+        if overrides and self.instance_dir.exists():
+            raise HostError("Sizing flags on up are only for first creation; use devctl resize during maintenance.")
         self.prepare_layout(create=True)
         self.require_lima_version()
-        self.discard_unfinished_creation()
+        self.check_unfinished_creation()
         state = self.state()
         if state != "Running":
-            self.require_headroom()
             if state == "Not created":
-                self.create()
+                cpu, memory, filesystem = self.host_capacity()
+                limits = self.recommended_size(cpu, memory, filesystem)
+                limits.update(overrides or {})
+                self.validate_size(limits, cpu, memory)
+                self.require_headroom(limits["disk"] * GIB)
+                self.create(limits)
+            else:
+                self.require_template()
+                self.require_headroom()
             self.lima("start", "--tty=false", INSTANCE)
             if self.state() != "Running":
                 raise HostError("Lima did not report a running guest after startup.")
@@ -567,14 +1250,42 @@ class ManagedVM:
         self.provision()
         print(f"{INSTANCE}: running and ready")
 
+    @contextlib.contextmanager
+    def guest_maintenance(self):
+        """Hold guest-side admission until a separate host operation completes."""
+        self.require_guest_idle()
+        script = (GUEST_GATE + b"printf G\nIFS= read -r _ || :\n").decode("ascii")
+        args = self.admin_args("/usr/bin/sudo", "-n", "/bin/bash", "-ec", script)
+        child = subprocess.Popen([LIMACTL, *args], cwd=self.root, env=self.lima_environment(),
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL)
+        try:
+            if not select.select([child.stdout], [], [], 25)[0] or os.read(child.stdout.fileno(), 1) != b"G":
+                raise HostError("Guest-side maintenance admission refused; no changes applied.")
+            yield
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.terminate()  # Only our short-lived maintenance SSH client.
+                try:
+                    child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait()
+            child.stdout.close()
+
     def stop(self, force=False):
         if self.instance_dir.exists() and (force or self.state() != "Stopped"):
-            try:
-                self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT if force else None)
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-                if not force:
-                    raise
-                self.lima("stop", "--force", INSTANCE)
+            if force:
+                try:
+                    self.lima("stop", INSTANCE, timeout=FORCE_STOP_TIMEOUT)
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    self.lima("stop", "--force", INSTANCE)
+            else:
+                with self.guest_maintenance():
+                    self.lima("stop", INSTANCE, timeout=180)
             if self.state() != "Stopped":
                 raise HostError("Lima did not report a stopped guest.")
         if force:
@@ -614,7 +1325,6 @@ class ManagedVM:
             raise FileExistsError(f"Refusing to overwrite {destination}")
         partial = destination.with_name(destination.name + ".partial")
         fd = os.open(partial, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-        complete = False
         try:
             with os.fdopen(fd, "r+b") as output:
                 os.fchmod(output.fileno(), 0o600)
@@ -623,11 +1333,9 @@ class ManagedVM:
                 os.fsync(output.fileno())
             if os.path.lexists(destination):
                 raise FileExistsError(f"Refusing to overwrite {destination}")
-            os.rename(partial, destination)
-            complete = True
+            os.link(partial, destination)  # Atomic no-clobber publication.
         finally:
-            if not complete:
-                os.unlink(partial)
+            os.unlink(partial)
 
     @staticmethod
     def file_checksum(stream):
@@ -639,11 +1347,13 @@ class ManagedVM:
 
     def archive(self, task, destination, uid):
         """Copy one closed task to a new private host file without unpacking it."""
+        exporter = ["export-all"] if task is None else ["export", task]
+        label = "all workspaces" if task is None else task
         with self.new_private_file(destination) as output:
-            status = self.stream_agent(["/usr/bin/python3", "-I", "-", "export", task], uid, output,
+            status = self.stream_agent(["/usr/bin/python3", "-I", "-", *exporter], uid, output,
                                        ASSETS["workspace.py"].read_bytes())
             if status:
-                raise HostError(f"Guest could not archive {task} (exit {status}). No archive was kept.")
+                raise HostError(f"Guest could not archive {label} (exit {status}). No archive was kept.")
             checksum = self.file_checksum(output)
             output.seek(0)
             try:
@@ -655,7 +1365,7 @@ class ManagedVM:
                 raise HostError("The received archive is damaged. No archive was kept.") from exc
             if not size:
                 raise HostError("The guest sent an empty archive. No archive was kept.")
-        print(f"Archived {task} to {destination}\nSHA-256 {checksum}")
+        print(f"Archived {label} to {destination}\nSHA-256 {checksum}")
 
     def agent_uid(self):
         result = self.lima(*self.admin_args("/usr/bin/id", "-u", "agent"), capture=True)
@@ -669,7 +1379,7 @@ class ManagedVM:
             "/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
             "HOME=/home/agent", "LOGNAME=agent", "USER=agent", "SHELL=/usr/bin/zsh",
             f"XDG_RUNTIME_DIR=/run/user/{uid}", "TERM=xterm-256color",
-            "PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
+            "PATH=/usr/local/bin:/usr/bin:/bin:/home/agent/.local/bin", "LANG=C.UTF-8",
             "/bin/bash", "-c", 'umask 077; cd /home/agent && exec -- "$@"', "agent", *args,
         )
 
@@ -691,6 +1401,59 @@ class ManagedVM:
                 child.wait()
                 return 141
             return child.wait()
+
+    def run_cmux_agent(self, args, uid, direct=True):
+        """In-band paste on any verified cmux guest connection.
+
+        Only explicit direct agent/terminal attachments register a marker for
+        the old out-of-band shortcut. Ordinary shell/Herdr browsers use the
+        original outer PTY, with normal pane selection at delivery.
+        """
+        clipboard = host_helper("cmux_clipboard")
+        surface = os.environ.get("CMUX_SURFACE_ID")
+        if direct:
+            registration = clipboard.direct_connection(self.root, surface)
+        else:
+            owner = None
+            if surface and clipboard.UUID.fullmatch(surface):
+                owner = clipboard.foreground_connection(surface)
+                if owner is None:
+                    print("Image paste unavailable: cannot verify the foreground cmux terminal.", file=sys.stderr)
+            registration = contextlib.nullcontext(owner)
+        with registration as owner:
+            if owner is None:
+                return self.run_agent(args, uid, interactive=True)
+            relay = host_helper("cmux_paste_relay")
+            try:
+                temp = relay.darwin_temp_root()
+            except (OSError, ValueError, subprocess.SubprocessError):
+                print("Image paste unavailable: cannot establish the private Mac temporary directory.",
+                      file=sys.stderr)
+                return self.run_agent(args, uid, interactive=True)
+
+            def verify():
+                if not clipboard.still_foreground(owner) or clipboard.focused().lower() != surface.lower():
+                    raise ValueError("cmux terminal focus changed")
+
+            def image():
+                try:
+                    return clipboard_png(match_materialized=True)
+                except HostError as exc:
+                    raise ValueError("Clipboard unavailable") from exc
+
+            def transfer(data):
+                # Re-enter through the current host controller so every image
+                # import runs the normal readiness check and shared lifecycle
+                # lock, even if this direct connection predates a host update.
+                result = subprocess.run(
+                    ["/usr/bin/python3", "-I", str(REPO / "scripts/devctl"), "paste-image", "--stdin-png"],
+                    input=data, capture_output=True, check=True, timeout=50)
+                return result.stdout.strip()
+
+            replace = relay.image_replacer(temp, verify, image, transfer,
+                                           lambda text: print("\r\n" + text + "\r", file=sys.stderr))
+            command = [LIMACTL, *self.agent_args(args, uid)]
+            return relay.run_pty(command, {"cwd": self.root, "env": self.lima_environment()}, replace)
 
     def storage_status(self, uid):
         command = r"""
@@ -752,11 +1515,12 @@ print(*map(int, subprocess.check_output(
             state = self.state()
             if state == "Running":
                 try:
-                    uid = self.require_ready()
+                    uid = self.require_ready(allow_pending=True)
                     state += " and ready"
-                except HostError:
+                except HostError as error:
                     uid = None
                     state += " but unavailable for agent commands"
+                    print(f"Guest admission: {error}", file=sys.stderr)
         print(f"{INSTANCE}: {state}")
         print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
         if state.endswith("and ready"):
@@ -766,20 +1530,84 @@ print(*map(int, subprocess.check_output(
             print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
                   "use it. See docs/reset.md before deleting it.")
 
-    def prepare_credentials(self, uid):
+    def metrics(self, since=None, task_names=False):
+        """Aggregate guest totals for the desktop monitor, and task names only on request.
+
+        Read-only and unlocked, so polling never blocks up or stop. It starts nothing,
+        sends no credential and runs one fixed command as the unprivileged account.
+        """
+        if not self.instance_dir.exists():
+            return {"status": "not_created"}
+        try:
+            self.prepare_layout()
+            if self.state(timeout=15) != "Running":
+                return {"status": "stopped"}
+            self.require_template()
+            stamp = self.root / "provision.sha256"
+            assets = self.provision_assets()
+            version = self.provision_digest(assets)
+            stamps = stamp.read_text(encoding="ascii").split() if owned_file(stamp, optional=True) else []
+            if stamps != [version] and (len(stamps) != 2 or stamps[1] != self.security_digest(assets)):
+                return {"status": "needs_provisioning"}
+            self.ready_in_guest()
+            command = ["/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
+                       "HOME=/home/agent", "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
+                       "/usr/bin/python3", "-I", "/usr/local/bin/guest-workspace", "metrics"]
+            if since is not None:
+                command += ["--since", str(since)]
+            if task_names:
+                command.append("--task-names")
+            shared = monitor_format()
+            # Cap the byte stream on the guest before capturing it on the Mac.
+            limit = str(shared.GUEST_OUTPUT_LIMIT + 1)
+            script = '"${@:2}" | /usr/bin/head -c "$1"'
+            result = self.lima(*self.admin_args("/bin/bash", "-o", "pipefail", "-c", script,
+                                                "metrics", limit, *command),
+                               capture=True, capture_stderr=True, timeout=20)
+            if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
+                return {"status": "unavailable"}
+            report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
+            return {"status": "ok", "snapshot": report}
+        except (HostError, OSError, ValueError, RecursionError,
+                subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return {"status": "unavailable"}
+
+    def prepare_credentials(self, uid, hours=None):
         profiles, legacy = credential_profiles()
         if legacy is not None:
             raise HostError("Assign existing token with devctl credentials migrate OWNER first.")
+        command = ["/usr/local/bin/devbox-github", "provision"]
+        if hours is not None:
+            if type(hours) is not int or not 1 <= hours <= MAX_CREDENTIAL_CACHE_HOURS:
+                raise HostError("Credential cache hours must be between 1 and 720.")
+            command += ["--cache-hours", str(hours)]
         try:
-            self.lima(*self.agent_args(["/usr/local/bin/devbox-github", "provision"], uid),
+            self.lima(*self.agent_args(command, uid),
                       capture=True, capture_stderr=True,
                       input_bytes=json.dumps(profiles).encode("utf-8"), timeout=60)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            raise HostError("Guest GitHub credential provisioning failed; no shell opened.") from None
+            raise HostError("Guest GitHub credential refresh failed; check enrolled owner profiles and try again.") from None
         if not profiles:
             print("No guest GitHub token configured; use devctl credentials setup OWNER.", file=sys.stderr)
+        return len(profiles)
 
-    def dispatch(self, action, args, task=None, force=False, destination=None):
+    @staticmethod
+    def navigation_command(*args):
+        source = (REPO / "scripts/herdr_navigation.py").read_text(encoding="utf-8")
+        return ["/usr/bin/python3", "-I", "-c", source, *args]
+
+    def herdr_targets(self, uid):
+        # Host-supplied code works with the pinned guest binary even during a
+        # compatible pending update; do not source potentially older hr code.
+        result = self.lima(*self.agent_args(self.navigation_command("list"), uid),
+                           capture=True, capture_stderr=True, timeout=25)
+        if len(result.stdout) > 64 * 1024:
+            raise HostError("Herdr target list too large")
+        navigation = host_helper("herdr_navigation")
+        return navigation.clean_targets(json.loads(result.stdout))
+
+    def dispatch(self, action, args, task=None, force=False, destination=None,
+                 admitted_uid=None, since=None, task_names=False, clipboard_target=None):
         if action == "up":
             self.up()
             return 0
@@ -789,28 +1617,74 @@ print(*map(int, subprocess.check_output(
         if action == "status":
             self.status()
             return 0
+        if action == "metrics":
+            print(json.dumps(self.metrics(since, task_names)))
+            return 0
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
         self.prepare_layout()
         if action == "logs":
             return self.logs()
-        if action == "archive":
+        if action == "recover":
+            return self.recover(args)
+        if action in {"archive", "archive-all"}:
             # Recovering work must not depend on provisioning being current.
             if self.state() != "Running":
                 raise HostError("The managed guest is stopped. Run devctl up.")
-            self.archive(task, destination, self.agent_uid())
+            with self.guest_maintenance():
+                self.archive(task, destination, self.agent_uid())
             return 0
-        uid = self.require_ready()
+        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets", "credentials"})
+        if action == "herdr-targets":
+            print(json.dumps(self.herdr_targets(uid)))
+            return 0
+        if action == "paste-image":
+            clipboard = host_helper("cmux_clipboard") if args == ["cmux"] else None
+            if clipboard and clipboard_target is None:
+                raise HostError("Missing original cmux input target")
+            if args == ["stdin-png"]:
+                data = sys.stdin.buffer.read(MAX_CLIP_IMAGE + 1)
+                if len(data) > MAX_CLIP_IMAGE or not data.startswith(PNG_HEADER):
+                    raise HostError("Expected a PNG image of at most 20 MiB")
+            else:
+                data = clipboard_png()
+            result = self.lima(*self.agent_args(["/usr/bin/python3", "-I", "-c", CLIP_RECEIVER], uid),
+                               input_bytes=data, capture=True, timeout=30)
+            path = result.stdout.strip()
+            expected = rb"/tmp/devbox-images-" + uid.encode("ascii") + rb"/image-[a-f0-9]{32}\.png"
+            if not re.fullmatch(expected, path):
+                raise HostError("Guest returned an invalid image path")
+            if clipboard:
+                clipboard.deliver(self.root, clipboard_target, path.decode("ascii"))
+            else:
+                print(path.decode("ascii"))
+            return 0
         if action == "credentials":
+            if args and args[0] == "refresh":
+                hours = int(args[1]) if len(args) == 2 else None
+                count = self.prepare_credentials(uid, hours)
+                if count:
+                    print(f"Refreshed {count} guest credential profile(s) for {hours or DEFAULT_CREDENTIAL_CACHE_HOURS} hours.")
+                return 0
             return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
-        if action in {"shell", "run"}:
+        if action in {"shell", "reconnect", "run"}:
             self.sync_clock()
             self.prepare_credentials(uid)
-        if action == "shell":
-            return self.run_agent(["/usr/bin/zsh", "-i"], uid, interactive=True)
+        if action in {"shell", "reconnect"}:
+            command = ["/usr/bin/zsh", "-i"]
+            if action == "reconnect" and args == ["herdr"]:
+                command = self.navigation_command("pick-server")
+            elif action == "reconnect" and len(args) == 3 and args[0] == "terminal":
+                command = self.navigation_command("attach", *args[1:])
+            direct = action == "reconnect" and len(args) == 3 and args[0] == "terminal"
+            if direct:
+                return self.run_cmux_agent(command, uid)
+            return self.run_cmux_agent(command, uid, direct=False)
         if action == "run":
-            return self.run_agent(["/usr/local/bin/guest-workspace", "run", task, "--", *args],
-                                  uid, interactive=True)
+            command = ["/usr/local/bin/guest-workspace", "run", task, "--", *args]
+            if args and args[0] in {"claude", "codex"}:
+                return self.run_cmux_agent(command, uid)
+            return self.run_agent(command, uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
         return self.qualify()
@@ -819,8 +1693,22 @@ print(*map(int, subprocess.check_output(
 HELP = """
 One Lima guest named agent, created only from vm/lima.yaml, with its state under
 ~/.devbox. Lima gets a private HOME and a fixed environment. A command that enters the
-guest is admitted only when provisioning matches these sources and the guest firewall and
-account checks pass; archive needs only a running guest, so work stays recoverable.
+guest passes the firewall and account checks. Compatible tool/shell changes can remain
+pending while you reconnect; security changes require idle maintenance.
+
+Typical workflow:
+  devctl status                  Check readiness and pending updates
+  devctl shell                   Enter the guest (then run ws --help)
+  devctl reconnect               Attach only; never provision
+  devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
+  devctl recover                 Inspect blockers; optionally request targeted shutdown
+  devctl up                      Apply pending updates when tasks are idle
+  devctl credentials refresh     Refresh GitHub caches without interrupting agents
+  devctl sizing                  Inspect host recommendation and current allocation
+  devctl resize --auto           Apply recommendation only to a stopped guest
+  devctl archive-all backup.tgz   Back up idle workspaces; save the printed SHA-256
+
+Use devctl COMMAND --help for details. Host app updates do not use devctl.
 """
 
 
@@ -833,32 +1721,100 @@ def task_name(value):
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__, epilog=HELP,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    subcommands = parser.add_subparsers(dest="action", required=True)
-    for command, text in (("up", "create, start and provision the guest"),
+    subcommands = parser.add_subparsers(title="Commands", dest="action", metavar="COMMAND", required=True)
+
+    def command_parser(name, *, help, **options):
+        return subcommands.add_parser(name, help=help, description=help[0].upper() + help[1:] + ".", **options)
+
+    for command, text in (("sizing", "show the hardware recommendation and current VM allocation"),
                           ("status", "show guest state and disk use"),
                           ("logs", "show the last 80 provisioning log lines"),
-                          ("shell", "start or update if needed, then open an unprivileged guest shell"),
+                          ("shell", "reconnect to a running guest or start a stopped guest"),
                           ("qualify", "run the guest security checks")):
-        subcommands.add_parser(command, help=text)
-    credentials = subcommands.add_parser("credentials", help="save a guest token or clear its guest cache")
-    credentials.add_argument("operation", choices=("setup", "migrate", "list", "clear"))
-    credentials.add_argument("owner", nargs="?", type=owner_name)
-    stop = subcommands.add_parser("stop", help="shut the guest down; refuses while sessions are open")
+        command_parser(command, help=text)
+    paste = command_parser("paste-image", help="transfer a clipboard image to the running guest")
+    paste_mode = paste.add_mutually_exclusive_group()
+    paste_mode.add_argument("--cmux", action="store_true", help="paste into the original registered direct cmux surface")
+    paste_mode.add_argument("--stdin-png", action="store_true", help="import explicit PNG bytes from standard input")
+    reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
+    navigation = reconnect.add_mutually_exclusive_group()
+    navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or fall back to its server")
+    navigation.add_argument("--herdr-browser", action="store_true", help="open the regular Herdr session browser, without selecting an individual agent")
+    navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
+                            help="attach to a specific running Herdr terminal without takeover")
+    command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
+    recovery = command_parser("recover", help="inspect blocking workloads without admitting a guest session")
+    recovery_targets = recovery.add_mutually_exclusive_group()
+    recovery_targets.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
+    recovery_targets.add_argument("--all", action="store_true", help="request SIGTERM for all eligible current blockers, then recheck")
+    recovery.add_argument("--confirm", action="store_true", help="accept possible loss of unsaved work")
+    up = command_parser("up", help="create, start and provision the guest")
+    resize = command_parser("resize", help="edit CPU, RAM or disk only while the VM is stopped")
+    resize.add_argument("--auto", action="store_true",
+                        help="apply the hardware recommendation without shrinking the disk")
+
+    def positive_int(value):
+        number = int(value)
+        if not 1 <= number <= 1_000_000:
+            raise argparse.ArgumentTypeError("expected a positive integer")
+        return number
+
+    for command in (up, resize):
+        command.add_argument("--cpus", type=positive_int, help="logical CPUs")
+        command.add_argument("--memory-gib", type=positive_int, dest="memory", help="RAM in GiB")
+        command.add_argument("--disk-gib", type=positive_int, dest="disk", help="primary disk in GiB; no shrink")
+    credentials = command_parser("credentials", help="enroll, refresh or clear guest GitHub credentials")
+    credentials.add_argument("operation", choices=("setup", "migrate", "list", "refresh", "clear"))
+    credentials.add_argument("owner", nargs="?", type=owner_name,
+                             help="GitHub resource owner for setup or migrate")
+    credentials.add_argument("--cache-hours", type=int, metavar="HOURS",
+                             help="refresh only: 1–720 hours (default 168); does not change PAT expiry")
+    stop = command_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
-    run = subcommands.add_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
+    metrics = command_parser("metrics", help="print aggregate guest metrics as JSON; starts nothing")
+    metrics.add_argument("--since", type=int, help="count today's tokens from this Unix time")
+    metrics.add_argument("--task-names", action="store_true", help="also list active tasks by name")
+    run = command_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
                                  help="attach the terminal to one leased task command")
     run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
-    archive = subcommands.add_parser("archive", help="copy a closed task into a new private host file")
+    archive = command_parser("archive", help="copy a closed task into a new private host file")
     archive.add_argument("task", type=task_name)
     archive.add_argument("destination", type=Path)
-    execute = subcommands.add_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
+    command_parser("archive-all", help="export all managed workspaces and shared Git data").add_argument("destination", type=Path)
+    execute = command_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
                                      help="run a command with streams passed through unchanged")
     execute.add_argument("args", nargs=argparse.REMAINDER)
+    if argv == ["help"]:
+        argv = ["--help"]
+    elif len(argv) == 2 and argv[0] == "help":
+        argv = [argv[1], "--help"]
     parsed = parser.parse_args(argv)
+    if parsed.action == "reconnect" and parsed.terminal is not None:
+        name, separator, terminal = parsed.terminal.partition(":")
+        if (not separator or not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name) or name in (".", "..")
+                or not re.fullmatch(r"term_[0-9a-f]{2,48}", terminal)):
+            reconnect.error("invalid Herdr session or terminal identity")
+        parsed.terminal = (name, terminal)
+    if parsed.action == "recover":
+        if parsed.confirm != (parsed.terminate is not None or parsed.all):
+            recovery.error("--terminate TARGET or --all requires --confirm; --confirm alone is not allowed")
+        if parsed.terminate is not None and not RECOVERY_TOKEN.fullmatch(parsed.terminate):
+            recovery.error("invalid recovery target; copy the exact target from devctl recover")
+        parsed.args = ["--all"] if parsed.all else [parsed.terminate] if parsed.terminate else []
+    if parsed.action in {"up", "resize"}:
+        parsed.overrides = {key: getattr(parsed, key) for key in RESOURCE_FLAGS
+                            if getattr(parsed, key) is not None}
+    if parsed.action == "resize" and bool(parsed.overrides) == parsed.auto:
+        resize.error("specify --auto or one or more manual sizing flags, not both")
     if parsed.action == "credentials":
         if (parsed.operation in {"setup", "migrate"}) != (parsed.owner is not None):
-            credentials.error("setup and migrate require OWNER; list and clear take no OWNER")
+            credentials.error("setup and migrate require OWNER; list, refresh and clear take no OWNER")
+        if parsed.cache_hours is not None and (parsed.operation != "refresh" or
+                                              not 1 <= parsed.cache_hours <= MAX_CREDENTIAL_CACHE_HOURS):
+            credentials.error("--cache-hours requires refresh and a value from 1 to 720")
+        if parsed.operation == "refresh":
+            parsed.args = ["refresh"] + ([str(parsed.cache_hours)] if parsed.cache_hours is not None else [])
     if parsed.action == "exec":
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")
@@ -881,23 +1837,49 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
+    # Capture the surface before guest admission or other potentially slow work.
+    clipboard_target = None
+    if parsed.action == "paste-image" and parsed.cmux:
+        owned_directory(vm.root, private=True)
+        clipboard_target = host_helper("cmux_clipboard").capture(vm.root)
     if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
         setup_credentials(parsed.owner, parsed.operation)
         return 0
+    if parsed.action == "sizing":
+        if os.path.lexists(vm.root):
+            owned_directory(vm.root, private=True)
+        if vm.instance_dir.exists():
+            vm.prepare_layout()
+        return vm.sizing()
     if parsed.action == "shell":
         return vm.enter_shell()
+    if parsed.action == "reconnect":
+        return vm.enter_shell(reconnect=True, choose_herdr=parsed.herdr, terminal=parsed.terminal,
+                              herdr_browser=parsed.herdr_browser)
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
+            return 0
+        if parsed.action == "metrics":
+            print(json.dumps({"status": "not_created"}))
             return 0
         raise HostError("The managed guest is not created. Run devctl up.")
     force = getattr(parsed, "force", False)
     destination = getattr(parsed, "destination", None)
     if destination is not None:
         destination = destination.expanduser().absolute()
+    if parsed.action == "paste-image":
+        parsed.args = ["cmux"] if parsed.cmux else ["stdin-png"] if parsed.stdin_png else []
     with vm.lock(parsed.action, force=force):
+        if parsed.action == "resize":
+            return vm.resize(parsed.overrides, parsed.auto)
+        if parsed.action == "up" and parsed.overrides:
+            vm.up(parsed.overrides)
+            return 0
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
-                           task=getattr(parsed, "task", None), force=force, destination=destination)
+                           task=getattr(parsed, "task", None), force=force, destination=destination,
+                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False),
+                           clipboard_target=clipboard_target)
 
 
 if __name__ == "__main__":
@@ -910,5 +1892,8 @@ if __name__ == "__main__":
         print(f"devctl: {Path(exc.cmd[0]).name} {exc.cmd[1]} failed (exit {exc.returncode})",
               file=sys.stderr)
         sys.exit(exc.returncode)
+    except subprocess.TimeoutExpired:
+        print("devctl: operation timed out", file=sys.stderr)
+        sys.exit(1)
     except KeyboardInterrupt:
         sys.exit(130)

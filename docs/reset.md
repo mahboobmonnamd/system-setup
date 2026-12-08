@@ -30,10 +30,10 @@
 
 The guest is rebuildable. Only the work inside it needs saving.
 
-1. Push every branch you can. Export databases and container volumes with their own tools. Inventory ordinary guest ~/Developer checkouts as well as managed tasks; devctl archive covers independent-clone managed tasks only. Registered linked-worktree tasks must be backed up with their entire shared repository and all linked checkouts; see [workspace backup limitations](guest-workspace.md#5-archive-before-reset--important-limitation). Verify a restore before erase. For ordinary checkouts with unpublished files, create a guest-side tar archive of the complete checkout (including .git and ignored files), with agents stopped, and transfer to an approved encrypted backup destination using a separately authorized mechanism. Verify restore before erase; do not assume a successful push includes these files. If no verified transfer is available, do not erase.
-2. Close each independent-clone task's sessions and copy it out: `./scripts/devctl archive TASK /Volumes/ENCRYPTED/NEW-NAME.tar.gz`. The file is created owner-only, never overwrites, is checked for gzip integrity and is not unpacked. It holds the checkout and files beside it, not caches, credentials or other guest state. Treat it as sensitive and untrusted.
-3. Record the printed SHA-256. Restore with tar inside a guest, as the unprivileged account, and check the work there before relying on the archive.
-4. If the guest's disk is full, finish closed tasks and run `guest-workspace clean --min-age-days 0`. Never infer permission to delete source from age, disk pressure or a successful push. Archive the work (step 2) before running `devctl up` with new sources: a provisioning attempt that fails on a full disk removes the ready marker, and then only `devctl archive` is admitted.
+1. Push every branch you can. Export databases and container volumes separately. Inventory ordinary guest `~/Developer` clones as well as managed tasks; a push does not preserve dirty, ignored or untracked files.
+2. Exit all guest writers and run `devctl archive-all NEW_PRIVATE_FILE`. For an independent managed clone only, `devctl archive TASK NEW_PRIVATE_FILE` is also supported. For ordinary clones and conversation data, arrange a separate encrypted backup.
+3. Keep the printed SHA-256 separately. Follow the [workspace restore rehearsal](guest-workspace.md#5-back-up-and-rehearse-a-restore) and check the results before erasing anything.
+4. To reclaim guest space without deleting source, finish idle tasks and run `ws clean --min-age-days 0`. If provisioning is interrupted, an already running guest can still be archived without a ready stamp. Do not reset it to recover admission.
 
 ### A guest made by an earlier revision
 

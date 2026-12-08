@@ -5,7 +5,9 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import select
+import shlex
 import signal
 import subprocess
 import sys
@@ -77,6 +79,12 @@ class UsageTests(Temporary):
     def test_unused_providers_are_omitted(self):
         self.assertEqual(devmon.providers(self.paths, now=NOW, since=SINCE), [])
 
+    def test_a_provider_without_any_reading_is_hidden(self):
+        path = self.paths["codex"] / "sessions/rollout-empty.jsonl"
+        lines(path, {"timestamp": stamp(NOW - 5), "type": "event_msg", "payload": {
+            "type": "token_count", "info": None, "rate_limits": {"limit_id": "premium"}}})
+        self.assertEqual(devmon.providers(self.paths, now=NOW, since=SINCE), [])
+
     def test_claude_tokens_count_each_response_once_across_files_and_reads(self):
         first = self.paths["claude"] / "projects/p/a.jsonl"
         lines(first, claude_line("m1", NOW - 60, 1), claude_line("m1", NOW - 59, 7),
@@ -136,6 +144,23 @@ class UsageTests(Temporary):
         devmon.statusline_record(self.payload(35, 8), state, NOW + 1000)
         self.assertEqual(devmon.claude_limits(state, NOW + 1000)["five_hour"]["used_percent"], 35)
 
+    def test_first_sight_of_an_idle_session_is_dated_by_its_last_reply(self):
+        state, transcript = self.paths["state"], self.base / "session.jsonl"
+        lines(transcript, claude_line("m1", NOW - 7200, 3), {"type": "mode", "timestamp": stamp(NOW)})
+        devmon.statusline_record(self.payload(10, 5, "busy"), state, NOW - 60)
+        devmon.statusline_record({**self.payload(9, 5, "idle"), "transcript_path": str(transcript)}, state, NOW)
+        self.assertEqual(devmon.claude_limits(state)["five_hour"]["used_percent"], 10)
+        # Its next reply is a current observation again.
+        devmon.statusline_record({**self.payload(12, 9, "idle"), "transcript_path": str(transcript)}, state, NOW)
+        self.assertEqual(devmon.claude_limits(state)["five_hour"]["observed_at"], NOW)
+
+    def test_a_reading_of_unknown_age_is_not_dated_now(self):
+        transcript = self.base / "long.jsonl"
+        lines(transcript, claude_line("m1", NOW - 7200, 3), {"type": "user", "pad": "x" * devmon.TAIL_BYTES})
+        payload = {**self.payload(9, 5), "transcript_path": str(transcript)}
+        devmon.statusline_record(payload, self.paths["state"], NOW)
+        self.assertIsNone(devmon.claude_limits(self.paths["state"])["five_hour"])
+
     def test_an_idle_session_cannot_replace_a_newer_observation(self):
         state = self.paths["state"]
         devmon.statusline_record(self.payload(10, 5, "idle"), state, NOW)
@@ -190,6 +215,88 @@ class UsageTests(Temporary):
                                 env={**os.environ, "HOME": str(self.base)})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.base / "none").exists())
+
+
+class StatusLineSetupTests(Temporary):
+    def setup_line(self, **options):
+        return devmon.configure_statusline("ws statusline", paths=self.paths, **options)
+
+    def settings(self):
+        return json.loads((self.paths["claude"] / "settings.json").read_text())
+
+    def test_adds_only_the_status_line_and_removes_only_ours(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        path.write_text('{"model": "sonnet"}')
+        path.chmod(0o640)
+        self.setup_line()
+        self.assertEqual(self.settings(), {"model": "sonnet", "statusLine": {
+            "type": "command", "command": "ws statusline"}})
+        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        self.setup_line(remove=True)
+        self.assertEqual(self.settings(), {"model": "sonnet"})
+
+    def test_creates_missing_settings(self):
+        self.setup_line()
+        self.assertEqual((self.paths["claude"] / "settings.json").stat().st_mode & 0o777, 0o600)
+
+    def test_your_status_line_broken_json_and_links_are_kept(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        for text in ('{"statusLine": {"type": "command", "command": "mine"}}', "{broken", "[]"):
+            path.write_text(text)
+            self.assertIn("kept", self.setup_line())
+            self.setup_line(remove=True)
+            self.assertEqual(path.read_text(), text)
+        path.unlink()
+        target = self.base / "dotfiles.json"
+        target.write_text("{}")
+        path.symlink_to(target)
+        self.assertIn("link", self.setup_line())
+        self.assertEqual(target.read_text(), "{}")
+
+    def test_pipes_and_unfaithful_json_are_left_alone_without_blocking(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        os.mkfifo(path)
+        with self.assertRaises(OSError):
+            self.setup_line()
+        path.unlink()
+        for text in ('{"a": 1e400}', '{"a": NaN}', '{"a": 1, "a": 2}'):
+            path.write_text(text)
+            self.assertIn("kept", self.setup_line())
+            self.assertEqual(path.read_text(), text)
+        path.write_text('{"name": "café"}', encoding="utf-8")
+        self.setup_line()
+        self.assertIn("café", path.read_text(encoding="utf-8"))
+        os.link(path, self.base / "second")
+        self.assertIn("hard linked", self.setup_line(remove=True))
+
+    def test_a_script_path_with_spaces_and_quotes_gives_a_working_command(self):
+        folder = self.base / "o'brien apps"
+        folder.mkdir()
+        script = folder / "devmon.py"
+        script.write_text("")
+        env = {**os.environ, "HOME": str(self.base), "CLAUDE_CONFIG_DIR": str(self.paths["claude"])}
+        subprocess.run([sys.executable, "-B", SCRIPTS / "devmon.py", "configure-statusline", "--script", script],
+                       check=True, env=env, capture_output=True)
+        command = self.settings()["statusLine"]["command"]
+        self.assertEqual(shlex.split(command), ["/usr/bin/python3", "-I", str(script), "statusline"])
+
+    def test_the_offer_is_made_once_even_when_your_status_line_is_kept(self):
+        self.paths["claude"].mkdir()
+        path = self.paths["claude"] / "settings.json"
+        path.write_text('{"statusLine": {"command": "mine"}}')
+        self.setup_line(once=True)
+        path.write_text("{}")
+        self.setup_line(once=True)
+        self.assertEqual(self.settings(), {})
+
+    def test_a_deleted_status_line_is_not_offered_again(self):
+        self.setup_line(once=True)
+        (self.paths["claude"] / "settings.json").write_text("{}")
+        self.setup_line(once=True)
+        self.assertEqual(self.settings(), {})
 
 
 class FakeSystem(top.System):
@@ -357,6 +464,55 @@ class MonitorTests(Temporary):
         git.write_text("#" * top.GIT_FILE_LIMIT + '\n[remote "origin"]\n url = https://x/late.git\n')
         self.assertEqual(top.project_of(self.root / "alpha/checkout", self.root), (None, "clone"))
 
+    def test_containers_are_named_and_podman_is_asked_once(self):
+        system = FakeSystem(self.base, self.units)
+        calls = []
+        system.container_names = lambda: calls.append(1) or {"ab" * 6: "postgres-dev"}
+        collector = top.Collector(workspace, self.root, system, with_names=True)
+        collector.sample()
+        snapshot = collector.sample()
+        self.assertEqual((snapshot["containers"][0]["name"], len(calls)), ("postgres-dev", 1))
+        self.assertIn("postgres-dev", "\n".join(top.render(snapshot, None, [], devmon, NOW)))
+
+    def test_a_failing_podman_is_not_asked_on_every_refresh(self):
+        system = FakeSystem(self.base, self.units)
+        calls = []
+        system.container_names = lambda: calls.append(1)
+        collector = top.Collector(workspace, self.root, system, with_names=True)
+        for _ in range(3):
+            collector.sample()
+        self.assertEqual(len(calls), 1)
+        system.now += top.NAME_RETRY
+        collector.sample()
+        self.assertEqual(len(calls), 2)
+
+    def test_warning_agrees_with_the_displayed_figure(self):
+        found = [{"id": "claude", "tokens_today": None, "limits": {
+            "five_hour": devmon.window(94.6, NOW + 600, NOW), "weekly": devmon.window(79.5, NOW + 600, NOW)}}]
+        five, week = top.usage_lines(devmon, found, NOW)[:2]
+        self.assertTrue("5% left" in five and "at or below 5%" in five, five)
+        self.assertTrue("20% left" in week and "at or below 20%" in week, week)
+
+    def test_totals_never_ask_podman_and_list_tasks_only_on_request(self):
+        system = FakeSystem(self.base, self.units)
+        system.container_names = lambda: self.fail("podman was asked")
+        with patch.object(devmon, "providers", return_value=[]):
+            report = top.aggregate(workspace, devmon, self.root, system=system, pause=0, task_names=True)
+        self.assertEqual([task["name"] for task in report["active_tasks"]], ["alpha"])
+        self.assertNotIn("beta", json.dumps(report))
+
+    def test_meters_warn_in_text_and_colour_does_not_change_the_text(self):
+        found = [{"id": "claude", "tokens_today": None, "limits": {
+            "five_hour": devmon.window(96, NOW + 600, NOW), "weekly": devmon.window(85, NOW + 600, NOW)}}]
+        plain = top.usage_lines(devmon, found, NOW)
+        self.assertIn("4% left", plain[0])
+        self.assertIn("at or below 5%", plain[0])
+        self.assertIn("at or below 20%", plain[1])
+        painted = top.colorize(plain)
+        self.assertIn("\x1b[31m", painted[0])
+        self.assertIn("\x1b[33m", painted[1])
+        self.assertEqual([re.sub(r"\x1b\[[0-9;]*m", "", line) for line in painted], plain)
+
     def test_unlimited_containers_say_none(self):
         row = next(line for line in top.render(self.collect(), None, [], devmon, NOW) if "ab" * 6 in line)
         self.assertTrue(row.endswith("none"), row)
@@ -425,6 +581,7 @@ class PackagingTests(unittest.TestCase):
             self.assertIn(f'"{name}": REPO / "scripts/{name}"', controller)
             self.assertIn(f'"$assets/{name}"', provision)
         self.assertEqual(workspace.MONITOR_LIBRARY, Path("/usr/local/lib/devbox"))
+        self.assertIn("configure-statusline \\\n  --once --command '/usr/local/bin/ws statusline'", provision)
 
     def test_installed_command_name_loads_from_the_library(self):
         with tempfile.TemporaryDirectory() as temp:

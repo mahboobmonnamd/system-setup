@@ -63,6 +63,29 @@ class PagesTests(unittest.TestCase):
         for needle in ("devctl status", "ha name", "ws list", "clipboard"):
             self.assertTrue(any(needle in entry["text"].lower() for entry in entries), needle)
 
+    def test_ws_has_separate_navigation_and_search(self):
+        docs = ROOT / "docs"
+        index = (docs / "index.html").read_text()
+        self.assertIn("Workspace management (ws)", index)
+        self.assertIn('href="ws.html"', index)
+        self.assertIn("workspaces", Page(docs / "index.html").ids)
+        entries = json.loads((docs / "assets/search-index.json").read_text())
+        ws_entries = [entry for entry in entries if entry["url"].startswith("ws.html")]
+        for command in ("ws reopen", "ws sessions", "ws clean", "ws metrics"):
+            self.assertTrue(any(command in entry["text"].lower() for entry in ws_entries), command)
+
+    def test_maintenance_recovery_has_reference_and_search(self):
+        docs = ROOT / "docs"
+        page = Page(docs / "maintenance-recovery.html")
+        self.assertIn("why-it-is-called-recover", page.ids)
+        self.assertIn("recovery-versus-workspace-management", page.ids)
+        self.assertIn('href="maintenance-recovery.html"', (docs / "index.html").read_text())
+        self.assertIn('href="maintenance-recovery.html"', (docs / "ws.html").read_text())
+        entries = json.loads((docs / "assets/search-index.json").read_text())
+        recovery = [entry for entry in entries if entry["url"].startswith("maintenance-recovery.html")]
+        for command in ("devctl recover --terminate", "devctl recover --all", "ws stop"):
+            self.assertTrue(any(command in entry["text"].lower() for entry in recovery), command)
+
     def test_plain_command_reference_links_are_relative_to_the_published_site(self):
         docs = ROOT / "docs"
         text = (docs / "commands.md").read_text()

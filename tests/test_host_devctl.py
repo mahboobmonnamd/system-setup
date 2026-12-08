@@ -2,6 +2,7 @@ import contextlib
 import gzip
 import importlib.machinery
 import io
+import json
 import importlib.util
 import os
 import re
@@ -74,7 +75,7 @@ class HostPolicyTests(unittest.TestCase):
                 patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=7) as dispatch:
             self.assertEqual(self.vm.enter_shell(), 7)
         up.assert_not_called()
-        dispatch.assert_called_once_with("shell", [])
+        dispatch.assert_called_once_with("shell", [], admitted_uid="1001")
 
     def test_devshell_creates_guest_before_admission(self):
         with patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
@@ -82,17 +83,18 @@ class HostPolicyTests(unittest.TestCase):
         up.assert_called_once_with()
         dispatch.assert_called_once_with("shell", [])
 
-    def test_devshell_updates_outdated_guest_when_idle(self):
+    def test_devshell_requires_explicit_maintenance_when_running(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        with patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
-                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch", return_value=0) as dispatch:
-            self.assertEqual(self.vm.enter_shell(), 0)
-        up.assert_called_once_with()
-        dispatch.assert_called_once_with("shell", [])
+        with patch.object(self.vm, "require_ready", side_effect=devctl.HostError("security update pending")), \
+                patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch") as dispatch:
+            with self.assertRaisesRegex(devctl.HostError, "security update pending"):
+                self.vm.enter_shell()
+            up.assert_not_called()
+            dispatch.assert_not_called()
 
     def test_devshell_never_updates_over_active_session(self):
         self.vm.instance_dir.mkdir(mode=0o700)
-        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", side_effect=devctl.HostError("outdated")), \
+        with self.vm.lock("shell"), patch.object(self.vm, "require_ready", side_effect=devctl.GuestNotRunning("stopped")), \
                 patch.object(self.vm, "up") as up, patch.object(self.vm, "dispatch") as dispatch, \
                 patch.object(self.vm, "report_blocking_sessions") as report:
             with self.assertRaisesRegex(devctl.HostError, "No sessions were terminated"):
@@ -170,6 +172,42 @@ class HostPolicyTests(unittest.TestCase):
         run_agent.assert_called_once_with(
             ["/usr/local/bin/guest-workspace", "run", "feature", "--", "claude"], "1001", interactive=True)
 
+    def test_credential_refresh_uses_shared_admission_without_opening_shell(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with self.vm.lock("shell"), self.vm.lock("credentials"), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "prepare_credentials", return_value=2) as refresh, \
+                patch.object(self.vm, "run_agent") as run, \
+                patch.object(self.vm, "up") as up, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("credentials", ["refresh", "24"]), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        refresh.assert_called_once_with("1001", 24)
+        run.assert_not_called()
+        up.assert_not_called()
+        self.assertIn("24 hours", output.getvalue())
+
+    def test_credential_refresh_validates_override_and_sends_secret_only_on_stdin(self):
+        profiles = {"fixture": {"username": "fixture", "token": "github_pat_SYNTHETIC"}}
+        with patch.object(devctl, "credential_profiles", return_value=(profiles, None)), \
+                patch.object(self.vm, "lima") as lima:
+            self.assertEqual(self.vm.prepare_credentials("1001", 48), 1)
+            self.assertIn("--cache-hours", lima.call_args.args)
+            self.assertIn("48", lima.call_args.args)
+            self.assertNotIn("github_pat_SYNTHETIC", str(lima.call_args.args))
+            self.assertEqual(json.loads(lima.call_args.kwargs["input_bytes"]), profiles)
+            self.vm.prepare_credentials("1001")
+            self.assertNotIn("--cache-hours", lima.call_args.args)
+        self.assertEqual(devctl.parse_args(["credentials", "refresh", "--cache-hours", "48"]).args,
+                         ["refresh", "48"])
+        for args in (["credentials", "refresh", "--cache-hours", "0"],
+                     ["credentials", "refresh", "--cache-hours", "721"],
+                     ["credentials", "clear", "--cache-hours", "24"],
+                     ["credentials", "refresh", "owner"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                devctl.parse_args(args)
+
     def test_archive_writes_a_private_verified_file_and_never_overwrites(self):
         destination = self.scratch / "task.tar.gz"
         payload = gzip.compress(b"synthetic checkout")
@@ -214,33 +252,51 @@ class HostPolicyTests(unittest.TestCase):
         with patch.object(self.vm, "prepare_layout"), \
                 patch.object(self.vm, "state", return_value="Running"), \
                 patch.object(self.vm, "require_ready", side_effect=devctl.HostError("provision")), \
+                patch.object(self.vm, "guest_maintenance") as maintenance, \
                 patch.object(self.vm, "archive") as archive, \
                 patch.object(self.vm, "agent_uid", return_value="1001"):
             self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
         archive.assert_called_once_with("task", Path("/x"), "1001")
+        maintenance.assert_called_once_with()
 
-    def test_interrupted_first_creation_is_discarded_only_while_journalled(self):
+    def test_archive_refuses_concurrent_host_writer_and_guest_workload(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        for action in ("archive", "archive-all"):
+            with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
+                with self.vm.lock(action):
+                    self.fail("archive admitted concurrent writer")
+            with patch.object(self.vm, "prepare_layout"), \
+                    patch.object(self.vm, "state", return_value="Running"), \
+                    patch.object(self.vm, "guest_maintenance", side_effect=devctl.HostError("busy")), \
+                    patch.object(self.vm, "archive") as archive:
+                with self.assertRaisesRegex(devctl.HostError, "busy"):
+                    self.vm.dispatch(action, [], task="task")
+                archive.assert_not_called()
+
+    def test_interrupted_creation_preserves_existing_instance(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         with patch.object(self.vm, "lima") as lima:
-            self.vm.discard_unfinished_creation()
+            self.vm.check_unfinished_creation()
         lima.assert_not_called()
         journal = self.vm.root / "creating"
         journal.write_text("agent\n")
         journal.chmod(0o600)
-        with patch.object(self.vm, "lima") as lima, contextlib.redirect_stderr(io.StringIO()):
-            self.vm.discard_unfinished_creation()
-        lima.assert_called_once_with("delete", "--force", "agent")
-        self.assertFalse(journal.exists())
+        with patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "nothing was deleted"):
+                self.vm.check_unfinished_creation()
+        lima.assert_not_called()
+        self.assertTrue(journal.exists())
 
     def test_creation_stays_journalled_until_lima_finishes(self):
         failure = subprocess.CalledProcessError(1, ["limactl", "create"])
         with patch.object(self.vm, "lima", side_effect=failure), \
                 self.assertRaises(subprocess.CalledProcessError):
-            self.vm.create()
+            self.vm.create({"cpus": 5, "memory": 12, "disk": 90})
         self.assertTrue((self.vm.root / "creating").exists())
         with patch.object(self.vm, "lima") as lima:
-            self.vm.create()
-        self.assertEqual(lima.call_args.args, ("create", "--tty=false", "--name", "agent", "-"))
+            self.vm.create({"cpus": 5, "memory": 12, "disk": 90})
+        self.assertEqual(lima.call_args.args, ("create", "--tty=false", "--name", "agent",
+                                              "--cpus=5", "--memory=12", "--disk=90", "-"))
         self.assertEqual(lima.call_args.kwargs["input_bytes"], (ROOT / "vm/lima.yaml").read_bytes())
         self.assertFalse((self.vm.root / "creating").exists())
 
@@ -253,13 +309,91 @@ class HostPolicyTests(unittest.TestCase):
                         pass
         self.vm.root.chmod(0o700)
 
-    def test_start_needs_room_for_the_whole_guest(self):
+    def test_host_reserves_space_in_addition_to_disk_growth(self):
         with patch.object(devctl.shutil, "disk_usage") as disk_usage:
-            disk_usage.return_value.free = devctl.MINIMUM_FREE_GIB * devctl.GIB - 1
-            with self.assertRaisesRegex(devctl.HostError, "40 GiB"):
-                self.vm.require_headroom()
+            requested = 90 * devctl.GIB
+            disk_usage.return_value.free = requested + devctl.HOST_DISK_RESERVE_GIB * devctl.GIB - 1
+            with self.assertRaisesRegex(devctl.HostError, "110 GiB"):
+                self.vm.require_headroom(requested)
             disk_usage.return_value.free += 1
-            self.vm.require_headroom()
+            self.vm.require_headroom(requested)
+
+    def test_legacy_instance_is_not_admitted_with_new_template(self):
+        self.vm.require_template()
+        changed = self.scratch / "new-lima.yaml"
+        changed.write_bytes(self.vm.template.read_bytes() + b"\n# changed")
+        self.vm.template = changed
+        with self.assertRaisesRegex(devctl.HostError, "template changed"):
+            self.vm.require_template()
+        self.assertFalse((self.vm.root / "lima-template.sha256").exists())
+
+    def test_hardware_recommendation_for_24_gib_mac_and_one_tb_ssd(self):
+        from types import SimpleNamespace
+        disk = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(10, 24 * devctl.GIB, disk),
+                         {"cpus": 5, "memory": 12, "disk": 200})
+        smaller = SimpleNamespace(total=476 * devctl.GIB, free=300 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(8, 16 * devctl.GIB, smaller),
+                         {"cpus": 4, "memory": 8, "disk": 100})
+        larger = SimpleNamespace(total=1863 * devctl.GIB, free=1000 * devctl.GIB)
+        self.assertEqual(self.vm.recommended_size(10, 24 * devctl.GIB, larger)["disk"], 200)
+        disk.free = 77 * devctl.GIB
+        self.assertEqual(self.vm.recommended_size(8, 16 * devctl.GIB, disk),
+                         {"cpus": 4, "memory": 8, "disk": 50})
+
+    def test_auto_resize_applies_200_only_to_stopped_guest_and_never_shrinks(self):
+        from types import SimpleNamespace
+        filesystem = SimpleNamespace(total=931 * devctl.GIB, free=550 * devctl.GIB)
+        before = {"status": "Stopped", "cpus": 5, "memory": 12 * devctl.GIB, "disk": 90 * devctl.GIB}
+        after = {**before, "disk": 200 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", side_effect=[before, after]), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, filesystem)), \
+                patch.object(self.vm, "require_lima_version"), \
+                patch.object(self.vm, "require_headroom") as space, patch.object(self.vm, "lima") as lima:
+            self.vm.resize({}, True)
+        lima.assert_called_once_with("edit", "--tty=false", "--start=false", "--disk=200", "agent")
+        space.assert_called_once_with(110 * devctl.GIB)
+        larger = {**after, "disk": 250 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", return_value=larger), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, filesystem)), \
+                patch.object(self.vm, "lima") as lima:
+            self.vm.resize({}, True)
+        lima.assert_not_called()
+
+    def test_resize_refuses_running_vm_without_touching_limactl(self):
+        with patch.object(self.vm, "instance_info", return_value={"status": "Running"}), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "requires a stopped guest"):
+                self.vm.resize({"memory": 12}, False)
+        lima.assert_not_called()
+
+    def test_running_guest_overrides_are_never_applied_by_up(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(devctl.os, "access", return_value=True), patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "only for first creation"):
+                self.vm.up({"memory": 12})
+        lima.assert_not_called()
+
+    def test_explicit_resize_edits_only_selected_fields_and_never_starts(self):
+        before = {"status": "Stopped", "cpus": 4, "memory": 8 * devctl.GIB, "disk": 30 * devctl.GIB}
+        after = {**before, "memory": 12 * devctl.GIB, "disk": 90 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", side_effect=[before, after]), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, None)), \
+                patch.object(self.vm, "require_lima_version"), \
+                patch.object(self.vm, "require_headroom") as space, patch.object(self.vm, "lima") as lima:
+            self.vm.resize({"memory": 12, "disk": 90}, False)
+        lima.assert_called_once_with("edit", "--tty=false", "--start=false", "--memory=12", "--disk=90", "agent")
+        space.assert_called_once_with(60 * devctl.GIB)
+
+    def test_resize_refuses_disk_shrink_and_host_oversubscription(self):
+        instance = {"status": "Stopped", "cpus": 4, "memory": 8 * devctl.GIB, "disk": 90 * devctl.GIB}
+        with patch.object(self.vm, "instance_info", return_value=instance), \
+                patch.object(self.vm, "host_capacity", return_value=(10, 24 * devctl.GIB, None)), \
+                patch.object(self.vm, "lima") as lima:
+            for overrides, message in (({"disk": 80}, "shrink"), ({"memory": 24}, "RAM"), ({"cpus": 10}, "CPU")):
+                with self.subTest(overrides=overrides), self.assertRaisesRegex(devctl.HostError, message):
+                    self.vm.resize(overrides, False)
+        lima.assert_not_called()
 
     def test_an_earlier_disk_image_is_reported_and_left_alone(self):
         self.vm.earlier_image.write_bytes(b"earlier guest")
@@ -285,6 +419,117 @@ class HostPolicyTests(unittest.TestCase):
         for action in ("shell", "exec", "qualify", "archive"):
             with self.subTest(action=action), self.assertRaisesRegex(devctl.HostError, "not created"):
                 self.vm.dispatch(action, [])
+
+    def test_monitor_reconnect_selects_herdr_only_after_admission(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[]), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
+                patch.object(self.vm, "up") as up:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        dispatch.assert_called_once_with("reconnect", ["herdr"], admitted_uid="1001")
+        up.assert_not_called()
+        with patch.object(self.vm, "require_ready", side_effect=devctl.GuestNotRunning("stopped")), \
+                patch.object(self.vm, "up") as up:
+            with self.assertRaisesRegex(devctl.HostError, "stopped"):
+                self.vm.enter_shell(reconnect=True, choose_herdr=True)
+        up.assert_not_called()
+
+    def test_regular_herdr_reconnect_skips_individual_agent_picker_and_never_starts(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "herdr_targets", side_effect=AssertionError("agent picker")), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch, \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, herdr_browser=True), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["herdr"], admitted_uid="1001")
+        self.assertIn("regular Linux Herdr", output.getvalue())
+        self.assertTrue(devctl.parse_args(["reconnect", "--herdr-browser"]).herdr_browser)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["reconnect", "--herdr-browser", "--herdr"])
+        for error in (devctl.GuestNotRunning("stopped"), devctl.HostError("security update pending")):
+            with self.subTest(error=error), patch.object(self.vm, "require_ready", side_effect=error), \
+                    patch.object(self.vm, "dispatch") as dispatch, patch.object(self.vm, "up") as up:
+                with self.assertRaises(type(error)):
+                    self.vm.enter_shell(reconnect=True, herdr_browser=True)
+                dispatch.assert_not_called()
+                up.assert_not_called()
+
+    def test_direct_picker_reports_fallback_and_cancellation(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[]), \
+                patch.object(self.vm, "dispatch", return_value=0), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        self.assertIn("No running agent terminal IDs", output.getvalue())
+        row = dict(session="_review", terminal="term_ab", pane="w1:p1", provider="claude")
+        with patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "herdr_targets", return_value=[row]), \
+                patch("builtins.input", return_value=""), patch.object(self.vm, "dispatch") as dispatch, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, choose_herdr=True), 0)
+        dispatch.assert_not_called()
+        self.assertIn("cancelled", output.getvalue())
+
+    def test_exact_terminal_reconnect_allows_compatible_pending_update(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.assertEqual(self.vm.enter_shell(reconnect=True, terminal=("_review", "term_ab")), 0)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["terminal", "_review", "term_ab"], admitted_uid="1001")
+        self.assertEqual(devctl.parse_args(["reconnect", "--terminal=-dash:term_ab"]).terminal,
+                         ("-dash", "term_ab"))
+
+    def test_picker_uses_host_validated_direct_identity(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        row = dict(session="_review", terminal="term_ab", pane="w1:p1", provider="claude")
+        with patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(self.vm, "herdr_targets", return_value=[row]), \
+                patch("builtins.input", return_value="1"), \
+                patch.object(self.vm, "dispatch", return_value=0) as dispatch:
+            self.vm.enter_shell(reconnect=True, choose_herdr=True)
+        ready.assert_called_once_with(allow_pending=True)
+        dispatch.assert_called_once_with("reconnect", ["terminal", "_review", "term_ab"], admitted_uid="1001")
+
+    @unittest.skipUnless(shutil.which("zsh") and shutil.which("jq"), "zsh and jq required")
+    def test_herdr_picker_attaches_but_does_not_stop_or_open_unreachable_server(self):
+        bin_dir = self.scratch / "herdr-fixture"
+        bin_dir.mkdir()
+        herdr = bin_dir / "herdr"
+        herdr.write_text(
+            '#!/bin/sh\nif [ "$1" = session ]; then printf "%s\\n" "$FIXTURE"; '
+            'else printf "herdr %s\\n" "$*"; fi\n')
+        herdr.chmod(0o700)
+        picker = bin_dir / "fzf"
+        picker.write_text(
+            '#!/bin/sh\nfor arg in "$@"; do case "$arg" in *"session stop"*) exit 99;; esac; done\n'
+            "head -n 1\n")
+        picker.chmod(0o700)
+        source = ROOT / "stow/zsh/.config/zsh/functions.zsh"
+        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
+        args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
+        env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session=live client")
+        env["HERDR_SESSION"] = "inherited"
+        env["FIXTURE"] = '{"sessions":[{"name":"default","running":true,"default":true}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "herdr --session=default client")
+        env["FIXTURE"] = '{"sessions":[{"name":"lost","running":false,"connection_error":"offline"}]}'
+        result = subprocess.run(args, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unreachable", result.stderr)
+        self.assertFalse(result.stdout)
+        for fixture in ('{"sessions":[]}', '{"sessions":[{"name":"sleeping","running":false}]}'):
+            env["FIXTURE"] = fixture
+            result = subprocess.run(args, env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(result.stdout)
+
 
     def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
         if not shutil.which("stow"):
@@ -337,6 +582,183 @@ class HostPolicyTests(unittest.TestCase):
             with self.assertRaisesRegex(devctl.HostError, "malformed"):
                 self.vm.storage_status("1001")
 
+    def test_compatible_changes_reconnect_but_security_changes_cannot(self):
+        assets = self.vm.provision_assets()
+        stamp = self.vm.root / "provision.sha256"
+        original = self.vm.provision_digest(assets) + " " + self.vm.security_digest(assets)
+        devctl.record(stamp, original)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "ready_in_guest", return_value="1001") as admitted, \
+                patch.object(self.vm, "provision_assets", return_value=assets), \
+                contextlib.redirect_stderr(io.StringIO()) as diagnostics:
+            assets["workspace.py"] += b"\n# compatible"
+            self.assertEqual(self.vm.require_ready(allow_pending=True), "1001")
+            self.assertIn("Compatible guest update pending", diagnostics.getvalue())
+            admitted.assert_called_once()
+            assets["provision.sh"] += b"\n# critical"
+            with self.assertRaisesRegex(devctl.HostError, "security or infrastructure"):
+                self.vm.require_ready(allow_pending=True)
+            admitted.assert_called_once()
+            self.assertEqual(stamp.read_text().strip(), original)
+
+    def test_recovery_is_fixed_admin_operation_not_agent_admission(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "pending")
+        token = "123:00000000-1111-2222-3333-444444444444:765"
+        rows = [{"pid": 123, "ppid": 1, "name": "herdr\x1b[31m", "seconds": 30, "token": token},
+                {"pid": 456, "ppid": 123, "name": "rootless", "seconds": 1, "token": None}]
+        responses = [subprocess.CompletedProcess([], 0, json.dumps(rows).encode(), b""),
+                     subprocess.CompletedProcess([], 0, b"SIGTERM sent\n", b"")]
+        with self.vm.lock("shell"), self.vm.lock("recover"), \
+                patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_ready", side_effect=AssertionError("admission")), \
+                patch.object(self.vm, "prepare_credentials", side_effect=AssertionError("credentials")), \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                patch.object(self.vm, "lima", side_effect=responses) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("recover", []), 0)
+            self.assertEqual(self.vm.dispatch("recover", [token]), 0)
+        self.assertIn(token, output.getvalue())
+        self.assertIn("inspect only", output.getvalue())
+        self.assertNotIn("\x1b", output.getvalue())
+        for call, args in zip(lima.call_args_list, [[], [token]]):
+            self.assertEqual(call.args, tuple(self.vm.admin_args(
+                "/usr/bin/sudo", "-n", "/usr/bin/python3", "-I", "-c", devctl.RECOVERY_PROBE, *args)))
+            self.assertTrue(call.kwargs["capture_stderr"])
+        self.assertEqual(stamp.read_text().strip(), "pending")
+
+    def test_recovery_refuses_stopped_guest_and_invalid_target(self):
+        with patch.object(self.vm, "state", return_value="Stopped"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "running guest"):
+                self.vm.recover([])
+            lima.assert_not_called()
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "Invalid recovery target"):
+                self.vm.recover(["123; ls"])
+            lima.assert_not_called()
+
+    def test_recovery_cli_requires_exact_target_and_explicit_confirmation(self):
+        token = "123:00000000-1111-2222-3333-444444444444:765"
+        self.assertEqual(devctl.parse_args(["recover"]).args, [])
+        self.assertEqual(devctl.parse_args(["recover", "--terminate", token, "--confirm"]).args, [token])
+        self.assertEqual(devctl.parse_args(["recover", "--all", "--confirm"]).args, ["--all"])
+        for args in (["--terminate", token], ["--confirm"], ["--terminate", "123", "--confirm"],
+                     ["--all"], ["--all", "--terminate", token, "--confirm"]):
+            with self.subTest(args=args), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                devctl.parse_args(["recover", *args])
+
+    def test_bulk_recovery_signals_snapshotted_children_before_parents(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "pending")
+        def row(pid, ppid, token=True):
+            return {"pid": pid, "ppid": ppid, "name": "work", "seconds": 1,
+                    "token": f"{pid}:00000000-1111-2222-3333-444444444444:765" if token else None}
+        # The child PID is lower than its parent, so numeric sorting would be wrong.
+        rows = [row(100, 300), row(200, 1, False), row(300, 1), row(400, 100)]
+        with self.vm.lock("shell"), self.vm.lock("recover"), \
+                patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_ready", side_effect=AssertionError("admission")), \
+                patch.object(self.vm, "up", side_effect=AssertionError("up")), \
+                patch.object(self.vm, "prepare_credentials", side_effect=AssertionError("credentials")), \
+                patch.object(self.vm, "recovery_rows", side_effect=[rows, []]), \
+                patch.object(self.vm, "terminate_recovery_target") as term, \
+                patch.object(self.vm, "require_guest_idle") as idle, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(self.vm.dispatch("recover", ["--all"]), 0)
+        self.assertEqual([call.args[0] for call in term.call_args_list],
+                         [rows[3]["token"], rows[0]["token"], rows[2]["token"]])
+        idle.assert_called_once_with()
+        self.assertIn("No blocking guest workloads", out.getvalue())
+        self.assertEqual(stamp.read_text().strip(), "pending")
+
+    def test_bulk_recovery_does_not_chase_new_or_unsignalable_processes(self):
+        target = {"pid": 100, "ppid": 1, "name": "work", "seconds": 1,
+                  "token": "100:00000000-1111-2222-3333-444444444444:765"}
+        new = dict(target, pid=101, token="101:00000000-1111-2222-3333-444444444444:766")
+        inspect = dict(target, pid=102, token=None)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "recovery_rows", side_effect=[[target, inspect]] + [[new, inspect]] * 6), \
+                patch.object(self.vm, "terminate_recovery_target", side_effect=devctl.HostError("gone")) as term, \
+                patch.object(devctl.time, "sleep"), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaisesRegex(devctl.HostError, "Recovery incomplete"):
+                self.vm.recover(["--all"])
+        term.assert_called_once_with(target["token"])
+        self.assertIn(new["token"], out.getvalue())
+        self.assertIn("inspect only", out.getvalue())
+
+    def test_bulk_recovery_refuses_cyclic_snapshot_before_signaling(self):
+        rows = [{"pid": 100, "ppid": 101, "token": "target-a"},
+                {"pid": 101, "ppid": 100, "token": "target-b"}]
+        with patch.object(self.vm, "terminate_recovery_target") as term:
+            with self.assertRaisesRegex(devctl.HostError, "process tree"):
+                self.vm.recover_all(rows)
+        term.assert_not_called()
+
+    def test_recovery_cannot_race_host_lifecycle_mutation(self):
+        with self.vm.lock("up"), self.assertRaisesRegex(devctl.HostError, "active"):
+            with self.vm.lock("recover"):
+                pass
+
+    def test_compatible_refresh_does_not_execute_full_provisioning(self):
+        assets = self.vm.provision_assets()
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, self.vm.provision_digest(assets) + " " + self.vm.security_digest(assets))
+        assets["workspace.py"] += b"\n# compatible"
+        with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "ready_in_guest", return_value="1001"), \
+                patch.object(self.vm, "require_guest_idle"), patch.object(self.vm, "lima") as lima:
+            self.vm.provision()
+        script = lima.call_args.kwargs["input_bytes"]
+        self.assertIn(b"flock -nx 7", script)
+        self.assertIn(b"/usr/local/bin/guest-workspace", script)
+        self.assertNotIn(b'provision.sh"', script)
+        self.assertEqual(stamp.read_text().strip().split()[0], self.vm.provision_digest(assets))
+
+    def test_workload_racing_the_first_probe_preserves_old_stamp(self):
+        stamp = self.vm.root / "provision.sha256"
+        devctl.record(stamp, "old")
+        refusal = subprocess.CalledProcessError(75, ["limactl", "shell"])
+        with patch.object(self.vm, "require_guest_idle"), patch.object(self.vm, "lima", side_effect=refusal):
+            with self.assertRaisesRegex(devctl.HostError, "no changes applied"):
+                self.vm.provision()
+        self.assertEqual(stamp.read_text().strip(), "old")
+
+    def test_cli_help_has_workflow_and_subcommand_description(self):
+        for args, expected in ((["help"], "Typical workflow:"), (["help", "reconnect"], "never")):
+            with self.subTest(args=args), contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaises(SystemExit) as exit_code:
+                    devctl.parse_args(args)
+                self.assertEqual(exit_code.exception.code, 0)
+                if args[-1] == "reconnect":
+                    expected = "without updating"
+                self.assertIn(expected, output.getvalue())
+
+    def test_busy_guest_keeps_existing_stamp_and_refuses_provision(self):
+        stamp = self.vm.root / "provision.sha256"
+        stamp.write_text("previous")
+        stamp.chmod(0o600)
+        with patch.object(self.vm, "provision_assets", return_value={"provision.sh": b"new"}), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.provision()
+            lima.assert_not_called()
+        self.assertEqual(stamp.read_text(), "previous")
+
+    def test_busy_guest_refuses_ordinary_stop(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        with patch.object(self.vm, "state", return_value="Running"), \
+                patch.object(self.vm, "require_guest_idle", side_effect=devctl.HostError("busy")), \
+                patch.object(self.vm, "lima") as lima:
+            with self.assertRaisesRegex(devctl.HostError, "busy"):
+                self.vm.stop()
+            lima.assert_not_called()
+
     def test_failed_provision_cannot_admit_agent(self):
         with patch.object(self.vm, "state", return_value="Running"):
             with self.assertRaisesRegex(devctl.HostError, "provision"):
@@ -345,6 +767,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_provision_does_not_publish_before_guest_health_succeeds(self):
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "lima"), \
                 patch.object(self.vm, "ready_in_guest", side_effect=devctl.HostError("late failure")):
             with self.assertRaisesRegex(devctl.HostError, "late failure"):
@@ -358,6 +781,7 @@ class HostPolicyTests(unittest.TestCase):
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
         assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
+                patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "report_provision_failure"), \
                 patch.object(self.vm, "lima", side_effect=failure) as lima:
             with self.assertRaisesRegex(devctl.HostError, "timed out"):
@@ -585,6 +1009,195 @@ class HostPolicyTests(unittest.TestCase):
                 self.assertEqual(override.read_text(), setting + "\n")
                 if status:
                     self.assertIn(str(override), result.stderr)
+
+    def test_clipboard_image_uses_binary_guest_input_and_validated_path(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        data = devctl.PNG_HEADER + b"fixture"
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        with self.vm.lock("shell"), self.vm.lock("paste-image"), \
+                patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(devctl, "clipboard_png", return_value=data), \
+                patch.object(self.vm, "lima", return_value=subprocess.CompletedProcess([], 0, path + b"\n")) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(self.vm.dispatch("paste-image", []), 0)
+            self.assertEqual(lima.call_args.kwargs["input_bytes"], data)
+            self.assertEqual(printed.getvalue().strip(), path.decode())
+            lima.return_value.stdout = b"/etc/passwd"
+            with self.assertRaisesRegex(devctl.HostError, "invalid image path"):
+                self.vm.dispatch("paste-image", [])
+
+    def test_relay_stdin_png_uses_normal_admission_and_never_reads_host_clipboard(self):
+        from unittest.mock import Mock
+        self.vm.instance_dir.mkdir(mode=0o700)
+        data = devctl.PNG_HEADER + b"fixture"
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        stdin = Mock(buffer=io.BytesIO(data))
+        with patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001") as ready, \
+                patch.object(devctl.sys, "stdin", stdin), \
+                patch.object(devctl, "clipboard_png", side_effect=AssertionError("clipboard read")), \
+                patch.object(self.vm, "lima", return_value=subprocess.CompletedProcess([], 0, path)) as lima, \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(self.vm.dispatch("paste-image", ["stdin-png"]), 0)
+            ready.assert_called_once_with(allow_pending=True)
+            self.assertEqual(lima.call_args.kwargs["input_bytes"], data)
+            self.assertEqual(output.getvalue().strip(), path.decode())
+            lima.reset_mock()
+            stdin.buffer = io.BytesIO(b"not PNG")
+            with self.assertRaisesRegex(devctl.HostError, "Expected a PNG"):
+                self.vm.dispatch("paste-image", ["stdin-png"])
+            lima.assert_not_called()
+            ready.side_effect = devctl.HostError("security update pending")
+            stdin.buffer = io.BytesIO(data)
+            with self.assertRaisesRegex(devctl.HostError, "security update"):
+                self.vm.dispatch("paste-image", ["stdin-png"])
+            self.assertEqual(stdin.buffer.tell(), 0)
+            lima.assert_not_called()
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["paste-image", "--stdin-png", "--cmux"])
+
+    def test_direct_cmux_relay_requires_verified_connection(self):
+        from unittest.mock import Mock
+        clipboard, relay = Mock(), Mock()
+        with patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
+                patch.object(self.vm, "run_agent", return_value=7) as run:
+            clipboard.direct_connection.return_value = contextlib.nullcontext(None)
+            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 7)
+            run.assert_called_once_with(["codex"], "1001", interactive=True)
+            relay.run_pty.assert_not_called()
+            run.reset_mock()
+            clipboard.direct_connection.return_value = contextlib.nullcontext({"pid": 1})
+            relay.darwin_temp_root.return_value = self.scratch
+            relay.run_pty.return_value = 8
+            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 8)
+            run.assert_not_called()
+            self.assertEqual(relay.run_pty.call_args.args[0][0], devctl.LIMACTL)
+
+    def test_ordinary_cmux_shell_and_herdr_use_in_band_relay_without_direct_marker(self):
+        from unittest.mock import Mock
+        self.vm.instance_dir.mkdir(mode=0o700)
+        clipboard, relay = Mock(), Mock()
+        surface = "12345678-1234-1234-1234-123456789abc"
+        clipboard.foreground_connection.return_value = {"pid": 1}
+        relay.darwin_temp_root.return_value = self.scratch
+        relay.run_pty.return_value = 7
+        with patch.dict(os.environ, {"CMUX_SURFACE_ID": surface}), \
+                patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(self.vm, "sync_clock"), patch.object(self.vm, "prepare_credentials"), \
+                patch.object(self.vm, "run_agent") as plain:
+            for action, args in (("shell", []), ("reconnect", []), ("reconnect", ["herdr"])):
+                with self.subTest(action=action, args=args):
+                    self.assertEqual(self.vm.dispatch(action, args), 7)
+            self.assertEqual(relay.run_pty.call_count, 3)
+            clipboard.direct_connection.assert_not_called()
+            plain.assert_not_called()
+            clipboard.foreground_connection.return_value = None
+            plain.return_value = 8
+            self.assertEqual(self.vm.dispatch("shell", []), 8)
+            plain.assert_called_once()
+            self.assertEqual(relay.run_pty.call_count, 3)
+            clipboard.direct_connection.assert_not_called()
+
+    def test_linux_palette_uses_visible_commands_and_regular_herdr_option(self):
+        text = (ROOT / "stow/cmux/.config/cmux/cmux.json").read_text()
+        config = json.loads("\n".join(line for line in text.splitlines()
+                                        if not line.lstrip().startswith("//")))
+        actions = config["actions"]
+        browser = actions["linux-herdr-browser"]
+        self.assertEqual(browser["title"], "Open Linux Herdr (existing session)")
+        self.assertTrue(browser["command"].endswith("reconnect --herdr-browser"))
+        for key in ("reconnect-linux", "linux-herdr-browser", "linux-agent-terminal"):
+            self.assertEqual(actions[key]["target"], "newTabInCurrentPane")
+            self.assertFalse(actions[key]["command"].startswith("exec "))
+
+    def test_cmux_target_captured_before_lifecycle_admission(self):
+        from unittest.mock import Mock
+        helper = Mock()
+        events = []
+        helper.capture.side_effect = lambda root: events.append("capture") or ("original", "token")
+        def dispatch(*args, **kwargs):
+            events.append("dispatch")
+            self.assertEqual(kwargs["clipboard_target"], ("original", "token"))
+            return 0
+        with patch.object(devctl.platform, "system", return_value="Darwin"), \
+                patch.object(devctl.platform, "machine", return_value="arm64"), \
+                patch.object(devctl, "ManagedVM", return_value=self.vm), \
+                patch.object(devctl, "host_helper", return_value=helper), \
+                patch.object(self.vm, "dispatch", side_effect=dispatch):
+            self.assertEqual(devctl.main(["paste-image", "--cmux"]), 0)
+        self.assertEqual(events, ["capture", "dispatch"])
+
+    def test_cmux_clipboard_captures_before_transfer_and_validates_before_delivery(self):
+        self.vm.instance_dir.mkdir(mode=0o700)
+        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
+        from unittest.mock import Mock
+        helper = Mock()
+        events = []
+        helper.capture.side_effect = lambda root: events.append("capture") or ("surface", "generation")
+        helper.deliver.side_effect = lambda *args: events.append("deliver")
+        with patch.object(self.vm, "prepare_layout"), \
+                patch.object(self.vm, "require_ready", return_value="1001"), \
+                patch.object(devctl, "host_helper", return_value=helper), \
+                patch.object(devctl, "clipboard_png", side_effect=lambda: events.append("image") or b"png"), \
+                patch.object(self.vm, "lima", side_effect=lambda *args, **kwargs:
+                             events.append("transfer") or subprocess.CompletedProcess([], 0, path)):
+            target = helper.capture(self.vm.root)
+            self.vm.dispatch("paste-image", ["cmux"], clipboard_target=target)
+        self.assertEqual(events, ["capture", "image", "transfer", "deliver"])
+        helper.deliver.assert_called_once_with(self.vm.root, ("surface", "generation"), path.decode())
+
+    def test_clipboard_receiver_writes_private_unique_images_and_rejects_non_images(self):
+        import sys
+        # Use a fixture-specific directory instead of the real user's /tmp inbox.
+        receiver = devctl.CLIP_RECEIVER.replace('Path("/tmp")', f'Path({str(self.scratch)!r})')
+        import struct
+        import zlib
+        def chunk(kind, payload):
+            return (struct.pack(">I", len(payload)) + kind + payload
+                    + struct.pack(">I", zlib.crc32(kind + payload)))
+        data = (devctl.PNG_HEADER + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(b"\0" * 4)) + chunk(b"IEND", b""))
+        def receive(payload):
+            return subprocess.run([sys.executable, "-I", "-c", receiver], input=payload,
+                                  capture_output=True)
+        first = receive(data)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        path = Path(first.stdout.decode().strip())
+        self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertNotEqual(receive(data).stdout, first.stdout)
+        self.assertNotEqual(receive(b"text").returncode, 0)
+        self.assertNotEqual(receive(data[:-1]).returncode, 0)
+        invalid = (devctl.PNG_HEADER + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                   + chunk(b"IDAT", b"not a zlib stream") + chunk(b"IEND", b""))
+        self.assertNotEqual(receive(invalid).returncode, 0)
+        self.assertNotEqual(receive(data + b"a" * devctl.MAX_CLIP_IMAGE).returncode, 0)
+        self.assertEqual(len(list(path.parent.iterdir())), 2)
+        os.utime(path, (1, 1))
+        self.assertEqual(receive(data).returncode, 0)
+        self.assertFalse(path.exists())
+
+    def test_relay_clipboard_reads_raw_png_and_allows_text_only_sentinel(self):
+        data = devctl.PNG_HEADER + b"synthetic"
+        import base64
+        with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, base64.b64encode(data), b"")) as run:
+            self.assertEqual(devctl.clipboard_png(match_materialized=True), data)
+            self.assertIn("dataForType($.NSPasteboardTypePNG)", run.call_args.args[0][-1])
+            self.assertIn("if (true)", run.call_args.args[0][-1])
+            run.return_value.stdout = b"NO_IMAGE\n"
+            self.assertIsNone(devctl.clipboard_png(match_materialized=True))
+            with self.assertRaises(devctl.HostError):
+                devctl.clipboard_png()
+
+    def test_clipboard_host_rejects_non_png(self):
+        with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, b"dGV4dA==", b"")):
+            with self.assertRaisesRegex(devctl.HostError, "Expected a PNG"):
+                devctl.clipboard_png()
 
     def test_exec_requires_explicit_option_terminator(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):

@@ -50,7 +50,7 @@ Use `make work` **instead of** `make personal` on an approved company Mac. Perso
 
 ### Optional AI development toolkit
 
-See [AI toolkit](docs/ai-toolkit.md) for documentation MCP servers and opt-in code intelligence for Claude and Codex on the Mac or inside the guest. No custom skills or background services are installed.
+See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena and Graphify installation, optional documentation MCP servers, and explicit project activation. No custom skills or background services are installed.
 
 ### Optional Mac preferences
 
@@ -129,13 +129,15 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Isolated Linux agents (optional)
 
-Requires permission to run VMs, Rosetta and at least 40 GiB free. Guest allocation: 4 CPUs, 8 GiB RAM, 30 GiB disk. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm
+make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
 devshell
 ```
+
+Start the optional monitor with `open ~/Applications/DevMonitor.app`. Use `make monitor-status` on Mac or `ws top` in Linux for terminal monitoring. Update only the Mac app with `make monitor`; this never provisions the guest. See [DevMonitor](desktop/macos/README.md).
 
 Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
 
@@ -156,7 +158,7 @@ devctl credentials list
 devshell
 ```
 
-Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into eight-hour guest caches. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
+Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into seven-day, memory-only guest caches. Normal Mac reconnects and managed runs refresh them. The cache lifetime is independent of GitHub PAT expiry; it is lost on VM restart or cache-daemon exit. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
 
 Inside Linux:
 
@@ -191,10 +193,19 @@ On Codex 0.174.0, `Running without the shared background server: GCP sign-in req
 
 ### Renew expired credentials
 
+From a separate Mac terminal, refresh all enrolled owner caches without opening a guest shell, restarting agents or provisioning:
+
+```sh
+devctl credentials refresh                 # default: 7 days
+devctl credentials refresh --cache-hours 24 # optional: 1–720 hours for this refresh only
+```
+
+The next normal reconnect or managed run uses the seven-day default again. GitHub expiration and revocation still apply. The guest must be running and pass the usual security admission checks.
+
 | Symptom | Recovery |
 |---|---|
-| Guest GitHub cache expired (8 hours) | Open a new plain cmux tab on Mac and run `devshell`. This refreshes the shared guest caches from Keychain; existing sessions need not stop unless a provisioning update is required. |
-| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devshell`. This replaces that owner's token and preserves other profiles. |
+| Guest GitHub cache expired (7 days by default), or VM restarted | Run `devctl credentials refresh` from a separate Mac terminal. Existing agents need not stop; no provisioning occurs. |
+| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devctl credentials refresh`. This replaces that owner's token and preserves other profiles. |
 | GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
 | Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
 | Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |
@@ -260,7 +271,7 @@ ws start nerik feature-one
 ws run feature-one -- claude
 ```
 
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring). On the Mac, the [desktop monitor](desktop/macos/README.md) is an optional menu-bar widget for the same figures.
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 
@@ -271,6 +282,24 @@ module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: t
 
 No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](docs/agent-workflow.md).
 
+### Paste Mac screenshots into Linux agents
+
+**Use Cmd+V for both text and screenshots in regular Linux Herdr sessions.** No per-agent connection, macOS Shortcut, new Accessibility permission, or clipboard synchronization is required.
+
+1. From a Mac cmux shell, use your normal `devshell` followed by `hr` or `ha NAME`. Or choose **Open Linux Herdr (existing session)** in the cmux command palette (Cmd+Shift+P), which runs `devctl reconnect --herdr-browser` and opens the full-screen Herdr session without starting the VM or selecting an individual agent. If several sessions are running, choose the server; if only one is running, it opens directly.
+2. Navigate to Claude or Codex as usual in Herdr. Copy a screenshot (for example, macOS Control+Cmd+Shift+4) and press **Cmd+V**. The Mac-side relay recognizes a complete bracketed paste containing a fresh, matching cmux clipboard PNG, transfers its bytes through the normal guest admission checks, and replaces only that path with the guest image path. Normal text and terminal control bytes pass through. It never presses Enter; add your question and submit it yourself.
+3. In Codex, a supported pasted image should become an image attachment; Claude may display the guest path and can read the image by that path. Confirm the agent can describe an actual recognizable screenshot. A `/var/folders/.../clipboard-...png` path is a Mac-only image and has **not** been imported.
+
+Existing Mac-to-guest clients launched before this change must detach/reconnect their **client only** (in Herdr, Ctrl+B then Q; if returned to a guest shell, exit it and run `devshell` again). Do not stop the agent or VM. This is a host-only change and does not require `devctl up`. If the new palette action is missing, refresh linked settings with `make host-config` and reload cmux (Cmd+Shift+,).
+
+The relay is in-band on the original verified outer cmux PTY. It works when a normal guest shell subsequently enters Herdr. Subsequent keys from the same client wait behind the image paste; Herdr routes the paste to its focused pane in the usual way. Avoid changing the inner pane from a separate Herdr client while the transfer is in progress; the outer terminal is verified, but there is no atomic identity for the inner focused pane. Nested Mac multiplexers and connections that cannot verify their foreground cmux ownership do not enable the relay. Keep the terminal focused when connecting and approve existing cmux Automation if requested. Only single cmux-materialized PNG screenshots are supported; unsafe, stale or mismatched files are refused; arbitrary pasted file paths are not transferred.
+
+**Connect to Linux agent terminal (direct)** is an optional custom action from this repository. It opens a new cmux tab, lists detected agent terminal IDs, and attaches to the one you select without starting a new agent or taking over another client. If no agent terminal IDs are reported, it falls back to the regular Herdr server picker. The shell stays open after cancellation or error; to see diagnostics directly, run `devctl reconnect --herdr` in a Mac cmux shell. For the normal Herdr workflow, use the full-screen option above instead.
+
+For unsupported clipboard representations or an unverified connection, the explicit manual fallback is `devctl paste-image` in a separate Mac shell, followed by the Linux pathname in your agent prompt. Existing `devctl paste-image --cmux` shortcuts continue to require an explicit direct connection and refuse regular Herdr/shell surfaces; they are not needed for ordinary Cmd+V.
+
+Only an explicitly requested PNG (up to 20 MiB) is transferred into a private temporary guest directory outside repositories. It requires a running, admitted guest. No shared mounts, guest-to-host clipboard reads, continuous synchronization, or unrestricted cmux socket access are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; this is not guaranteed deletion. Verify on your Mac that both agents correctly describe a recognizable screenshot, not merely that the path appears.
+
 ## 6. Verify the restored setup
 
 - [ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.
@@ -278,13 +307,13 @@ No additional browser download is required for that channel. For macOS/iOS/Safar
 - [ ] Clipboard security checks, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
 - [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
 
-See [workflow qualification](docs/workflow-qualification.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
+See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. The [ws command reference](docs/ws.md) has its own workspace-management section in GitHub Pages. A green CI run does not replace these operator checks.
 
 ## 7. Maintenance and troubleshooting
 
 | Command (Mac) | Purpose |
 |---|---|
-| `devshell` | Start/update or reuse VM and enter Linux |
+| `devshell` | Enter Linux; reuse an admitted running guest or start a stopped one |
 | `devstatus` | VM readiness and storage |
 | `devctl logs` | Recent provisioning diagnostics |
 | `devqualify` | Security and tool smoke checks |
@@ -292,8 +321,8 @@ See [workflow qualification](docs/workflow-qualification.md) for detailed checks
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
 
-After pulling reviewed changes run `make host-config`, reload Zsh and enter `devshell` to apply provisioning changes. Configuration changes currently trigger full provisioning; unchanged ready guests reconnect directly. Do not discard dirty files or delete VM state to fix an installation error. Keep backups and consult [reset and recovery](docs/reset.md).
+After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](docs/maintenance-recovery.md) and [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
 
 ## References
 
-[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md)
+[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md) · [Optional MCP tools](docs/mcp.md)
