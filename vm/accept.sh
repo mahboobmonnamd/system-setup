@@ -36,6 +36,16 @@ sudo -n test ! -S /run/podman/podman.sock
 [[ $(stat -Lc '%u:%a' /usr/local/bin/{claude,codex,herdr,guest-workspace} | sort -u) == 0:755 ]]
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
+# Only the Lima guest gets this root-owned Codex default.
+[[ ! -L /etc/codex/config.toml && $(stat -c '%u:%g:%a' /etc/codex/config.toml) == 0:0:644 ]]
+run_agent test ! -w /etc/codex/config.toml
+run_agent test ! -w /etc/codex
+run_agent /usr/bin/python3 -I - <<'DEVBOX_CODEX_DEFAULT'
+import tomllib
+with open("/etc/codex/config.toml", "rb") as stream:
+    assert tomllib.load(stream) == {"sandbox_workspace_write": {"network_access": True}}
+DEVBOX_CODEX_DEFAULT
+
 run_agent herdr --version
 run_agent uv --version
 [[ $(stat -c '%u:%a' /usr/local/bin/{uv,ai-toolkit} | sort -u) == 0:755 ]]
@@ -107,17 +117,23 @@ trap cleanup_probe EXIT
 # shellcheck disable=SC2016
 run_agent systemd-run --user --wait --pipe --collect --quiet --unit="$probe_unit" \
   --property=Type=exec --property=ExitType=main --property=KillMode=control-group \
-  --property=TimeoutStopSec=15s --property=RuntimeMaxSec=130s \
+  --property=TimeoutStopSec=15s --property=RuntimeMaxSec=170s \
   /usr/bin/env -i HOME=/home/agent USER=agent LOGNAME=agent \
   PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" \
   CODEX_HOME="$probe_home" /bin/bash -ec '
     timeout 30 codex sandbox -- /usr/bin/true
+    timeout 35 codex -c "sandbox_mode=\"workspace-write\"" sandbox -- \
+      /usr/bin/curl -4 --fail --silent --show-error --connect-timeout 10 --max-time 30 \
+      --output /dev/null https://api.github.com/
+
     timeout 60 codex app-server daemon start
     timeout 30 codex app-server daemon stop
   ' </dev/null
 cleanup_probe
 trap - EXIT
 run_agent guest-workspace --help >/dev/null
+[[ $(stat -c '%u:%g:%a' /usr/local/bin/agent-capabilities) == 0:0:755 ]]
+run_agent agent-capabilities --local
 run_agent git --version
 run_agent cc --version
 # sudo -l may exit zero even when the user has no policy entries.
