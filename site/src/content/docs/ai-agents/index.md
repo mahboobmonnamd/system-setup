@@ -20,6 +20,7 @@ Sandboxed host agents are not equivalent to the isolated guest. The documented h
 - [Codex](codex/)
 - [Managed workspaces](workspaces/)
 - [Sessions and remote control](sessions/)
+- [Guest agent capabilities](capabilities/)
 - [Optional AI toolkit](toolkit/)
 
 Use standard agent permissions, review the diff and run project tests. A shared guest is one trust domain, not independent isolation for each task.

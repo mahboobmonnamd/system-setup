@@ -377,6 +377,7 @@ install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-work
 ln -sfn guest-workspace /usr/local/bin/workspace
 ln -sfn guest-workspace /usr/local/bin/ws
 install -o root -g root -m 0755 "$assets/ai_toolkit.sh" /usr/local/bin/ai-toolkit
+install -o root -g root -m 0755 "$assets/agent-capabilities.sh" /usr/local/bin/agent-capabilities
 install -d -o root -g root -m 0755 /usr/local/lib/devbox
 install -o root -g root -m 0644 "$assets/devmon.py" "$assets/devmon_top.py" /usr/local/lib/devbox/
 # Git and gh share owner-specific in-memory caches; no token is persisted here.
@@ -482,6 +483,24 @@ if result.returncode not in (0, 1):
 if shared not in result.stdout.splitlines():
     subprocess.run(["/usr/bin/git", "config", "--global", "--add", "include.path", shared], check=True)
 DEVBOX_DOTFILES
+# Lima-only Codex system default. Codex 0.174.0 loads /etc/codex/config.toml
+# below user, project and session overrides. Do not edit the agent's config.toml
+# or the native Mac template. The root-owned guest firewall remains authoritative.
+install -d -o root -g root -m 0755 /etc/codex
+cat > "$scratch/codex-system.toml" <<'DEVBOX_CODEX_SYSTEM'
+# Managed by system-setup: Lima guest default only.
+[sandbox_workspace_write]
+network_access = true
+DEVBOX_CODEX_SYSTEM
+if [[ -e /etc/codex/config.toml || -L /etc/codex/config.toml ]]; then
+  if [[ -L /etc/codex/config.toml || ! -f /etc/codex/config.toml ]] || \
+      ! cmp -s "$scratch/codex-system.toml" /etc/codex/config.toml; then
+    echo "Existing guest /etc/codex/config.toml differs; reconcile it before provisioning. Kept it unchanged." >&2
+    exit 1
+  fi
+fi
+install -o root -g root -m 0644 "$scratch/codex-system.toml" /etc/codex/config.toml
+
 # Codex 0.174.0 persists remote-control preference in daemon settings, not config.toml.
 # Seed only an absent preference; preserve explicit user opt-outs and updater settings.
 # Do not start/restart the daemon or pair devices during provisioning.

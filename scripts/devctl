@@ -68,6 +68,7 @@ ASSETS = {
     "github_credentials.py": REPO / "scripts/github_credentials.py",
     "nftables.conf": REPO / "vm/nftables.conf",
     "provision.sh": REPO / "vm/provision.sh",
+    "agent-capabilities.sh": REPO / "vm/agent-capabilities.sh",
     "herdr.toml": REPO / "stow/herdr/.config/herdr/config.toml",
     **{name: REPO / "agents/global" / name for name in (
         "install.py", "instructions.md",

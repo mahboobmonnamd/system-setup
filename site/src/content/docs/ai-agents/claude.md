@@ -21,3 +21,5 @@ Confirm a harmless request works and check `/model`. The managed guest defaults 
 Open Claude within the intended project checkout. A managed task can be launched through [ws](../workspaces/). Review project instructions, changes and tests before accepting results.
 
 For cloud work and teleport, see the [full agent workflow](../../reference/full/agent-workflow/#claude-cloud). For steering a running session, see [sessions and remote control](../sessions/).
+
+Compare [guest agent capabilities](../capabilities/) in actual sessions if GitHub or Herdr access differs.
