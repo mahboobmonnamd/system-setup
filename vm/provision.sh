@@ -520,8 +520,8 @@ as_agent /usr/local/bin/mise --version >/dev/null
 # Optional free tools: installation is user-owned, during the existing idle
 # provisioning gate only. A package outage must not make the development VM unusable.
 # MCP registration and indexing remain explicit user choices.
-# shellcheck disable=SC2016
 package=serena-agent==2.1.0
+# shellcheck disable=SC2016
 as_agent /bin/bash -c 'cd "$HOME" && exec /usr/bin/timeout --kill-after=15s 180s /usr/local/bin/uv tool install --python /usr/bin/python3 "$1"' toolkit "$package" ||
   echo "warning: optional toolkit install failed ($package); retry when idle" >&2
 as_agent /usr/local/bin/starship --version >/dev/null
