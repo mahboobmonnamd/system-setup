@@ -33,6 +33,13 @@ export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=blue,underline'
 # Optional ripgrep config (create ~/.config/ripgrep/config if you want one)
 [[ -f "$HOME/.config/ripgrep/config" ]] && export RIPGREP_CONFIG_PATH="$HOME/.config/ripgrep/config"
 
+# --- Managed Lima guest (Mac) ----------------------------------------------
+# Lets plain `limactl list` see the guest under ~/.devbox/lima. devctl ignores
+# this and sets its own environment; keep using devctl to start and stop it.
+if [[ $OSTYPE == darwin* && -z ${LIMA_HOME-} && -d $HOME/.devbox/lima ]]; then
+  export LIMA_HOME="$HOME/.devbox/lima"
+fi
+
 # --- PATH --------------------------------------------------------------------
 # Rust: brew's rustup is keg-only — its rustc/cargo proxies live here
 [[ -n "$HOMEBREW_PREFIX" && -d "$HOMEBREW_PREFIX/opt/rustup/bin" ]] && export PATH="$PATH:$HOMEBREW_PREFIX/opt/rustup/bin"

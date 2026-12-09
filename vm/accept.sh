@@ -45,11 +45,6 @@ if run_agent uv tool list | grep -F 'serena-agent v2.1.0' >/dev/null; then
 else
   echo "warning: optional pinned Serena not installed" >&2
 fi
-if run_agent uv tool list | grep -F 'graphifyy v0.9.126' >/dev/null; then
-  run_agent timeout 20 graphify --help >/dev/null || echo "warning: Graphify CLI check failed" >&2
-else
-  echo "warning: optional pinned Graphify not installed" >&2
-fi
 for tool in mise starship atuin zoxide yazi ya lazygit nvim bat eza; do
   run_agent "$tool" --version
 done
@@ -164,7 +159,7 @@ for family, protocol in ((socket.AF_PACKET, 3), (socket.AF_INET, socket.IPPROTO_
         pass
 PYTHON
 
-run_agent dig +time=4 +tries=2 +short @1.1.1.1 github.com A | grep -Eq '^[0-9.]+$'
+grep -Eq '^[0-9.]+$' < <(run_agent dig +time=4 +tries=2 +short @1.1.1.1 github.com A)
 run_agent curl -4 --fail --silent --show-error --connect-timeout 10 \
   --max-time 30 --output /dev/null https://api.github.com/
 

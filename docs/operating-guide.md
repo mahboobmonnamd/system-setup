@@ -166,19 +166,19 @@ Use `make guide` for the seven-day terminal exercises.
 
 ## Inspect the managed Lima VM (Mac terminal)
 
-Use `devctl status` for routine inspection and `devup`, `devshell`, and `devctl stop` for lifecycle operations. The managed instance is named `agent` and lives under `~/.devbox/lima/agent`, not the default `~/.lima` directory. Consequently, a plain `limactl list` can report no instances even when the managed guest is running. `lima list` is not the instance-list command.
+Use `devctl status` for routine inspection and `devup`, `devshell`, and `devctl stop` for lifecycle operations. The managed instance is named `agent` and lives under `~/.devbox/lima/agent`, not the default `~/.lima` directory. `lima list` is not the instance-list command.
 
-After loading the managed Zsh aliases, run `devlist` to list the managed VM. It is shorthand for the scoped `LIMA_HOME` command below; `limactl list` retains its normal behavior.
+On the Mac, the managed Zsh exports set `LIMA_HOME="$HOME/.devbox/lima"` when that directory exists and `LIMA_HOME` is not already set, so a plain `limactl list` (or `devlist`) shows the guest. To use another Lima home, set `LIMA_HOME` in `env.local.zsh`. Scripts and non-interactive shells do not load these exports.
 
 For read-only troubleshooting from a plain Mac terminal:
 
 ```sh
-LIMA_HOME="$HOME/.devbox/lima" limactl list
+limactl list
 ls -lah "$HOME/.devbox/lima/agent"
 du -sh "$HOME/.devbox"
 ```
 
-The environment assignment applies to that invocation only. Do not export it globally, create a default instance to fix an empty list, or bypass `devctl` for lifecycle operations. The wrapper also supplies a dedicated host-side `HOME` and controls provisioning. Inside `devshell`, `~` refers to the Linux user's home, not the Mac home. Exit the guest before running the host inspection commands; `exit` leaves the VM running. Use `devctl qualify` to check the guest contract; a running instance alone does not establish isolation.
+`devctl` ignores this variable and uses its own fixed environment. Use `limactl` only to inspect: do not create a default instance to fix an empty list, and do not start, stop, edit or open a shell on the guest with `limactl`, which bypasses `devctl`'s checks. The wrapper also supplies a dedicated host-side `HOME` and controls provisioning. Inside `devshell`, `~` refers to the Linux user's home, not the Mac home. Exit the guest before running the host inspection commands; `exit` leaves the VM running. Use `devctl qualify` to check the guest contract; a running instance alone does not establish isolation.
 
 ## Control and cleanup
 
