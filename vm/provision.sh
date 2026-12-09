@@ -520,11 +520,10 @@ as_agent /usr/local/bin/mise --version >/dev/null
 # Optional free tools: installation is user-owned, during the existing idle
 # provisioning gate only. A package outage must not make the development VM unusable.
 # MCP registration and indexing remain explicit user choices.
+package=serena-agent==2.1.0
 # shellcheck disable=SC2016
-for package in serena-agent==2.1.0 graphifyy==0.9.126; do
-  as_agent /bin/bash -c 'cd "$HOME" && exec /usr/bin/timeout --kill-after=15s 180s /usr/local/bin/uv tool install --python /usr/bin/python3 "$1"' toolkit "$package" ||
-    echo "warning: optional toolkit install failed ($package); retry when idle" >&2
-done
+as_agent /bin/bash -c 'cd "$HOME" && exec /usr/bin/timeout --kill-after=15s 180s /usr/local/bin/uv tool install --python /usr/bin/python3 "$1"' toolkit "$package" ||
+  echo "warning: optional toolkit install failed ($package); retry when idle" >&2
 as_agent /usr/local/bin/starship --version >/dev/null
 for tool in atuin zoxide yazi ya lazygit nvim bat eza; do
   as_agent "$tool" --version >/dev/null

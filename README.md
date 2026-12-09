@@ -50,7 +50,7 @@ Use `make work` **instead of** `make personal` on an approved company Mac. Perso
 
 ### Optional AI development toolkit
 
-See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena and Graphify installation, optional documentation MCP servers, and explicit project activation. No custom skills or background services are installed.
+See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena installation, optional documentation and memory MCP servers, and explicit project activation. No custom skills or background services are installed.
 
 ### Optional Mac preferences
 
