@@ -15,7 +15,7 @@ class ToolkitTests(unittest.TestCase):
         self.home = Path(temp.name)
         self.bin = self.home / "bin"
         self.bin.mkdir()
-        for name in ("claude", "codex", "uv"):
+        for name in ("claude", "codex", "uv", "mise"):
             path = self.bin / name
             path.write_text(
                 '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$HOME/calls"\n'
@@ -23,12 +23,15 @@ class ToolkitTests(unittest.TestCase):
             )
             path.chmod(0o700)
 
-    def run_tool(self, *args, get_status="1"):
+    def run_tool(self, *args, get_status="1", cwd=None):
+        env = {**os.environ, "HOME": str(self.home),
+               "PATH": str(self.bin) + ":/usr/bin:/bin", "GET_STATUS": get_status}
+        env["XDG_DATA_HOME"] = str(self.home / "ignored")  # Codex does not pass it on
+        for key in [k for k in env if k.startswith("GIT_")]:
+            env.pop(key)
         return subprocess.run(
             ["bash", str(ROOT / "scripts/ai_toolkit.sh"), *args],
-            env={**os.environ, "HOME": str(self.home),
-                 "PATH": str(self.bin) + ":/usr/bin:/bin", "GET_STATUS": get_status},
-            capture_output=True, text=True,
+            env=env, cwd=cwd, capture_output=True, text=True,
         )
 
     def calls(self):
@@ -50,13 +53,65 @@ class ToolkitTests(unittest.TestCase):
 
     def test_exact_versions_and_official_packages(self):
         self.assertEqual(self.run_tool("install", "serena", "1.5.3").returncode, 0)
-        self.assertEqual(self.run_tool("install", "graphify", "1.2.3").returncode, 0)
+        self.assertEqual(self.run_tool("install", "memory", "2.2.3").returncode, 0)
         self.assertEqual(self.calls(), [
-            "uv tool install serena-agent==1.5.3", "uv tool install graphifyy==1.2.3",
+            "uv tool install serena-agent==1.5.3",
+            "mise install node@24",
+            "mise exec node@24 -- npm install --prefix server --save-exact --no-fund --no-audit "
+            "@modelcontextprotocol/server-memory@2.2.3",
         ])
 
+    def test_memory_registration_preserves_existing(self):
+        script = str((ROOT / "scripts/ai_toolkit.sh").resolve())
+        self.assertEqual(self.run_tool("memory", "claude").returncode, 0)
+        self.assertEqual(self.run_tool("memory", "codex").returncode, 0)
+        self.assertEqual(self.run_tool("memory", "codex", get_status="0").returncode, 0)
+        self.assertEqual(self.calls(), [
+            "claude mcp get memory",
+            f"claude mcp add --scope user memory -- bash {script} memory-server",
+            "codex mcp get memory",
+            f"codex mcp add memory -- bash {script} memory-server",
+            "codex mcp get memory",
+        ])
+
+    def test_memory_server_uses_one_private_file_per_repository(self):
+        entry = (self.home / ".local/share/ai-toolkit/memory/server/node_modules"
+                 / "@modelcontextprotocol/server-memory/dist/index.js")
+        (self.bin / "mise").write_text('#!/bin/sh\nprintf "%s %s\\n" "$MEMORY_FILE_PATH" "$*" >> "$HOME/calls"\n')
+        outside = self.home / "outside"
+        outside.mkdir()
+        self.assertEqual(self.run_tool("memory-server", cwd=outside).returncode, 1)  # not installed
+        entry.parent.mkdir(parents=True)
+        entry.touch()
+        self.assertEqual(self.run_tool("memory-server", cwd=outside).returncode, 1)  # not a checkout
+        files = []
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        for name in ("app", "other"):
+            repo = self.home / name
+            subprocess.run([*git, "init", "-q", str(repo)], check=True, env=clean)
+            subprocess.run([*git, "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "x"],
+                           check=True, env=clean)
+            subprocess.run([*git, "-C", str(repo), "worktree", "add", "-q", str(self.home / f"{name}-wt")],
+                           check=True, env=clean)
+            (repo / "src").mkdir()
+            self.assertEqual(self.run_tool("memory-server", cwd=repo / "src").returncode, 0)
+            self.assertEqual(self.run_tool("memory-server", cwd=self.home / f"{name}-wt").returncode, 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), 4)
+        for call in calls:
+            path, args = call.split(" ", 1)
+            self.assertEqual(args, f"exec node@24 -- node {entry}")
+            files.append(Path(path))
+        self.assertEqual(files[0], files[1])
+        self.assertNotEqual(files[1], files[2])
+        self.assertTrue(files[0].name.startswith("app-") and files[0].suffix == ".jsonl")
+        self.assertEqual(files[0].parent, entry.parents[5] / "projects")
+        self.assertEqual(files[0].parent.stat().st_mode & 0o777, 0o700)
+
     def test_invalid_arguments_do_not_call_tools(self):
-        for args in [("install", "graphify", "latest"), ("install", "unknown", "1.2.3"),
+        for args in [("install", "memory", "latest"), ("install", "graphify", "1.2.3"),
+                     ("memory", "other"), ("memory",), ("memory-server", "extra"), ("install", "unknown", "1.2.3"),
                      ("docs", "claude", "unknown"), ("docs", "claude", "context7"), ("docs",), ("status", "extra")]:
             self.assertEqual(self.run_tool(*args).returncode, 2)
         self.assertFalse((self.home / "calls").exists())
@@ -67,24 +122,25 @@ class ToolkitTests(unittest.TestCase):
         make = (ROOT / "Makefile").read_text()
         self.assertIn('"ai_toolkit.sh": REPO / "scripts/ai_toolkit.sh"', devctl)
         self.assertIn('install_cli_archive uv', provision)
-        self.assertIn('serena-agent==2.1.0 graphifyy==0.9.126', provision)
+        self.assertIn('package=serena-agent==2.1.0', provision)
+        self.assertNotIn('graphify', provision + (ROOT / "vm/accept.sh").read_text())
         self.assertIn('as_agent /bin/bash -c', provision)
         self.assertIn('configure-statusline', provision)
         self.assertIn('flock --shared --nonblock', provision)
         self.assertNotIn('openaiDeveloperDocs', provision)
         self.assertIn('scripts/devctl exec -- /usr/local/bin/ai-toolkit', make)
 
-    def test_optional_install_failure_does_not_skip_second_package(self):
-        # Execute only the scoped install loop with a fake unprivileged launcher.
+    def test_optional_install_failure_is_only_a_warning(self):
+        # Execute only the scoped install step with a fake unprivileged launcher.
         provision = (ROOT / "vm/provision.sh").read_text()
-        start = provision.index("for package in serena-agent==")
-        end = provision.index("\ndone", start) + len("\ndone")
+        start = provision.index("package=serena-agent==")
+        end = provision.index("retry when idle\" >&2", start) + len("retry when idle\" >&2")
         loop = provision[start:end]
         result = subprocess.run(["bash", "-ec", "as_agent() { printf '%s\\n' \"${@: -1}\"; return 1; }\n" + loop],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stdout.splitlines(), ["serena-agent==2.1.0", "graphifyy==0.9.126"])
-        self.assertEqual(result.stderr.count("warning: optional toolkit install failed"), 2)
+        self.assertEqual(result.stdout.splitlines(), ["serena-agent==2.1.0"])
+        self.assertEqual(result.stderr.count("warning: optional toolkit install failed"), 1)
 
     def test_status_reports_failed_listing(self):
         path = self.bin / "claude"

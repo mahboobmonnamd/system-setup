@@ -5,7 +5,7 @@ sidebar:
   order: 6
 ---
 
-Serena and Graphify are optional local tools installed at the next explicit, idle guest provisioning. Installation does not automatically register integrations, index projects, install custom skills or start background services.
+Serena (semantic code navigation) is an optional local tool installed at the next explicit, idle guest provisioning. The MCP reference Memory server is a separate opt-in that keeps one private memory file per Git repository, shared by Claude and Codex. Installation does not automatically register integrations, index projects, install custom skills or start background services.
 
 Check the installed toolkit:
 
@@ -23,6 +23,6 @@ Native Mac use is separate and explicit. Use the [full toolkit instructions](../
 
 Only approve external documentation or MCP services permitted by project and employer policy. Queries can leave your machine; do not include secrets or private source. Review each integration, use the right project checkout and keep indexes separate from other projects.
 
-Do not enable both code-intelligence integrations by default; evaluate their actual benefit.
+Run Serena and the memory server only where they help a project, and keep their data per repository. Start the client inside a Git checkout: the memory server refuses to run elsewhere, and `claude mcp get memory` from your home folder shows only `CONNECTION_CLOSED`.
 
 See [optional MCP tools and memory guidance](../../reference/full/mcp/).

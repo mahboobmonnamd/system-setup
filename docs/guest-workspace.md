@@ -78,7 +78,7 @@ This refreshes the seven-day GitHub memory caches from Mac Keychain and attaches
 
 ### Optional AI tools
 
-See [AI toolkit](ai-toolkit.md). Pinned Serena and Graphify are installed during explicit guest maintenance. Check `ai-toolkit status`, then activate and run analysis inside the intended leased checkout. Keep indexes per checkout, not in the shared Git object store or a global memory database.
+See [AI toolkit](ai-toolkit.md). Pinned Serena is installed during explicit guest maintenance; the memory MCP is installed only on request. Check `ai-toolkit status`, then activate and run analysis inside the intended leased checkout. Keep indexes per checkout, not in the shared Git object store or a global memory database.
 
 ## 4. Inspect, stop and finish
 
