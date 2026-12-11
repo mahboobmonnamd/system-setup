@@ -107,7 +107,7 @@ nvim --version | head -n 1
 make check PROFILE=personal
 ```
 
-Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. For Node-based development use the project's reviewed mise configuration (`mise install`); optionally set a user default with `mise use --global node@24`. Repeat runtime installation separately in Linux when needed.
+Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 

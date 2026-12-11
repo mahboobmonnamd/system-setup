@@ -39,7 +39,7 @@ jobs:
         run: python3 -B -m unittest discover -s tests -p 'test_workspace.py' -k independent_tasks_run_concurrently_with_isolated_source -v
       - name: Check shell syntax and analysis
         run: |
-          scripts=(scripts/bootstrap.sh scripts/host_config.sh scripts/brew_add.sh scripts/brew_check.sh vm/accept.sh vm/provision.sh tests/recovery-macos.sh)
+          scripts=(scripts/bootstrap.sh scripts/host_config.sh scripts/brew_add.sh scripts/brew_check.sh scripts/native_runtimes.sh vm/accept.sh vm/provision.sh tests/recovery-macos.sh)
           for script in "${scripts[@]}"; do bash -n "$script"; done
           shellcheck "${scripts[@]}"
           python3 -c 'import ast; from pathlib import Path; ast.parse(Path("tests/live_vm.py").read_text())'
@@ -90,6 +90,16 @@ jobs:
           test -f "$home/.claude/rules/system-setup.md"
           test -f "$home/.codex/agents/architect.toml"
           HOME="$home" zsh -ic 'echo shell-ok'
+      - name: Verify fresh native toolchains and interactive shell
+        run: |
+          home="$RUNNER_TEMP/home"
+          export HOME="$home"
+          export XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache"
+          unset RUSTUP_HOME CARGO_HOME RUSTUP_TOOLCHAIN
+          bash scripts/native_runtimes.sh install
+          bash scripts/native_runtimes.sh install
+          make dev-check
+          zsh -ic 'cargo --version && rustc --version && node --version && npm --version && go version && python --version'
       - name: Check the installed tools
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
