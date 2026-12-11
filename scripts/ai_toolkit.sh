@@ -8,7 +8,7 @@ memory_home="$HOME/.local/share/ai-toolkit/memory"
 memory_entry="$memory_home/server/node_modules/@modelcontextprotocol/server-memory/dist/index.js"
 
 usage() {
-    echo "Usage: ai-toolkit docs <claude|codex> openai | install <serena|memory> <version> | memory <claude|codex> | status"
+    echo "Usage: ai-toolkit docs <claude|codex> openai | install <serena|memory> <version> | serena <claude|codex|cursor> | memory <claude|codex> | status"
 }
 
 case "${1:-}" in
@@ -47,6 +47,82 @@ case "${1:-}" in
                     --no-fund --no-audit "@modelcontextprotocol/server-memory@$3" ;;
             *) usage; exit 2 ;;
         esac ;;
+    serena)
+        # Read-only navigation: subagents share their parent's server, so an edit
+        # tool could write into a different worktree from the one they work in.
+        [[ $# == 2 ]] || { usage; exit 2; }
+        case "$2" in claude|codex|cursor) ;; *) usage; exit 2 ;; esac
+        bin=$(command -v serena) ||
+            { echo "Serena is not installed; run: ai-toolkit install serena VERSION" >&2; exit 1; }
+        context="$HOME/.serena/contexts/ai-toolkit-readonly.yml"
+        mkdir -p "${context%/*}"
+        cat >"$context" <<'YAML'
+# Written by ai-toolkit; local changes are replaced.
+description: Read-only code navigation, safe with worktrees and subagents
+prompt: |
+  Serena provides read-only, symbol-level code navigation for the checkout this
+  server was started in. Use it for symbols, definitions, implementations,
+  references and diagnostics, and edit with your normal tools. A subagent working
+  in another git worktree must use normal search there instead.
+excluded_tools:
+  - activate_project
+  - create_text_file
+  - read_file
+  - execute_shell_command
+  - find_file
+  - list_dir
+  - search_for_pattern
+  - replace_symbol_body
+  - insert_after_symbol
+  - insert_before_symbol
+  - replace_content
+  - replace_in_files
+  - rename_symbol
+  - safe_delete_symbol
+  - onboarding
+  - write_memory
+  - read_memory
+  - list_memories
+  - edit_memory
+  - delete_memory
+  - rename_memory
+tool_description_overrides: {}
+single_project: true
+structured_tool_output: false
+YAML
+        # "tools" overrides a global REPL setting, which would run Python code.
+        server_args=(--context "$context" --agent-interface tools --enable-web-dashboard false)
+        if [[ $2 != cursor ]]; then
+            if "$2" mcp get serena >/dev/null 2>&1; then
+                echo "serena already configured; leaving it unchanged (to replace it: $2 mcp remove serena)"
+            elif [[ $2 == claude ]]; then
+                claude mcp add --scope user serena -- "$bin" start-mcp-server --project-from-cwd "${server_args[@]}"
+            else
+                codex mcp add serena -- "$bin" start-mcp-server --project-from-cwd "${server_args[@]}"
+            fi
+        else
+            # Cursor does not start servers in the project directory, so each checkout
+            # names its folder in its own project file.
+            root=$(git rev-parse --show-toplevel 2>/dev/null) ||
+                { echo "serena cursor: run inside the project's Git checkout" >&2; exit 1; }
+            config="$root/.cursor/mcp.json"
+            if [[ -e $config || -L $config ]]; then
+                echo "$config exists; leaving it unchanged. Add a server that runs:" >&2
+                echo "$bin start-mcp-server --project \${workspaceFolder} ${server_args[*]}" >&2
+                exit 1
+            fi
+            mkdir -p "$root/.cursor"
+            # shellcheck disable=SC2016  # Cursor expands ${workspaceFolder} itself.
+            printf '{"mcpServers": {"serena": {"command": "%s", "args": ["start-mcp-server", "--project", "${workspaceFolder}", "--context", "%s", "--agent-interface", "tools", "--enable-web-dashboard", "false"]}}}\n' \
+                "$bin" "$context" >"$config"
+            # The file holds this machine's paths; keep it out of commits.
+            if ! git -C "$root" check-ignore -q .cursor/mcp.json; then
+                exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude)
+                mkdir -p "${exclude%/*}"
+                printf '\n/.cursor/mcp.json\n' >>"$exclude"
+            fi
+            echo "wrote $config"
+        fi ;;
     memory)
         # Registered once per client; memory-server picks a separate file per repository.
         [[ $# == 2 ]] || { usage; exit 2; }
