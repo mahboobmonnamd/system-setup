@@ -1,0 +1,124 @@
+"""Native runtime provisioning control-flow tests; real tools run in macOS CI."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+FAKE = r'''#!/bin/bash
+set -eu
+name=${0##*/}
+printf '%s %s\n' "$name" "$*" >> "$FAKE_LOG"
+case "$name" in
+  uname)
+    case "$1" in
+      -s) printf '%s\n' "${FAKE_OS:-Darwin}" ;;
+      -m) echo arm64 ;;
+    esac ;;
+  xcode-select) echo /Library/Developer/CommandLineTools ;;
+  brew) printf '%s\n' "$FAKE_PREFIX" ;;
+  rustup)
+    case "$1" in
+      toolchain)
+        if [[ $2 == list ]]; then
+          if [[ -f "$FAKE_STATE/rust" ]]; then
+            printf '%s (default)\n' "$(cat "$FAKE_STATE/rust")"
+          fi
+        elif [[ $2 == install ]]; then
+          [[ ${FAKE_FAIL_RUST:-0} != 1 ]]
+        fi ;;
+      default) printf '%s\n' "$2" > "$FAKE_STATE/rust" ;;
+      component) ;;
+    esac ;;
+  mise)
+    case "$1" in
+      ls)
+        for tool in "$@"; do :; done
+        if [[ -f "$FAKE_STATE/$tool" ]]; then
+          cat "$FAKE_STATE/$tool"
+        fi ;;
+      use)
+        request=$3
+        printf '%s\n' "$request" > "$FAKE_STATE/${request%@*}" ;;
+      install) ;;
+      *) exit 9 ;;
+    esac ;;
+esac
+'''
+
+
+class NativeRuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.state = self.root / "state"
+        self.state.mkdir()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.log = self.root / "commands"
+        for name in ("uname", "xcode-select", "brew", "rustup", "mise"):
+            path = self.bin / name
+            path.write_text(FAKE)
+            path.chmod(0o755)
+
+    def run_script(self, **overrides):
+        env = {
+            **os.environ,
+            "HOME": str(self.root),
+            "PATH": f"{self.bin}:/usr/bin:/bin",
+            "FAKE_PREFIX": str(self.root),
+            "FAKE_STATE": str(self.state),
+            "FAKE_LOG": str(self.log),
+            **overrides,
+        }
+        return subprocess.run(
+            ["bash", str(ROOT / "scripts/native_runtimes.sh"), "install"],
+            cwd=self.root, env=env, text=True, capture_output=True, timeout=20,
+        )
+
+    def calls(self):
+        return self.log.read_text().splitlines()
+
+    def test_fresh_install_and_repeat_preserve_defaults(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for expected in (
+            "rustup default stable",
+            "mise use --global node@24",
+            "mise use --global go@latest",
+            "mise use --global python@3.13",
+        ):
+            self.assertIn(expected, self.calls())
+        self.log.unlink()
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(any(c.startswith(("rustup default", "mise use"))
+                             for c in self.calls()))
+        self.assertIn("mise install node", self.calls())
+
+    def test_existing_rust_and_mise_defaults_not_replaced(self):
+        (self.state / "rust").write_text("1.85.0-aarch64-apple-darwin")
+        (self.state / "node").write_text("node@22")
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("rustup component add --toolchain 1.85.0-aarch64-apple-darwin clippy rustfmt",
+                      self.calls())
+        self.assertNotIn("mise use --global node@24", self.calls())
+        self.assertEqual((self.state / "node").read_text(), "node@22")
+
+    def test_linux_is_rejected_before_installation(self):
+        result = self.run_script(FAKE_OS="Linux")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.calls(), ["uname -s"])
+
+    def test_rust_install_failure_stops_provisioning(self):
+        result = self.run_script(FAKE_FAIL_RUST="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any(c.startswith("mise use") for c in self.calls()))
+
+
+if __name__ == "__main__":
+    unittest.main()
