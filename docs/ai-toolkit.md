@@ -99,6 +99,15 @@ settings are written to `~/.serena/contexts/ai-toolkit-readonly.yml`. An existin
 `serena` entry is left unchanged; remove it first to replace it. For Cursor the
 command writes `.cursor/mcp.json` in the checkout and excludes it from Git.
 
+**Limit:** a checkout's own `.serena/project.yml` or `project.local.yml` is
+applied last. `agent_interface: repl`, `included_optional_tools` or
+`fixed_tools` there can bring back code execution or editing. Check those keys
+before using Serena in a repository you did not write.
+
+Serena creates `.serena/` in each checkout it opens. The tracked global Git
+ignore (`make stow`) hides it; without that, add `.serena/` to
+`~/.config/git/ignore`.
+
 Claude and Codex serve the checkout the session started in, including a linked
 worktree. Subagents share that server, so one working in a different worktree
 must use normal search there. Each session starts its own language server, which

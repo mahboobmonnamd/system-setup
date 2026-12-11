@@ -90,8 +90,22 @@ tool_description_overrides: {}
 single_project: true
 structured_tool_output: false
 YAML
-        # "tools" overrides a global REPL setting, which would run Python code.
-        server_args=(--context "$context" --agent-interface tools --enable-web-dashboard false)
+        # A mode is applied after Serena's base modes, so it also removes tools that
+        # the JetBrains backend or a mode would add back to the context's list.
+        mode="$HOME/.serena/modes/ai-toolkit-readonly.yml"
+        mkdir -p "${mode%/*}"
+        {
+            printf '%s\n' '# Written by ai-toolkit; local changes are replaced.' \
+                'name: ai-toolkit-readonly' 'description: No editing or code execution' \
+                'prompt: ""' 'excluded_tools:'
+            sed -n '/^excluded_tools:/,/^tool_description_overrides:/s/^  - /  - /p' "$context"
+            printf '  - %s\n' delete_lines replace_lines insert_at_line serena_repl \
+                jet_brains_rename jet_brains_move jet_brains_safe_delete \
+                jet_brains_inline_symbol jet_brains_debug
+        } >"$mode"
+        # "tools" and "LSP" override global settings; "repl" would run Python code.
+        server_args=(--context "$context" --add-mode "$mode" --language-backend LSP
+            --agent-interface tools --enable-web-dashboard false)
         if [[ $2 != cursor ]]; then
             if "$2" mcp get serena >/dev/null 2>&1; then
                 echo "serena already configured; leaving it unchanged (to replace it: $2 mcp remove serena)"
@@ -106,15 +120,18 @@ YAML
             root=$(git rev-parse --show-toplevel 2>/dev/null) ||
                 { echo "serena cursor: run inside the project's Git checkout" >&2; exit 1; }
             config="$root/.cursor/mcp.json"
-            if [[ -e $config || -L $config ]]; then
-                echo "$config exists; leaving it unchanged. Add a server that runs:" >&2
+            if [[ -e $config || -L $config || -L $root/.cursor ]]; then
+                echo "$config exists or is behind a link; leaving it unchanged. Add a server that runs:" >&2
                 echo "$bin start-mcp-server --project \${workspaceFolder} ${server_args[*]}" >&2
                 exit 1
             fi
+            if [[ $bin$context$mode == *[\"\\]* ]]; then
+                echo "serena cursor: a quote or backslash in a path cannot be written to JSON" >&2; exit 1
+            fi
             mkdir -p "$root/.cursor"
             # shellcheck disable=SC2016  # Cursor expands ${workspaceFolder} itself.
-            printf '{"mcpServers": {"serena": {"command": "%s", "args": ["start-mcp-server", "--project", "${workspaceFolder}", "--context", "%s", "--agent-interface", "tools", "--enable-web-dashboard", "false"]}}}\n' \
-                "$bin" "$context" >"$config"
+            printf '{"mcpServers": {"serena": {"command": "%s", "args": ["start-mcp-server", "--project", "${workspaceFolder}", "--context", "%s", "--add-mode", "%s", "--language-backend", "LSP", "--agent-interface", "tools", "--enable-web-dashboard", "false"]}}}\n' \
+                "$bin" "$context" "$mode" >"$config"
             # The file holds this machine's paths; keep it out of commits.
             if ! git -C "$root" check-ignore -q .cursor/mcp.json; then
                 exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude)

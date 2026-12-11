@@ -77,7 +77,9 @@ class ToolkitTests(unittest.TestCase):
 
     def serena_args(self):
         context = self.home / ".serena/contexts/ai-toolkit-readonly.yml"
-        return f"--context {context} --agent-interface tools --enable-web-dashboard false"
+        mode = self.home / ".serena/modes/ai-toolkit-readonly.yml"
+        return (f"--context {context} --add-mode {mode} --language-backend LSP "
+                "--agent-interface tools --enable-web-dashboard false")
 
     def fake_serena(self):
         path = self.bin / "serena"
@@ -103,6 +105,9 @@ class ToolkitTests(unittest.TestCase):
         context = (self.home / ".serena/contexts/ai-toolkit-readonly.yml").read_text()
         for tool in ("replace_symbol_body", "rename_symbol", "execute_shell_command", "write_memory"):
             self.assertIn(f"  - {tool}\n", context)
+        mode = (self.home / ".serena/modes/ai-toolkit-readonly.yml").read_text()
+        for tool in ("replace_symbol_body", "write_memory", "serena_repl", "jet_brains_rename"):
+            self.assertIn(f"  - {tool}\n", mode)
 
     def test_serena_cursor_writes_an_untracked_project_file(self):
         serena = self.fake_serena()
@@ -121,6 +126,11 @@ class ToolkitTests(unittest.TestCase):
         status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
                                 check=True, env=clean, capture_output=True, text=True)
         self.assertEqual(status.stdout, "")
+        linked = self.home / "linked"
+        subprocess.run(["git", "init", "-q", str(linked)], check=True, env=clean)
+        (linked / ".cursor").symlink_to(outside)
+        self.assertEqual(self.run_tool("serena", "cursor", cwd=linked).returncode, 1)
+        self.assertEqual(list(outside.iterdir()), [])
         config.write_text("mine")
         self.assertEqual(self.run_tool("serena", "cursor", cwd=repo).returncode, 1)
         self.assertEqual(config.read_text(), "mine")

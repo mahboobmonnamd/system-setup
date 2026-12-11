@@ -3,6 +3,9 @@
 # Keep this to machine/OS/editor junk only — project-specific ignores belong
 # in each project's own .gitignore so teammates get them too.
 
+# Serena's per-checkout project data
+.serena/
+
 # Claude Code local settings
 **/.claude/settings.local.json
 
