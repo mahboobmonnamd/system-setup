@@ -654,7 +654,7 @@ class ManagedVM:
                     self.lifecycle_busy = True
                 yield
             return
-        if action not in {"up", "stop", "archive", "archive-all", "resize"}:
+        if action not in {"up", "stop", "archive", "archive-all", "pull-dir", "resize"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
                 with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
@@ -1346,6 +1346,42 @@ class ManagedVM:
             checksum.update(block)
         return checksum.hexdigest()
 
+    def pull(self, source, destination, uid, *, directory=False):
+        """Retrieve explicit guest data as the unprivileged agent, never unpack on host."""
+        if not source.startswith("/") or "\x00" in source:
+            raise HostError("Specify an absolute guest path.")
+        if directory:
+            command = ["/bin/tar", "-czf", "-", "-C", source, "--", "."]
+        else:
+            # Refuse devices, pipes and final symlinks. Report changes during the copy.
+            reader = (
+                "import os, stat, sys, shutil\n"
+                "fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)\n"
+                "with os.fdopen(fd, 'rb') as f:\n"
+                "    before = os.fstat(f.fileno())\n"
+                "    if not stat.S_ISREG(before.st_mode): raise ValueError('not a regular file')\n"
+                "    shutil.copyfileobj(f, sys.stdout.buffer)\n"
+                "    after = os.fstat(f.fileno())\n"
+                "    if (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):\n"
+                "        raise ValueError('file changed during copy')\n"
+            )
+            command = ["/usr/bin/python3", "-I", "-c", reader, source]
+        with self.new_private_file(destination) as output:
+            if self.stream_agent(command, uid, output, b""):
+                raise HostError("Guest transfer failed. No destination file was kept.")
+            checksum = self.file_checksum(output)
+            if directory:
+                output.seek(0)
+                try:
+                    with gzip.GzipFile(fileobj=output, mode="rb") as archive:
+                        if not archive.read(1):
+                            raise HostError("Empty directory archive.")
+                        while archive.read(1 << 20):
+                            pass
+                except (OSError, EOFError, zlib.error) as exc:
+                    raise HostError("Damaged directory archive. No destination file was kept.") from exc
+        print(f"Copied to {destination}\nSHA-256 {checksum}")
+
     def archive(self, task, destination, uid):
         """Copy one closed task to a new private host file without unpacking it."""
         exporter = ["export-all"] if task is None else ["export", task]
@@ -1635,6 +1671,16 @@ print(*map(int, subprocess.check_output(
             with self.guest_maintenance():
                 self.archive(task, destination, self.agent_uid())
             return 0
+        if action in {"pull-file", "pull-dir"}:
+            # Same recovery-only transport as archive, never starts or provisions a guest.
+            if self.state() != "Running":
+                raise HostError("The managed guest is stopped. Run devctl up.")
+            if action == "pull-dir":
+                with self.guest_maintenance():
+                    self.pull(args[0], destination, self.agent_uid(), directory=True)
+            else:
+                self.pull(args[0], destination, self.agent_uid())
+            return 0
         uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets", "credentials"})
         if action == "herdr-targets":
             print(json.dumps(self.herdr_targets(uid)))
@@ -1708,6 +1754,8 @@ Typical workflow:
   devctl sizing                  Inspect host recommendation and current allocation
   devctl resize --auto           Apply recommendation only to a stopped guest
   devctl archive-all backup.tgz   Back up idle workspaces; save the printed SHA-256
+  devctl pull-file PATH NEW_FILE  Copy one guest file to Mac without Git
+  devctl pull-dir PATH NEW_TGZ    Archive an idle guest directory to Mac
 
 Use devctl COMMAND --help for details. Host app updates do not use devctl.
 """
@@ -1783,6 +1831,11 @@ def parse_args(argv):
     archive.add_argument("task", type=task_name)
     archive.add_argument("destination", type=Path)
     command_parser("archive-all", help="export all managed workspaces and shared Git data").add_argument("destination", type=Path)
+    for action, description in (("pull-file", "copy one regular guest file to a new Mac file"),
+                                ("pull-dir", "archive an idle guest directory into a new Mac gzip tar")):
+        transfer = command_parser(action, help=description)
+        transfer.add_argument("source", metavar="ABSOLUTE_GUEST_PATH")
+        transfer.add_argument("destination", type=Path)
     execute = command_parser("exec", usage="devctl exec -- COMMAND [ARG ...]",
                                      help="run a command with streams passed through unchanged")
     execute.add_argument("args", nargs=argparse.REMAINDER)
@@ -1816,6 +1869,10 @@ def parse_args(argv):
             credentials.error("--cache-hours requires refresh and a value from 1 to 720")
         if parsed.operation == "refresh":
             parsed.args = ["refresh"] + ([str(parsed.cache_hours)] if parsed.cache_hours is not None else [])
+    if parsed.action in {"pull-file", "pull-dir"}:
+        if not parsed.source.startswith("/"):
+            parser.error("transfer requires an absolute guest path")
+        parsed.args = [parsed.source]
     if parsed.action == "exec":
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")

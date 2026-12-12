@@ -53,6 +53,13 @@ class WorkspaceFixture(unittest.TestCase):
         return Path(self.cli("start", self.repo, task))
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_path_resolves_existing_checkout_only(self):
+        checkout = self.start()
+        self.assertEqual(self.cli('path', 'task'), str(checkout))
+        self.cli('path', 'missing', success=False)
+        self.cli('path', '../escape', success=False)
+
+
     def test_export_all_preserves_shared_objects_and_dirty_worktrees(self):
         self.cli("register", "project", self.repo)
         first = Path(self.cli("start", "project", "first"))

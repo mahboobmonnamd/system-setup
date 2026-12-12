@@ -309,6 +309,10 @@ Only an explicitly requested PNG (up to 20 MiB) is transferred into a private te
 
 See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. The [ws command reference](docs/ws.md) has its own workspace-management section in GitHub Pages. A green CI run does not replace these operator checks.
 
+## Copy files from Linux to the Mac
+
+From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Use `devctl exec -- ws path TASK` to locate a managed checkout; for linked Git worktrees use `devctl archive-all` to preserve their shared Git metadata. See [workspace recovery](docs/guest-workspace.md) and [shared workspace proposal](docs/shared-workspaces.md).
+
 ## 7. Maintenance and troubleshooting
 
 | Command (Mac) | Purpose |

@@ -1010,6 +1010,7 @@ def parse_args():
     clean_parser = command_parser("clean", help="remove caches of released tasks; checkouts stay")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     command_parser("list", help="show tasks, their state and checkout paths")
+    command_parser("path", help="print a managed task checkout path").add_argument("task", type=task_id)
     command_parser("export-all", help="export all managed tasks and shared Git objects together")
     restore_parser = command_parser("restore", help="verify and extract into a new --root directory")
     restore_parser.add_argument("archive", type=Path)
@@ -1061,6 +1062,10 @@ def main():
                 return start(args, root, root_fd)
             if args.action == "list":
                 return list_tasks(root, root_fd)
+            if args.action == "path":
+                with directory(args.task, root_fd) as task, directory("checkout", task):
+                    print(root / args.task / "checkout")
+                return 0
             if args.action == "export-all":
                 return export_all(root, root_fd)
             if args.action == "repair-all":

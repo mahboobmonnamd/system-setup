@@ -236,6 +236,36 @@ class HostPolicyTests(unittest.TestCase):
                     self.vm.archive("task", self.scratch / name, "1001")
                 self.assertFalse((self.scratch / name).exists())
 
+    def test_pull_file_preserves_bytes_and_never_overwrites(self):
+        destination = self.scratch / "generated.pdf"
+        payload = b"\x00binary\xff"
+        def stream(args, uid, output, input_bytes):
+            self.assertEqual(args[-1], "/home/agent/Developer/report.pdf")
+            self.assertEqual(uid, "1001")
+            output.write(payload)
+            return 0
+        with patch.object(self.vm, "stream_agent", side_effect=stream):
+            self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+            with self.assertRaises(FileExistsError):
+                self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+        self.assertEqual(destination.read_bytes(), payload)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        failed = self.scratch / "failed"
+        with patch.object(self.vm, "stream_agent", return_value=1):
+            with self.assertRaisesRegex(devctl.HostError, "transfer failed"):
+                self.vm.pull("/home/agent/file", failed, "1001")
+        self.assertFalse(failed.exists())
+        self.assertFalse(failed.with_name("failed.partial").exists())
+
+    def test_pull_dir_requires_idle_and_absolute_path(self):
+        with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
+            with self.vm.lock("pull-dir"):
+                self.fail("directory transfer admitted concurrent writer")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["pull-file", "relative", "out"])
+        parsed = devctl.parse_args(["pull-dir", "/home/agent/Developer/project", "out.tgz"])
+        self.assertEqual(parsed.args, ["/home/agent/Developer/project"])
+
     def test_sessions_cannot_start_while_a_forced_stop_runs(self):
         with self.vm.lock("stop", force=True):
             with self.assertRaisesRegex(devctl.HostError, "active"):
