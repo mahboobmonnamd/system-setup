@@ -115,36 +115,36 @@ printf '%s\n' "$uid"
 
 # Shared mode explicitly admits one writable mount and read-only Rosetta only.
 SHARED_ADMISSION = r"""
-[[ $(cat /var/lib/devbox/workspace-mode) == shared ]]
-[[ $(stat -c '%u:%g:%a' /var/lib/devbox/workspace-mode) == 0:0:644 ]]
-[[ -f /var/lib/devbox/shared-mount-tag && ! -L /var/lib/devbox/shared-mount-tag ]]
-[[ $(stat -c '%u:%g:%a' /var/lib/devbox/shared-mount-tag) == 0:0:644 ]]
+[[ $(cat /var/lib/devbox/workspace-mode) == shared ]] || exit 1
+[[ $(stat -c '%u:%g:%a' /var/lib/devbox/workspace-mode) == 0:0:644 ]] || exit 1
+[[ -f /var/lib/devbox/shared-mount-tag && ! -L /var/lib/devbox/shared-mount-tag ]] || exit 1
+[[ $(stat -c '%u:%g:%a' /var/lib/devbox/shared-mount-tag) == 0:0:644 ]] || exit 1
 expected_tag=__EXPECTED_SHARED_TAG__
-[[ $(cat /var/lib/devbox/shared-mount-tag) == "$expected_tag" ]]
-[[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]]
-mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
-[[ ,$mount_options, == *,rw,* ]]
-mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
+[[ $(cat /var/lib/devbox/shared-mount-tag) == "$expected_tag" ]] || exit 1
+[[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]] || exit 1
+mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS) || exit 1
+grep -Eq '(^|,)rw(,|$)' <<< "$mount_options" || exit 1
+mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET) || exit 1
 while read -r source target; do
     case "$source:$target" in
       "$expected_tag":/mnt/devbox-shared) ;;
       vz-rosetta:/run/devbox-rosetta|vz-rosetta:/mnt/lima-rosetta)
-        options=$(findmnt -rn -M "$target" -o OPTIONS)
-        [[ ,$options, == *,ro,* ]] ;;
+        options=$(findmnt -rn -M "$target" -o OPTIONS) || exit 1
+        grep -Eq '(^|,)ro(,|$)' <<< "$options" || exit 1 ;;
       *) exit 1 ;;
     esac
 done <<< "$mounts"
 if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
-[[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]]
+[[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]] || exit 1
 for leaf in projects workspaces; do
     path="/mnt/devbox-shared/$leaf"
-    [[ -d "$path" && ! -L "$path" ]]
-    sudo -n -u agent -- test -r "$path"
-    sudo -n -u agent -- test -w "$path"
-    sudo -n -u agent -- test -x "$path"
+    [[ -d "$path" && ! -L "$path" ]] || exit 1
+    sudo -n -u agent -- test -r "$path" || exit 1
+    sudo -n -u agent -- test -w "$path" || exit 1
+    sudo -n -u agent -- test -x "$path" || exit 1
 done
-sudo -n -u agent -- test -w /mnt/devbox-shared
-[[ $(readlink /home/agent/Developer) == /mnt/devbox-shared/projects ]]
+sudo -n -u agent -- test -w /mnt/devbox-shared || exit 1
+[[ $(readlink /home/agent/Developer) == /mnt/devbox-shared/projects ]] || exit 1
 """
 
 # The inspection and recovery paths use exactly the same workload selection.

@@ -87,7 +87,7 @@ case "$*" in
   *SOURCE,FSTYPE) echo "$FIXTURE_TAG virtiofs";;
   *SOURCE,TARGET) printf '%s\n' "$FIXTURE_TAG $FIXTURE_SHARE" "vz-rosetta /run/devbox-rosetta";
     if test "$FIXTURE_EXTRA" = yes; then echo "other /unexpected"; fi;;
-  *OPTIONS) case "$*" in */run/devbox-rosetta*) echo ro,nosuid;; *) echo "$FIXTURE_OPTIONS";; esac;;
+  *OPTIONS) case "$*" in */run/devbox-rosetta*) echo "$FIXTURE_ROSETTA";; *) echo "$FIXTURE_OPTIONS";; esac;;
   *) exit 1;;
 esac
 ''',
@@ -104,14 +104,16 @@ esac
                  .replace("/Users", str(data / "not-users"))
                  .replace("/Volumes", str(data / "not-volumes"))
                  .replace("/run/host-services/ssh-auth.sock", str(data / "not-socket")))
-        for found, options, extra, ok in ((tag, "rw,nosuid", "no", True),
-                                          ("mount0", "rw", "no", False),
-                                          (tag, "ro", "no", False),
-                                          (tag, "rw", "yes", False)):
+        for found, options, extra, rosetta, ok in ((tag, "rw,nosuid", "no", "ro,nosuid", True),
+                                                   ("mount0", "rw", "no", "ro", False),
+                                                   (tag, "ro", "no", "ro", False),
+                                                   (tag, "rw", "yes", "ro", False),
+                                                   (tag, "rw", "no", "rw", False)):
             with self.subTest(found=found, options=options, extra=extra):
                 result = subprocess.run(["/bin/bash", "-c", shell], capture_output=True, env={
                     "PATH": f"{tools}:/usr/bin:/bin", "FIXTURE_TAG": found,
                     "FIXTURE_SHARE": str(share), "FIXTURE_OPTIONS": options, "FIXTURE_EXTRA": extra,
+                    "FIXTURE_ROSETTA": rosetta,
                 })
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
 

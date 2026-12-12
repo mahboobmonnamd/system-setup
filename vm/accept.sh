@@ -166,7 +166,7 @@ run_agent bash -ec '
     [[ $expected_tag =~ ^lima-[0-9a-f]{16}$ ]]
     test "$(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE)" = "$expected_tag virtiofs"
     options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
-    [[ ,$options, == *,rw,* ]]
+    grep -Eq "(^|,)rw(,|$)" <<< "$options" || exit 1
     test -w /mnt/devbox-shared/workspaces
     test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
     mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
@@ -175,7 +175,7 @@ run_agent bash -ec '
         "$expected_tag":/mnt/devbox-shared) ;;
         vz-rosetta:/run/devbox-rosetta|vz-rosetta:/mnt/lima-rosetta)
           options=$(findmnt -rn -M "$target" -o OPTIONS)
-          [[ ,$options, == *,ro,* ]] ;;
+          grep -Eq "(^|,)ro(,|$)" <<< "$options" || exit 1 ;;
         *) exit 1 ;;
       esac
     done <<< "$mounts"

@@ -430,7 +430,7 @@ if [[ -f "$assets/workspace-mode" ]]; then
   [[ $expected_tag =~ ^lima-[0-9a-f]{16}$ ]]
   [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]]
   mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
-  [[ ,$mount_options, == *,rw,* ]]
+  grep -Eq '(^|,)rw(,|$)' <<< "$mount_options" || exit 1
   # The quoted script must expand paths in the guest agent shell, not as root.
   # shellcheck disable=SC2016
   as_agent /bin/bash -ec '
