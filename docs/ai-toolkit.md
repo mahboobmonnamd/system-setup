@@ -77,24 +77,49 @@ The official package is serena-agent. Use only its free local
 open-source features; no paid editions, hosted graph services, API keys, paid
 model APIs, or subscriptions are required by this toolkit. Existing agent
 subscriptions and model usage are separate.
-Installation alone does not register it. Inside the intended checkout,
-after reviewing the installed version's help, enable Serena for Claude locally:
+Installation alone does not register it. Register it once per client:
 
 ```sh
-claude mcp add --scope local serena -- serena start-mcp-server --context=claude-code --project-from-cwd
+ai-toolkit serena claude   # user level, all projects
+ai-toolkit serena codex    # user level, all projects
+ai-toolkit serena cursor   # run inside each checkout that Cursor opens
 ```
 
-For Codex, the native MCP registry is user-level; only add a cwd-relative server
-if you want it available in every checkout, and verify the active project each time:
+On a native Mac, install `uv` first (`make dev`), then use the same commands
+through `make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install serena 2.1.0'` and
+`ARGS='serena claude'` or `ARGS='serena codex'`. For Cursor, `make` would target
+this repository, so run `bash PATH_TO_SYSTEM_SETUP/scripts/ai_toolkit.sh serena cursor`
+inside your project. In the guest the command is `ai-toolkit`; it reaches an
+existing guest at the next provisioning. Restart the client afterwards.
 
-```sh
-codex mcp add serena -- serena start-mcp-server --context=codex --project-from-cwd
-```
+Registration is **read-only**: symbol overview, definitions, implementations,
+references and diagnostics. Serena's edit, shell and memory tools are excluded,
+and it uses one tool per operation instead of the Python-running mode. The
+settings are written to `~/.serena/contexts/ai-toolkit-readonly.yml`. An existing
+`serena` entry is left unchanged; remove it first to replace it. For Cursor the
+command writes `.cursor/mcp.json` in the checkout and excludes it from Git.
 
-Do not add either command over an existing entry. Use the upstream CLI help
-and inspect release documentation before enabling integration. Prefer Serena's
-project-from-cwd mode and project/task-scoped settings; never activate an unrelated
-checkout.
+**Limit:** a checkout's own Serena settings are applied last. Its
+`project.yml` or `project.local.yml` (`agent_interface`,
+`included_optional_tools`, `fixed_tools`, `added_modes`, `default_modes`) or a
+mode file they name can bring back code execution or editing. Review the whole
+`.serena/` directory before using Serena in a repository you did not write.
+
+Serena creates `.serena/` in each checkout it opens. On the Mac the tracked
+global Git ignore (`make stow`) hides it. Guest provisioning does not install
+that file, so in the guest add `.serena/` to `~/.config/git/ignore` yourself.
+
+Claude and Codex serve the checkout the session started in, including a linked
+worktree. Subagents share that server, so one working in a different worktree
+must use normal search there. Each session starts its own language server, which
+costs memory when many run in parallel.
+
+In a monorepo, references work across packages of one language. Serena enables
+only the main language of a new checkout; add others (for example `typescript`)
+under `language_servers` in its `.serena/project.yml`. It does not link an HTTP
+call to its handler. If a session ends moments after its first start in a
+checkout, `language_servers` can be saved empty and symbol search stops working:
+delete that `.serena/` directory, after checking `memories/`, and start again.
 For Rust, use the project's pinned rust-analyzer toolchain; for TypeScript,
 use the project's chosen language server. Avoid a global language runtime version
 that overrides project pins.

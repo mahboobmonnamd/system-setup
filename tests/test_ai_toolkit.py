@@ -1,4 +1,5 @@
 """Exercise the optional toolkit without networking or touching user config."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -74,6 +75,66 @@ class ToolkitTests(unittest.TestCase):
             "codex mcp get memory",
         ])
 
+    def serena_args(self):
+        context = self.home / ".serena/contexts/ai-toolkit-readonly.yml"
+        mode = self.home / ".serena/modes/ai-toolkit-readonly.yml"
+        return (f"--context {context} --add-mode {mode} --language-backend LSP "
+                "--agent-interface tools --enable-web-dashboard false")
+
+    def fake_serena(self):
+        path = self.bin / "serena"
+        path.write_text("#!/bin/sh\nexit 0\n")
+        path.chmod(0o700)
+        return path
+
+    def test_serena_registration_is_read_only_and_preserves_existing(self):
+        self.assertEqual(self.run_tool("serena", "claude").returncode, 1)  # not installed
+        self.assertFalse((self.home / "calls").exists())
+        serena = self.fake_serena()
+        self.assertEqual(self.run_tool("serena", "claude").returncode, 0)
+        self.assertEqual(self.run_tool("serena", "codex").returncode, 0)
+        self.assertEqual(self.run_tool("serena", "codex", get_status="0").returncode, 0)
+        start = f"{serena} start-mcp-server --project-from-cwd {self.serena_args()}"
+        self.assertEqual(self.calls(), [
+            "claude mcp get serena",
+            f"claude mcp add --scope user serena -- {start}",
+            "codex mcp get serena",
+            f"codex mcp add serena -- {start}",
+            "codex mcp get serena",
+        ])
+        context = (self.home / ".serena/contexts/ai-toolkit-readonly.yml").read_text()
+        for tool in ("replace_symbol_body", "rename_symbol", "execute_shell_command", "write_memory"):
+            self.assertIn(f"  - {tool}\n", context)
+        mode = (self.home / ".serena/modes/ai-toolkit-readonly.yml").read_text()
+        for tool in ("replace_symbol_body", "write_memory", "serena_repl", "jet_brains_rename"):
+            self.assertIn(f"  - {tool}\n", mode)
+
+    def test_serena_cursor_writes_an_untracked_project_file(self):
+        serena = self.fake_serena()
+        outside = self.home / "outside"
+        outside.mkdir()
+        self.assertEqual(self.run_tool("serena", "cursor", cwd=outside).returncode, 1)
+        repo = self.home / "app"
+        clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, env=clean)
+        self.assertEqual(self.run_tool("serena", "cursor", cwd=repo).returncode, 0)
+        config = repo / ".cursor/mcp.json"
+        server = json.loads(config.read_text())["mcpServers"]["serena"]
+        self.assertEqual(server["command"], str(serena))
+        self.assertEqual(server["args"][:3], ["start-mcp-server", "--project", "${workspaceFolder}"])
+        self.assertEqual(" ".join(server["args"][3:]), self.serena_args())
+        status = subprocess.run(["git", "-C", str(repo), "status", "--porcelain"],
+                                check=True, env=clean, capture_output=True, text=True)
+        self.assertEqual(status.stdout, "")
+        linked = self.home / "linked"
+        subprocess.run(["git", "init", "-q", str(linked)], check=True, env=clean)
+        (linked / ".cursor").symlink_to(outside)
+        self.assertEqual(self.run_tool("serena", "cursor", cwd=linked).returncode, 1)
+        self.assertEqual(list(outside.iterdir()), [])
+        config.write_text("mine")
+        self.assertEqual(self.run_tool("serena", "cursor", cwd=repo).returncode, 1)
+        self.assertEqual(config.read_text(), "mine")
+
     def test_memory_server_uses_one_private_file_per_repository(self):
         entry = (self.home / ".local/share/ai-toolkit/memory/server/node_modules"
                  / "@modelcontextprotocol/server-memory/dist/index.js")
@@ -112,7 +173,7 @@ class ToolkitTests(unittest.TestCase):
     def test_invalid_arguments_do_not_call_tools(self):
         for args in [("install", "memory", "latest"), ("install", "graphify", "1.2.3"),
                      ("memory", "other"), ("memory",), ("memory-server", "extra"), ("install", "unknown", "1.2.3"),
-                     ("docs", "claude", "unknown"), ("docs", "claude", "context7"), ("docs",), ("status", "extra")]:
+                     ("docs", "claude", "unknown"), ("docs", "claude", "context7"), ("docs",), ("status", "extra"), ("serena",), ("serena", "other")]:
             self.assertEqual(self.run_tool(*args).returncode, 2)
         self.assertFalse((self.home / "calls").exists())
 

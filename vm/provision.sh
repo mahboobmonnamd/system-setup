@@ -428,6 +428,8 @@ if [[ -f "$assets/workspace-mode" ]]; then
   [[ $(cat "$assets/workspace-mode") == shared ]]
   [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
   findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
+  # The quoted script must expand paths in the guest agent shell, not as root.
+  # shellcheck disable=SC2016
   as_agent /bin/bash -ec '
     umask 077
     for leaf in projects workspaces; do

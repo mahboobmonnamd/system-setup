@@ -3,8 +3,11 @@
 # use YOUR credentials (~/.kube, ~/.docker, ~/.aws); keep coding agents in the
 # guest, or on the host only under agents/ sandbox settings that deny those paths.
 
-# --- Runtimes: one version manager; projects pin their own versions ----------
-brew "mise"           # node, go, python, rust... per project (.mise.toml, .nvmrc)
+# --- Runtimes: mise for Node/Go/Python; rustup for native Rust ----------------
+brew "mise"           # per-project and user-default Node, Go, Python and more
+brew "rustup"         # respects rust-toolchain.toml; no separate Homebrew rust
+brew "cmake"          # native dependency builds
+brew "pkgconf"        # pkg-config for native libraries
 brew "uv"             # python packages and tools
 brew "direnv"         # per-project environment from .envrc (hook only if installed)
 

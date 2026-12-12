@@ -167,10 +167,22 @@ class ProfileInstallTests(BrewFixture):
             self.assertEqual(self.calls(), [f"bundle --file=brew/Brewfile.{profile}"])
 
     def test_dev_and_vm_install_only_their_manifest(self):
+        # Exercise Make dispatch separately from native runtime provisioning.
+        marker = self.repo / "runtime.log"
+        (self.repo / "scripts/native_runtimes.sh").write_text('printf "%s\\n" "$1" >> runtime.log\n')
         for target in ("dev", "vm"):
             self.log.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
             self.assertEqual(self.run_command("make", target).returncode, 0)
             self.assertEqual(self.calls(), [f"bundle --file=brew/Brewfile.{target}"])
+            if target == "dev":
+                self.assertEqual(marker.read_text(), "install\n")
+            else:
+                self.assertFalse(marker.exists())
+        # Run dev-check independently: the preceding VM case deliberately leaves no marker.
+        result = self.run_command("make", "dev-check")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(marker.read_text(), "check\n")
 
     def test_failed_install_fails_the_target(self):
         for target in ("work", "personal", "shell-tools", "dev", "vm"):
