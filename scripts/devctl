@@ -117,7 +117,7 @@ printf '%s\n' "$uid"
 SHARED_ADMISSION = r"""
 [[ $(cat /var/lib/devbox/workspace-mode) == shared ]]
 [[ $(stat -c '%u:%g:%a' /var/lib/devbox/workspace-mode) == 0:0:644 ]]
-[[ $(findmnt -rn -M /mnt/devbox-shared -o FSTYPE) == virtiofs ]]
+[[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
 findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
 while read -r source target; do
     case "$source:$target" in
@@ -127,10 +127,11 @@ while read -r source target; do
       *) exit 1 ;;
     esac
 done < <(findmnt -rn -t virtiofs -o SOURCE,TARGET)
-! findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs
+if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
 [[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]]
 sudo -n -u agent -- test -w /mnt/devbox-shared
 sudo -n -u agent -- test -d /mnt/devbox-shared/workspaces
+[[ ! -L /mnt/devbox-shared/workspaces && ! -L /mnt/devbox-shared/projects ]]
 """
 
 # The inspection and recovery paths use exactly the same workload selection.
@@ -643,7 +644,7 @@ class ManagedVM:
 
     @property
     def shared_path(self):
-        return self.root.parent / "Developer" / "agent-shared"
+        return self.root.parent.resolve() / "Developer" / "agent-shared"
 
     def workspace_mode(self):
         marker = self.root / "workspace-mode"
@@ -1698,6 +1699,7 @@ print(*map(int, subprocess.check_output(
             if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
                 return {"status": "unavailable"}
             report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
+            report["workspace_mode"] = self.workspace_mode()
             return {"status": "ok", "snapshot": report}
         except (HostError, OSError, ValueError, RecursionError,
                 subprocess.CalledProcessError, subprocess.TimeoutExpired):

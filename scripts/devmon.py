@@ -513,6 +513,7 @@ def sanitize_guest(value, received_at, task_names=False):
     return {
         **extra,
         "schema": SCHEMA, "kind": "linux-vm", "generated_at": int(received_at),
+        "workspace_mode": value.get("workspace_mode") if value.get("workspace_mode") in ("shared", "isolated") else None,
         "providers": [found[name] for name in PROVIDERS if name in found],
         "vm": {"cpu_percent": number(vm.get("cpu_percent"), 100),
                **{field: count(vm.get(field)) for field in VM_FIELDS}},
@@ -631,6 +632,7 @@ def host_snapshot(devctl=None, state_file=None, now=None, paths=None, cache=None
         "schema": SCHEMA, "kind": "host", "generated_at": now, "providers": merged, "alerts": due,
         "guest": {"status": status, "vm": guest and guest["vm"], "workspaces": guest and guest["workspaces"],
                   "active_tasks": guest and guest.get("active_tasks"),
+                  "workspace_mode": guest and guest.get("workspace_mode"),
                   "last_report_at": reported and reported["generated_at"]},
     }
 

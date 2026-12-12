@@ -158,10 +158,10 @@ run_agent bash -ec '
   test -z "${SSH_AUTH_SOCK-}"
   test ! -e /Users
   test ! -e /Volumes
-  ! findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs
+  if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
   if test -f /var/lib/devbox/workspace-mode; then
     test "$(cat /var/lib/devbox/workspace-mode)" = shared
-    test "$(findmnt -rn -M /mnt/devbox-shared -o FSTYPE)" = virtiofs
+    test "$(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE)" = "mount0 virtiofs"
     test -w /mnt/devbox-shared/workspaces
     test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
     while read -r source target; do

@@ -439,7 +439,7 @@ if [[ -f "$assets/workspace-mode" ]]; then
     printf test > "$probe"
     test "$(cat "$probe")" = test
     rm -- "$probe"
-    mkdir -p ~/.local/share/agent-workspace-cache
+    mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
     if test -L ~/Developer; then
       test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
     elif test ! -e ~/Developer; then
@@ -629,7 +629,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 # /tmp holds the short temporary directories of long-named tasks.
-ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/mnt/devbox-shared/workspaces /tmp
+ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/workspaces /tmp
 UNIT
 cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
 [Unit]

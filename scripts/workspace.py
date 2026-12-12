@@ -25,6 +25,7 @@ import uuid
 LOCAL_ROOT = Path.home() / ".local/share/agent-workspace"
 SHARED_ROOT = Path("/mnt/devbox-shared/workspaces")
 SHARED_CACHE = Path.home() / ".local/share/agent-workspace-cache"
+SHARED_LOCKS = Path.home() / ".local/share/agent-workspace-locks"
 MODE_FILE = Path("/var/lib/devbox/workspace-mode")
 DEFAULT_ROOT = SHARED_ROOT if MODE_FILE.is_file() else LOCAL_ROOT
 
@@ -89,12 +90,50 @@ def directory(path, parent=None):
         os.close(fd)
 
 
+def shared_lock_key(fd):
+    # Use guest-local locks even when source and task markers reside on VirtioFS.
+    # The host can edit shared files but cannot delete or replace live lease inodes.
+    if DEFAULT_ROOT != SHARED_ROOT:
+        return None
+    path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+    if path == SHARED_ROOT:
+        return "root-gate"
+    if path.parent == SHARED_ROOT and (TASK_ID.fullmatch(path.name) or path.name == ".repositories"):
+        return "lease-" + path.name
+    return None
+
+
+def open_local_lock(key, flags):
+    SHARED_LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with directory(SHARED_LOCKS) as parent:
+        return os.open(key, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+
+
+def open_lease(task, *, create):
+    flags = os.O_RDWR | os.O_CREAT if create else os.O_RDONLY
+    key = shared_lock_key(task)
+    if key:
+        return open_local_lock(key, flags)
+    return os.open("lease", flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=task)
+
+
+def lease_stat(task):
+    try:
+        fd = open_lease(task, create=False)
+    except FileNotFoundError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise WorkspaceError("Invalid lease file")
+        return info
+    finally:
+        os.close(fd)
+
+
 @contextmanager
 def lease(task, name, *, wait=False):
-    lock = os.open(
-        "lease", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-        0o600, dir_fd=task,
-    )
+    lock = open_lease(task, create=True)
     try:
         if not stat.S_ISREG(os.fstat(lock).st_mode):
             raise WorkspaceError(f"Invalid lease file for {name}")
@@ -110,6 +149,17 @@ def lease(task, name, *, wait=False):
 
 @contextmanager
 def gate(fd, *, exclusive):
+    key = shared_lock_key(fd)
+    if key == "root-gate":
+        local = open_local_lock(key, os.O_RDWR | os.O_CREAT)
+        try:
+            if not stat.S_ISREG(os.fstat(local).st_mode):
+                raise WorkspaceError("Invalid root gate")
+            with gate(local, exclusive=exclusive):
+                yield
+        finally:
+            os.close(local)
+        return
     try:
         fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
     except BlockingIOError as error:
@@ -462,8 +512,8 @@ def list_tasks(root, root_fd):
                 elif marker("active", task):
                     status = "active"
                 has_lease = False
-                if marker("lease", task):
-                    fd = os.open("lease", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=task)
+                if lease_stat(task):
+                    fd = open_lease(task, create=False)
                     try:
                         with gate(fd, exclusive=False):
                             pass

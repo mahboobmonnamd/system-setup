@@ -44,6 +44,8 @@ def format_snapshot(report):
     status = guest["status"]
     lines.extend(["", f"Linux VM: {status.replace('_', ' ')}"])
     if status == "ok":
+        if guest.get("workspace_mode") == "shared":
+            lines.append("  Source: Mac-shared workspace")
         vm, workspaces = guest["vm"], guest["workspaces"]
         cpu = vm.get("cpu_percent")
         lines.append("  CPU: " + ("—" if cpu is None else f"{cpu:.0f}%"))

@@ -271,7 +271,7 @@ def task_inventory(ws, system, root):
                         else:
                             record["state"] = ("released" if ws.marker("released", task) else
                                                "active" if ws.marker("active", task) else "incomplete")
-                            lease = ws.entry("lease", task)
+                            lease = ws.lease_stat(task)
                             if locks is not None:
                                 record["leased"] = bool(lease) and (
                                     os.major(lease.st_dev), os.minor(lease.st_dev), lease.st_ino) in locks
@@ -382,7 +382,7 @@ class Collector:
                 "cpu": None if not previous else sum(p["cpu"] or 0 for p in members),
                 "top": sorted(members, key=lambda p: (p["cpu"] or 0, p["rss"]), reverse=True)[:5],
             }
-        return {"vm": vm, "projects": projects, "tasks": tasks, "scopes_known": scopes is not None,
+        return {"workspace_mode": "shared" if self.root == getattr(self.ws, "SHARED_ROOT", None) else "isolated", "vm": vm, "projects": projects, "tasks": tasks, "scopes_known": scopes is not None,
                 "containers": sorted(boxes, key=lambda box: box["id"]), "outside": outside}
 
 
@@ -600,6 +600,8 @@ def use_color():
 def render(snapshot, storage, usage, devmon, now, interval=None):
     vm = snapshot["vm"]
     head = "Linux workspace monitor · " + time.strftime("%H:%M:%S", time.localtime(now))
+    if snapshot.get("workspace_mode") == "shared":
+        head += " · Mac-shared source"
     if interval:
         head += f" · every {interval:g}s · q quit · r remeasure disk"
     share = lambda used, whole: None if used is None or not whole else 100 * used / whole

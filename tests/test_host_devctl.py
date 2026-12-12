@@ -61,6 +61,17 @@ class HostPolicyTests(unittest.TestCase):
         with self.assertRaises(devctl.HostError):
             self.vm.select_workspace_mode("isolated")
 
+    def test_shared_configuration_drift_refused(self):
+        self.vm.select_workspace_mode("shared")
+        self.vm.instance_dir.mkdir()
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(self.vm.template_bytes())
+        devctl.record(self.vm.root / "shared-config.sha256", self.vm.shared_config_digest())
+        self.vm.require_shared_config()
+        config.write_text("unexpected")
+        with self.assertRaisesRegex(devctl.HostError, "configuration changed"):
+            self.vm.require_shared_config()
+
     def test_shared_path_rejects_symlink(self):
         self.vm.shared_path.parent.mkdir()
         self.vm.shared_path.symlink_to(self.scratch)
