@@ -34,6 +34,10 @@ Expected: `Guest acceptance passed`. If qualification fails, stop setup and chec
 
 Follow the [GitHub enrollment and agent sign-in checklist](../../reference/full/install/#github-and-agent-sign-in) and check the [clipboard isolation requirements](../../reference/full/workflow-qualification/#clipboard-isolation) before autonomous use.
 
+## Optional shared source (experimental)
+
+For a fresh disposable guest, `devctl up --shared` selects a single writable VirtioFS directory under `~/Developer/agent-shared`. Do not recreate a guest containing unpublished work until a verified backup exists. Shared mode is not yet hardware-qualified. `devctl shared-path` prints the Mac location, `devctl shared-path TASK` locates a shared checkout, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
+
 ## Daily entry
 
 Use `devshell` from a plain Mac cmux tab to enter the admitted guest. For a reconnect-only path, `devctl reconnect` never starts or provisions the guest. Avoid host Herdr for guest connections.

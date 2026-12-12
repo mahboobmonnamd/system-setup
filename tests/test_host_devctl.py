@@ -46,6 +46,48 @@ class HostPolicyTests(unittest.TestCase):
         self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
         self.assertIn("mounts: []", template)
 
+    def test_shared_mode_is_explicit_and_uses_only_dedicated_path(self):
+        self.assertEqual(self.vm.workspace_mode(), "isolated")
+        self.vm.select_workspace_mode("shared")
+        template = self.vm.template_bytes()
+        self.assertIn(b"plain: false", template)
+        self.assertIn(b"mountType: virtiofs", template)
+        self.assertIn(b"/mnt/devbox-shared", template)
+        self.assertIn(str(self.vm.shared_path).encode(), template)
+        self.assertIn(b"guestIPMustBeZero: false", template)
+        self.assertIn(b"ignore: true", template)
+        self.assertIn("mount0:/mnt/devbox-shared", self.vm.admission_check())
+        self.vm.instance_dir.mkdir()
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("isolated")
+
+    def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
+        self.vm.select_workspace_mode("shared")
+        checkout = self.vm.shared_path / "workspaces/task/checkout"
+        checkout.mkdir(parents=True)
+        self.assertEqual(self.vm.shared_host_path("task"), checkout)
+        checkout.rmdir()
+        checkout.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.shared_host_path("task")
+
+    def test_shared_configuration_drift_refused(self):
+        self.vm.select_workspace_mode("shared")
+        self.vm.instance_dir.mkdir()
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(self.vm.template_bytes())
+        devctl.record(self.vm.root / "shared-config.sha256", self.vm.shared_config_digest())
+        self.vm.require_shared_config()
+        config.write_text("unexpected")
+        with self.assertRaisesRegex(devctl.HostError, "configuration changed"):
+            self.vm.require_shared_config()
+
+    def test_shared_path_rejects_symlink(self):
+        self.vm.shared_path.parent.mkdir()
+        self.vm.shared_path.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("shared")
+
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
         with self.vm.lock("shell"):
             with self.assertRaisesRegex(devctl.HostError, "stop --force"):
@@ -235,6 +277,36 @@ class HostPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(devctl.HostError, "archive"):
                     self.vm.archive("task", self.scratch / name, "1001")
                 self.assertFalse((self.scratch / name).exists())
+
+    def test_pull_file_preserves_bytes_and_never_overwrites(self):
+        destination = self.scratch / "generated.pdf"
+        payload = b"\x00binary\xff"
+        def stream(args, uid, output, input_bytes):
+            self.assertEqual(args[-1], "/home/agent/Developer/report.pdf")
+            self.assertEqual(uid, "1001")
+            output.write(payload)
+            return 0
+        with patch.object(self.vm, "stream_agent", side_effect=stream):
+            self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+            with self.assertRaises(FileExistsError):
+                self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+        self.assertEqual(destination.read_bytes(), payload)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        failed = self.scratch / "failed"
+        with patch.object(self.vm, "stream_agent", return_value=1):
+            with self.assertRaisesRegex(devctl.HostError, "transfer failed"):
+                self.vm.pull("/home/agent/file", failed, "1001")
+        self.assertFalse(failed.exists())
+        self.assertFalse(failed.with_name("failed.partial").exists())
+
+    def test_pull_dir_requires_idle_and_absolute_path(self):
+        with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
+            with self.vm.lock("pull-dir"):
+                self.fail("directory transfer admitted concurrent writer")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["pull-file", "relative", "out"])
+        parsed = devctl.parse_args(["pull-dir", "/home/agent/Developer/project", "out.tgz"])
+        self.assertEqual(parsed.args, ["/home/agent/Developer/project"])
 
     def test_sessions_cannot_start_while_a_forced_stop_runs(self):
         with self.vm.lock("stop", force=True):

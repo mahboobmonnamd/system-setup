@@ -423,6 +423,36 @@ as_agent() {
   runuser -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
+# Only a host-selected mode asset can authorize shared source storage.
+if [[ -f "$assets/workspace-mode" ]]; then
+  [[ $(cat "$assets/workspace-mode") == shared ]]
+  [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
+  findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
+  as_agent /bin/bash -ec '
+    umask 077
+    for leaf in projects workspaces; do
+      path="/mnt/devbox-shared/$leaf"
+      mkdir -p -- "$path"
+      test -d "$path" && test ! -L "$path"
+    done
+    probe=$(mktemp /mnt/devbox-shared/.write-probe.XXXXXXXX)
+    printf test > "$probe"
+    test "$(cat "$probe")" = test
+    rm -- "$probe"
+    mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
+    if test -L ~/Developer; then
+      test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
+    elif test ! -e ~/Developer; then
+      ln -s /mnt/devbox-shared/projects ~/Developer
+    else
+      echo "Existing Developer directory: refusing to hide or move source" >&2
+      exit 1
+    fi
+  '
+  install -o root -g root -m 0644 "$assets/workspace-mode" /var/lib/devbox/workspace-mode
+else
+  test ! -e /var/lib/devbox/workspace-mode
+fi
 # Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
 install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles
 for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh atuin.toml nvim-guest.lua; do
@@ -583,10 +613,14 @@ as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
   echo "warning: rootless Podman check failed" >&2
 
-cat > /etc/systemd/system/devbox-workspace-clean.service <<'UNIT'
+cleanup_condition="ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace"
+if [[ -f /var/lib/devbox/workspace-mode ]]; then
+  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/workspaces"
+fi
+cat > /etc/systemd/system/devbox-workspace-clean.service <<UNIT
 [Unit]
 Description=Clean expired finished agent build caches
-ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace
+$cleanup_condition
 Requires=nftables.service
 After=nftables.service
 
@@ -600,7 +634,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 # /tmp holds the short temporary directories of long-named tasks.
-ReadWritePaths=-/home/agent/.local/share/agent-workspace /tmp
+ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/workspaces /tmp
 UNIT
 cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
 [Unit]
