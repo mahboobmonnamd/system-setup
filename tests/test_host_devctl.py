@@ -61,6 +61,16 @@ class HostPolicyTests(unittest.TestCase):
         with self.assertRaises(devctl.HostError):
             self.vm.select_workspace_mode("isolated")
 
+    def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
+        self.vm.select_workspace_mode("shared")
+        checkout = self.vm.shared_path / "workspaces/task/checkout"
+        checkout.mkdir(parents=True)
+        self.assertEqual(self.vm.shared_host_path("task"), checkout)
+        checkout.rmdir()
+        checkout.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.shared_host_path("task")
+
     def test_shared_configuration_drift_refused(self):
         self.vm.select_workspace_mode("shared")
         self.vm.instance_dir.mkdir()

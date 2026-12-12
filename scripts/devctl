@@ -662,6 +662,18 @@ class ManagedVM:
             raise HostError("Unsafe shared path or provisioning checkout inside shared workspace")
         return self.shared_path
 
+    def shared_host_path(self, task=None):
+        if self.workspace_mode() != "shared":
+            raise HostError("Shared mode is not configured")
+        path = self.check_shared_path()
+        if task is not None:
+            path = path / "workspaces" / task / "checkout"
+            for part in (path.parent.parent, path.parent, path):
+                owned_directory(part)
+            if path.resolve() != path:
+                raise HostError("Unsafe shared checkout path")
+        return path
+
     def select_workspace_mode(self, mode):
         if self.instance_dir.exists() or owned_file(self.root / "creating", optional=True):
             raise HostError("Workspace mode is selected only for a new guest. Back up before recreation.")
@@ -1848,6 +1860,7 @@ Typical workflow:
   devctl up                      Apply pending updates when tasks are idle
   devctl up --shared             Create a new guest with one dedicated Mac source share
   devctl up --isolated           Create a new guest without host mounts
+  devctl shared-path [TASK]      Print the approved Mac folder or task checkout
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
   devctl sizing                  Inspect host recommendation and current allocation
   devctl resize --auto           Apply recommendation only to a stopped guest
@@ -1890,6 +1903,7 @@ def parse_args(argv):
     navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
                             help="attach to a specific running Herdr terminal without takeover")
     command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
+    command_parser("shared-path", help="print the Mac shared directory or managed checkout").add_argument("task", nargs="?", type=task_name)
     recovery = command_parser("recover", help="inspect blocking workloads without admitting a guest session")
     recovery_targets = recovery.add_mutually_exclusive_group()
     recovery_targets.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
@@ -2003,6 +2017,10 @@ def main(argv):
         clipboard_target = host_helper("cmux_clipboard").capture(vm.root)
     if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
         setup_credentials(parsed.owner, parsed.operation)
+        return 0
+    if parsed.action == "shared-path":
+        owned_directory(vm.root, private=True)
+        print(vm.shared_host_path(parsed.task))
         return 0
     if parsed.action == "sizing":
         if os.path.lexists(vm.root):

@@ -104,7 +104,8 @@ def shared_lock_key(fd):
 
 
 def open_local_lock(key, flags):
-    SHARED_LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if flags & os.O_CREAT:
+        SHARED_LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with directory(SHARED_LOCKS) as parent:
         return os.open(key, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
 
@@ -362,7 +363,9 @@ def clone_start(args, root, root_fd):
     os.mkdir(args.task, 0o700, dir_fd=root_fd)
     with directory(args.task, root_fd) as task, lease(task, args.task, wait=True) as lock:
         git = ["git", "clone", "--no-local"]
-        if args.ref:
+        if root == SHARED_ROOT:
+            git += ["--no-checkout"]
+        elif args.ref:
             git += ["--branch", args.ref]
         git += ["--", args.repo, str(checkout)]
         env = os.environ.copy()
@@ -372,7 +375,17 @@ def clone_start(args, root, root_fd):
         if result.returncode:
             raise WorkspaceError(f"Clone failed for {args.task}, which remains reserved as incomplete")
         if root == SHARED_ROOT:
-            git_checked(["-C", str(checkout), "switch", "-c", f"workspace/{args.task}"])
+            ref = args.ref or "refs/remotes/origin/HEAD"
+            if args.ref and not args.ref.startswith("refs/"):
+                remote_ref = f"refs/remotes/origin/{ref}"
+                candidate = subprocess.run(["git", "-C", str(checkout), "rev-parse", "--verify",
+                                            "--quiet", "--end-of-options", remote_ref + "^{commit}"],
+                                           env=git_env(), capture_output=True)
+                if candidate.returncode == 0:
+                    ref = remote_ref
+            commit = git_checked(["-C", str(checkout), "rev-parse", "--verify",
+                                  "--end-of-options", ref + "^{commit}"], capture=True)
+            git_checked(["-C", str(checkout), "switch", "-c", f"workspace/{args.task}", commit])
         mark("active", task)
     print(checkout)
     return 0

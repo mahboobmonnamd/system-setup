@@ -426,7 +426,7 @@ as_agent() {
 # Only a host-selected mode asset can authorize shared source storage.
 if [[ -f "$assets/workspace-mode" ]]; then
   [[ $(cat "$assets/workspace-mode") == shared ]]
-  [[ $(findmnt -rn -M /mnt/devbox-shared -o FSTYPE) == virtiofs ]]
+  [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
   findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
   as_agent /bin/bash -ec '
     umask 077
@@ -613,9 +613,14 @@ as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
   echo "warning: rootless Podman check failed" >&2
 
-cat > /etc/systemd/system/devbox-workspace-clean.service <<'UNIT'
+cleanup_condition="ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace"
+if [[ -f /var/lib/devbox/workspace-mode ]]; then
+  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/workspaces"
+fi
+cat > /etc/systemd/system/devbox-workspace-clean.service <<UNIT
 [Unit]
 Description=Clean expired finished agent build caches
+$cleanup_condition
 Requires=nftables.service
 After=nftables.service
 

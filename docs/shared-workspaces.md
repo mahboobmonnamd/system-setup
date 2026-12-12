@@ -5,6 +5,7 @@ A fresh guest may be created with `devctl up --shared`. The existing default rem
 ## Storage
 
 - Mac: `~/Developer/agent-shared/projects` is ordinary source; `~/Developer/agent-shared/workspaces/TASK/checkout` is a managed task.
+- Mac convenience: `devctl shared-path` prints the share, `devctl shared-path TASK` prints a managed checkout. Use `open "$(devctl shared-path TASK)"` in a Mac terminal after reviewing the directory.
 - Linux: `~/Developer` links to `/mnt/devbox-shared/projects`; managed source is `/mnt/devbox-shared/workspaces`.
 - Each shared ws task uses an independent clone and unique workspace branch; avoids absolute linked Git metadata that cannot be read on both OSes. Registry and lifecycle markers are shared; live leases, the maintenance gate, task caches and agent runtime/credentials stay in Linux. Existing isolated worktrees remain unchanged. Host edits bypass guest leases: never run concurrent Git/build writers against one checkout.
 - Keep native Rust targets, Python virtualenvs and node_modules platform-specific (the latter two need project-specific configuration). Cache cleanup only removes released Linux caches. Mac backups must include the shared directory; archive-all still works when idle.

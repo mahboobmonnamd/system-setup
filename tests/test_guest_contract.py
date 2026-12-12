@@ -40,6 +40,7 @@ class GuestContractTests(unittest.TestCase):
             "ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace",
             provision,
         )
+        self.assertIn("ConditionPathIsDirectory=/mnt/devbox-shared/workspaces", provision)
         self.assertLess(provision.index("firewall.nft"), provision.index("ready.new"))
 
     def test_provision_denies_agent_ssh_and_resolves_guest_hostname(self):
