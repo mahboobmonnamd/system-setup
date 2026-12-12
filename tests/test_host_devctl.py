@@ -56,7 +56,11 @@ class HostPolicyTests(unittest.TestCase):
         self.assertIn(str(self.vm.shared_path).encode(), template)
         self.assertIn(b"guestIPMustBeZero: false", template)
         self.assertIn(b"ignore: true", template)
-        self.assertIn("mount0:/mnt/devbox-shared", self.vm.admission_check())
+        expected = "lima-" + devctl.digest(os.fsencode(str(self.vm.shared_path) + ":/mnt/devbox-shared"))[:16]
+        self.assertEqual(self.vm.shared_mount_tag(), expected)
+        self.assertIn(f"expected_tag={expected}", self.vm.admission_check())
+        self.assertNotIn("mount0", self.vm.admission_check())
+        self.assertEqual(self.vm.provision_assets()["shared-mount-tag"], (expected + "\n").encode())
         self.vm.instance_dir.mkdir()
         with self.assertRaises(devctl.HostError):
             self.vm.select_workspace_mode("isolated")

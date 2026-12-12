@@ -461,6 +461,10 @@ def run(args, root, task, lock):
                 with directory(child, cache_fd):
                     env[variable] = str(cache / child)
             env["TMPDIR"] = str(temporary_directory(root, args.task, cache))
+            if root == SHARED_ROOT:
+                # uv supports an external project environment; plain venv and npm need project configuration.
+                env["UV_PROJECT_ENVIRONMENT"] = str(cache / "venv")
+                env["PYTHONPYCACHEPREFIX"] = str(cache / "pycache")
             if scoped:
                 # A scope tracks every descendant, including daemons that drop the lease.
                 command = ["systemd-run", "--user", "--scope", "--quiet", "--collect",

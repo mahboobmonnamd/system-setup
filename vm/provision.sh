@@ -426,8 +426,11 @@ as_agent() {
 # Only a host-selected mode asset can authorize shared source storage.
 if [[ -f "$assets/workspace-mode" ]]; then
   [[ $(cat "$assets/workspace-mode") == shared ]]
-  [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
-  findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
+  expected_tag=$(cat "$assets/shared-mount-tag")
+  [[ $expected_tag =~ ^lima-[0-9a-f]{16}$ ]]
+  [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]]
+  mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
+  [[ ,$mount_options, == *,rw,* ]]
   # The quoted script must expand paths in the guest agent shell, not as root.
   # shellcheck disable=SC2016
   as_agent /bin/bash -ec '
@@ -437,10 +440,15 @@ if [[ -f "$assets/workspace-mode" ]]; then
       mkdir -p -- "$path"
       test -d "$path" && test ! -L "$path"
     done
-    probe=$(mktemp /mnt/devbox-shared/.write-probe.XXXXXXXX)
-    printf test > "$probe"
-    test "$(cat "$probe")" = test
-    rm -- "$probe"
+    for directory in /mnt/devbox-shared /mnt/devbox-shared/projects /mnt/devbox-shared/workspaces; do
+      probe=$(mktemp "$directory/.write-probe.XXXXXXXX")
+      trap "rm -f -- \"$probe\" \"$probe.renamed\"" EXIT
+      printf test > "$probe"
+      test "$(cat "$probe")" = test
+      mv -- "$probe" "$probe.renamed"
+      rm -- "$probe.renamed"
+      trap - EXIT
+    done
     mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
     if test -L ~/Developer; then
       test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
@@ -451,9 +459,11 @@ if [[ -f "$assets/workspace-mode" ]]; then
       exit 1
     fi
   '
+  install -o root -g root -m 0644 "$assets/shared-mount-tag" /var/lib/devbox/shared-mount-tag
   install -o root -g root -m 0644 "$assets/workspace-mode" /var/lib/devbox/workspace-mode
 else
   test ! -e /var/lib/devbox/workspace-mode
+  test ! -e /var/lib/devbox/shared-mount-tag
 fi
 # Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
 install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles

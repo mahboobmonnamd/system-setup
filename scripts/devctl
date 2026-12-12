@@ -117,21 +117,34 @@ printf '%s\n' "$uid"
 SHARED_ADMISSION = r"""
 [[ $(cat /var/lib/devbox/workspace-mode) == shared ]]
 [[ $(stat -c '%u:%g:%a' /var/lib/devbox/workspace-mode) == 0:0:644 ]]
-[[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "mount0 virtiofs" ]]
-findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
+[[ -f /var/lib/devbox/shared-mount-tag && ! -L /var/lib/devbox/shared-mount-tag ]]
+[[ $(stat -c '%u:%g:%a' /var/lib/devbox/shared-mount-tag) == 0:0:644 ]]
+expected_tag=__EXPECTED_SHARED_TAG__
+[[ $(cat /var/lib/devbox/shared-mount-tag) == "$expected_tag" ]]
+[[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]]
+mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
+[[ ,$mount_options, == *,rw,* ]]
+mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
 while read -r source target; do
     case "$source:$target" in
-      mount0:/mnt/devbox-shared) ;;
+      "$expected_tag":/mnt/devbox-shared) ;;
       vz-rosetta:/run/devbox-rosetta|vz-rosetta:/mnt/lima-rosetta)
-        findmnt -rn -M "$target" -o OPTIONS | grep -Eq '(^|,)ro(,|$)' ;;
+        options=$(findmnt -rn -M "$target" -o OPTIONS)
+        [[ ,$options, == *,ro,* ]] ;;
       *) exit 1 ;;
     esac
-done < <(findmnt -rn -t virtiofs -o SOURCE,TARGET)
+done <<< "$mounts"
 if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
 [[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]]
+for leaf in projects workspaces; do
+    path="/mnt/devbox-shared/$leaf"
+    [[ -d "$path" && ! -L "$path" ]]
+    sudo -n -u agent -- test -r "$path"
+    sudo -n -u agent -- test -w "$path"
+    sudo -n -u agent -- test -x "$path"
+done
 sudo -n -u agent -- test -w /mnt/devbox-shared
-sudo -n -u agent -- test -d /mnt/devbox-shared/workspaces
-[[ ! -L /mnt/devbox-shared/workspaces && ! -L /mnt/devbox-shared/projects ]]
+[[ $(readlink /home/agent/Developer) == /mnt/devbox-shared/projects ]]
 """
 
 # The inspection and recovery paths use exactly the same workload selection.
@@ -695,6 +708,13 @@ class ManagedVM:
                 .replace(b"portForwards: []", b"portForwards:\n  - guestIP: 0.0.0.0\n"
                          b"    guestIPMustBeZero: false\n    proto: any\n    ignore: true", 1))
 
+    def shared_mount_tag(self):
+        # Lima v2.3.0 limayaml.MountTag hashes the expanded location and mount point.
+        # Keep this tied to the creation template; never accept a tag reported by the guest.
+        return "lima-" + hashlib.sha256(
+            os.fsencode(str(self.check_shared_path()) + ":/mnt/devbox-shared")
+        ).hexdigest()[:16]
+
     def shared_config_digest(self):
         config = self.instance_dir / "lima.yaml"
         owned_file(config)
@@ -1015,7 +1035,9 @@ class ManagedVM:
         if self.workspace_mode() == "isolated":
             return ADMISSION_CHECK
         return ADMISSION_CHECK.replace(
-            "printf '%s\\n' \"$uid\"", SHARED_ADMISSION + "\nprintf '%s\\n' \"$uid\"")
+            "printf '%s\\n' \"$uid\"",
+            SHARED_ADMISSION.replace("__EXPECTED_SHARED_TAG__", self.shared_mount_tag())
+            + "\nprintf '%s\\n' \"$uid\"")
 
     def ready_in_guest(self):
         self.require_shared_config()
@@ -1035,6 +1057,7 @@ class ManagedVM:
         assets = {name: path.read_bytes() for name, path in ASSETS.items()}
         if self.workspace_mode() == "shared":
             assets["workspace-mode"] = b"shared\n"
+            assets["shared-mount-tag"] = (self.shared_mount_tag() + "\n").encode("ascii")
         return assets
 
     def provision_digest(self, assets):

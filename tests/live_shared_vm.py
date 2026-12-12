@@ -6,7 +6,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from live_vm import DEFAULT_DEVCTL, SHIM, disposable_home, dev, guest, require, channels, host_loopback, no_auto_forward, rootless_container
+from live_vm import (DEFAULT_DEVCTL, SHIM, disposable_home, dev, guest, require,
+                     channels, host_loopback, no_auto_forward, rootless_container,
+                     prepare_fixture_stop)
 
 
 def main():
@@ -28,11 +30,23 @@ def main():
     projects = share / "projects"
     payload = b"\x00host-source\xff"
     (projects / "from-mac.bin").write_bytes(payload)
+    (projects / "from-mac.bin").chmod(0o600)
+    (home / "private-sentinel").write_bytes(b"must not be shared")
+    (projects / "outside-link").symlink_to(home / "private-sentinel")
+    require(guest(driver, "cat", "/home/agent/Developer/outside-link", check=False).returncode != 0,
+            "Host path outside the mount became readable through symlink")
+    (projects / "outside-link").unlink()
     require(guest(driver, "cat", "/home/agent/Developer/from-mac.bin").stdout == payload,
             "Mac-to-guest bytes differ")
     guest(driver, "python3", "-c",
           "from pathlib import Path; p=Path.home()/'Developer/from-linux.bin'; p.write_bytes(b'linux'); p.rename(p.with_name('renamed.bin'))")
     require((projects / "renamed.bin").read_bytes() == b"linux", "Guest-to-Mac rename/write failed")
+    (projects / "renamed.bin").write_bytes(b"host changed")
+    require(guest(driver, "cat", "/home/agent/Developer/renamed.bin").stdout == b"host changed",
+            "Host cannot edit a guest-created file")
+    guest(driver, "rm", "/home/agent/Developer/renamed.bin")
+    require(not (projects / "renamed.bin").exists(), "Guest deletion not visible on host")
+    (projects / "renamed.bin").write_bytes(b"linux")
     # Synthetic source repository is created on the shared filesystem, then cloned by ws.
     repo = projects / "sample"
     repo.mkdir()
@@ -40,7 +54,8 @@ def main():
     (repo / "source.txt").write_text("initial")
     subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
     subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c",
-                    "user.email=fixture@example.invalid", "commit", "-m", "initial"],
+                    "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                    "commit", "-m", "initial"],
                    check=True, capture_output=True)
     guest(driver, "ws", "register", "sample", "/home/agent/Developer/sample")
     guest(driver, "ws", "start", "sample", "test-task")
@@ -50,6 +65,8 @@ def main():
             == b"workspace/test-task", "Wrong task branch")
     guest(driver, "ws", "run", "test-task", "--", "bash", "-ec",
           'test "$CARGO_TARGET_DIR" = "$HOME/.local/share/agent-workspace-cache/test-task/cargo-target"; '
+          'test "$UV_PROJECT_ENVIRONMENT" = "$HOME/.local/share/agent-workspace-cache/test-task/venv"; '
+          'test "$PYTHONPYCACHEPREFIX" = "$HOME/.local/share/agent-workspace-cache/test-task/pycache"; '
           'printf guest > source.txt; printf cache > "$CARGO_TARGET_DIR/probe"')
     require((checkout / "source.txt").read_text() == "guest", "Managed write not visible on Mac")
     require(not (checkout.parent / "cache").exists(), "Guest cache leaked into host share")
@@ -65,6 +82,7 @@ def main():
     require(guest(driver, "test", "!", "-e", "/home/agent/.local/share/agent-workspace-cache/test-task").returncode == 0,
             "Released cache not cleaned")
     require((checkout / "host-edit.txt").read_text() == "host", "Cleanup deleted source")
+    prepare_fixture_stop(driver)
     dev(driver, "stop", timeout=180)
     dev(driver, "up", timeout=1800)
     dev(driver, "qualify", timeout=600)

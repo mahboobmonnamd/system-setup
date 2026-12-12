@@ -42,7 +42,7 @@ jobs:
           scripts=(scripts/bootstrap.sh scripts/host_config.sh scripts/brew_add.sh scripts/brew_check.sh scripts/native_runtimes.sh vm/accept.sh vm/provision.sh tests/recovery-macos.sh)
           for script in "${scripts[@]}"; do bash -n "$script"; done
           shellcheck "${scripts[@]}"
-          python3 -c 'import ast; from pathlib import Path; ast.parse(Path("tests/live_vm.py").read_text())'
+          python3 -c 'import ast; from pathlib import Path; [ast.parse(Path(p).read_text()) for p in ("tests/live_vm.py", "tests/live_shared_vm.py")]'
       - name: Rehearse encrypted offline recovery
         if: runner.os == 'macOS'
         run: bash tests/recovery-macos.sh
