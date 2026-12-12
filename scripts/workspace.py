@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import unicodedata
 import uuid
 
 
@@ -35,8 +36,24 @@ def cache_path(root, name):
 
 
 def check_shared_root(root):
-    if root == SHARED_ROOT and (not Path("/mnt/devbox-shared").is_mount() or root.is_symlink() or not root.is_dir()):
-        raise WorkspaceError("Shared workspace mount missing or unsafe; refusing local fallback")
+    if root != SHARED_ROOT:
+        return
+    tag_path = Path("/var/lib/devbox/shared-mount-tag")
+    try:
+        info = tag_path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022):
+            raise WorkspaceError("Invalid shared mount identity")
+        tag = tag_path.read_text(encoding="ascii").strip()
+        observed = subprocess.check_output(
+            ["/usr/bin/findmnt", "-rn", "-M", "/mnt/devbox-shared", "-o", "SOURCE,FSTYPE,OPTIONS"],
+            text=True, timeout=5, stderr=subprocess.DEVNULL,
+        ).split()
+        if (not re.fullmatch(r"lima-[0-9a-f]{16}", tag) or len(observed) != 3
+                or observed[:2] != [tag, "virtiofs"] or "rw" not in observed[2].split(",")
+                or root.is_symlink() or not root.is_dir()):
+            raise WorkspaceError("Invalid shared mount identity or checkout root")
+    except (OSError, ValueError, subprocess.SubprocessError, WorkspaceError) as error:
+        raise WorkspaceError("Shared workspace mount missing or unsafe; refusing local fallback") from error
 # Provisioning installs the monitor modules here; a repository checkout has them alongside.
 MONITOR_LIBRARY = Path("/usr/local/lib/devbox")
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -358,6 +375,25 @@ def start(args, root, root_fd):
     return clone_start(args, root, root_fd)
 
 
+def require_portable_tree(checkout, commit):
+    """Reject paths that would alias on ordinary case-insensitive APFS before checkout."""
+    result = subprocess.run(
+        ["git", "-C", str(checkout), "ls-tree", "-r", "-z", "--name-only", commit],
+        env=git_env(), capture_output=True, check=True,
+    )
+    seen = {}
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        parts = os.fsdecode(raw).split("/")
+        for length in range(1, len(parts) + 1):
+            original = "/".join(parts[:length])
+            key = unicodedata.normalize("NFD", original).casefold()
+            other = seen.setdefault(key, original)
+            if other != original:
+                raise WorkspaceError(f"Shared checkout has case/Unicode-colliding paths: {other!r}, {original!r}. Use isolated mode.")
+
+
 def clone_start(args, root, root_fd):
     checkout = root / args.task / "checkout"
     os.mkdir(args.task, 0o700, dir_fd=root_fd)
@@ -385,6 +421,7 @@ def clone_start(args, root, root_fd):
                     ref = remote_ref
             commit = git_checked(["-C", str(checkout), "rev-parse", "--verify",
                                   "--end-of-options", ref + "^{commit}"], capture=True)
+            require_portable_tree(checkout, commit)
             git_checked(["-C", str(checkout), "switch", "-c", f"workspace/{args.task}", commit])
         mark("active", task)
     print(checkout)
@@ -1171,7 +1208,7 @@ def main():
                 if args.action == "reopen":
                     return reopen(args, root, task)
                 return finish(args, root, task)
-    except (OSError, EOFError, WorkspaceError, tarfile.TarError) as error:
+    except (OSError, EOFError, WorkspaceError, tarfile.TarError, subprocess.SubprocessError) as error:
         print(f"workspace: {error}", file=sys.stderr)
         return 1
 

@@ -2,6 +2,7 @@
 """Disposable VZ shared-mode qualification. Never uses the owner's Lima instance."""
 import argparse
 import hashlib
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
@@ -77,18 +78,50 @@ def main():
     result = dev(driver, "pull-file", "/home/agent/Developer/from-mac.bin", str(destination))
     require(destination.read_bytes() == payload and hashlib.sha256(payload).hexdigest().encode() in result.stdout,
             "Transfer verification failed")
+    # Exercise live task admission and ensure a second writer is refused.
+    with subprocess.Popen([*driver, "exec", "--", "ws", "run", "test-task", "--",
+                           "bash", "-ec", "printf 'lease-ready\\n'; sleep 8"],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as worker:
+        import select
+        require(select.select([worker.stdout], [], [], 30)[0], "Task lease fixture did not start")
+        require(worker.stdout.readline().strip() == b"lease-ready", "Task did not acquire lease")
+        require(guest(driver, "ws", "run", "test-task", "--", "true", check=False).returncode != 0,
+                "Concurrent task writer was admitted")
+        require(worker.wait(timeout=20) == 0, "First task failed")
+    # Native Git must see and preserve both the guest's dirty data and Mac's staged data.
+    subprocess.run(["git", "-C", str(checkout), "add", "host-edit.txt"], check=True)
+    require(guest(driver, "git", "-C", "/mnt/devbox-shared/workspaces/test-task/checkout",
+                  "show", ":host-edit.txt").stdout == b"host", "Guest cannot read native staged file")
     guest(driver, "ws", "finish", "test-task")
     guest(driver, "ws", "clean", "--min-age-days", "0")
     require(guest(driver, "test", "!", "-e", "/home/agent/.local/share/agent-workspace-cache/test-task").returncode == 0,
             "Released cache not cleaned")
     require((checkout / "host-edit.txt").read_text() == "host", "Cleanup deleted source")
     prepare_fixture_stop(driver)
+    backup = home / "shared-workspaces.tgz"
+    report = dev(driver, "archive-all", str(backup))
+    require(hashlib.sha256(backup.read_bytes()).hexdigest().encode() in report.stdout, "Archive digest mismatch")
+    with tarfile.open(backup, "r:gz") as archive:
+        require(archive.extractfile("./test-task/checkout/host-edit.txt").read() == b"host", "Backup lost host edit")
+        require(archive.extractfile("./test-task/checkout/source.txt").read() == b"guest", "Backup lost guest edit")
+    require(dev(driver, "archive-all", str(backup), check=False).returncode != 0, "Backup was overwritten")
+    # Remove only this disposable mount through its trusted admin channel, never the owner VM.
+    env = {"HOME": str(home / ".devbox/home"), "LIMA_HOME": str(home / ".devbox/lima"),
+           "PATH": "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"}
+    admin = ["/opt/homebrew/bin/limactl", "shell", "--workdir=/", "agent", "--", "sudo", "-n"]
+    subprocess.run([*admin, "umount", "/mnt/devbox-shared"], env=env, check=True, timeout=30)
+    try:
+        require(guest(driver, "true", check=False).returncode != 0, "Missing mount admitted workload")
+    finally:
+        subprocess.run([*admin, "mount", "/mnt/devbox-shared"], env=env, check=True, timeout=30)
+    prepare_fixture_stop(driver)
     dev(driver, "stop", timeout=180)
     dev(driver, "up", timeout=1800)
     dev(driver, "qualify", timeout=600)
     require(guest(driver, "cat", "/home/agent/Developer/renamed.bin").stdout == b"linux", "Shared source lost after restart")
     print("PASS shared source read/write, managed clone, local cache, transfer, restart and basic isolation")
-    print("Additional manual gates: case collision/symlink, mount-loss, lease concurrency, backup and native build compatibility.")
+    print("PASS live lease contention, mount-loss denial, private-path symlink denial and backup bytes")
+    print("Remaining manual gates: provider sessions, native project builds and representative performance.")
 
 
 if __name__ == "__main__":

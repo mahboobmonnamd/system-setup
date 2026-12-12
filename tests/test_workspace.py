@@ -52,6 +52,72 @@ class WorkspaceFixture(unittest.TestCase):
     def start(self, task="task"):
         return Path(self.cli("start", self.repo, task))
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "shared leases use Linux /proc/self/fd")
+class SharedWorkspaceFixture(WorkspaceFixture):
+    def command(self, *args):
+        # Substitute only the physical mount in this fixture; use real Git and guest-local locks.
+        shim = """
+import runpy, sys
+from pathlib import Path
+script, root, local = sys.argv[1:4]
+scope = runpy.run_path(script)
+main = scope["main"]
+env = main.__globals__
+env["SHARED_ROOT"] = env["DEFAULT_ROOT"] = Path(root)
+env["SHARED_CACHE"] = Path(local) / "cache"
+env["SHARED_LOCKS"] = Path(local) / "locks"
+env["check_shared_root"] = lambda root: None
+sys.argv = [script, *sys.argv[4:]]
+raise SystemExit(main())
+"""
+        return [sys.executable, "-c", shim, str(SCRIPT), str(self.root), str(self.base / "local"), *map(str, args)]
+
+    def test_shared_clone_cache_lease_and_export(self):
+        self.cli("register", "project", self.repo)
+        commit = self.git(self.repo, "rev-parse", "HEAD")
+        checkout = Path(self.cli("start", "project", "task", "--ref", commit))
+        self.assertTrue((checkout / ".git").is_dir())
+        self.assertEqual(self.git(checkout, "branch", "--show-current"), "workspace/task")
+        self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), commit)
+        self.assertEqual((checkout / "tracked").read_text(), "baseline")
+        cache = self.base / "local/cache/task"
+        locks = self.base / "local/locks"
+        self.assertTrue((locks / "lease-task").is_file())
+        self.assertFalse((checkout.parent / "lease").exists())
+        code = 'import os; print(os.environ["UV_PROJECT_ENVIRONMENT"]); print(os.environ["CARGO_TARGET_DIR"])'
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(cache / "venv"), str(cache / "cargo-target")])
+        self.assertFalse((checkout.parent / "cache").exists())
+        import fcntl
+        with (locks / "lease-task").open("r+") as lease:
+            fcntl.flock(lease, fcntl.LOCK_EX)
+            self.cli("run", "task", "--", "true", success=False)
+        (checkout / "untracked").write_text("unsaved")
+        result = subprocess.run(self.command("export-all"), env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout), mode="r:gz") as archive:
+            self.assertEqual(archive.extractfile("./task/checkout/untracked").read(), b"unsaved")
+        self.cli("finish", "task")
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse(cache.exists())
+        self.assertEqual((checkout / "untracked").read_text(), "unsaved")
+
+    def test_case_collisions_refused_before_shared_checkout(self):
+        (self.repo / "Case").mkdir()
+        (self.repo / "case").mkdir()
+        (self.repo / "Case/one").write_text("upper")
+        (self.repo / "case/two").write_text("lower")
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-m", "case collision")
+        self.cli("register", "project", self.repo)
+        result = subprocess.run(self.command("start", "project", "collision"),
+                                env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("case/Unicode-colliding paths", result.stderr)
+        self.assertFalse((self.root / "collision/active").exists())
+        self.assertFalse((self.root / "collision/checkout/Case").exists())
+
+
 class WorkspaceTests(WorkspaceFixture):
     def test_path_resolves_existing_checkout_only(self):
         checkout = self.start()

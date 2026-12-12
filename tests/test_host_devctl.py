@@ -65,6 +65,56 @@ class HostPolicyTests(unittest.TestCase):
         with self.assertRaises(devctl.HostError):
             self.vm.select_workspace_mode("isolated")
 
+    def test_shared_mount_admission_rejects_wrong_tag_ro_and_extra_mount(self):
+        self.vm.select_workspace_mode("shared")
+        tag = self.vm.shared_mount_tag()
+        data = self.scratch / "mount-fixture"
+        data.mkdir()
+        share = data / "share"
+        share.mkdir()
+        for name in ("projects", "workspaces"):
+            (share / name).mkdir()
+        (data / "Developer").symlink_to(share / "projects")
+        (data / "workspace-mode").write_text("shared\n")
+        (data / "shared-mount-tag").write_text(tag + "\n")
+        tools = data / "bin"
+        tools.mkdir()
+        helpers = {
+            "stat": "echo 0:0:644",
+            "sudo": 'shift 4; exec "$@"',
+            "findmnt": r'''
+case "$*" in
+  *SOURCE,FSTYPE) echo "$FIXTURE_TAG virtiofs";;
+  *SOURCE,TARGET) printf '%s\n' "$FIXTURE_TAG $FIXTURE_SHARE" "vz-rosetta /run/devbox-rosetta";
+    if test "$FIXTURE_EXTRA" = yes; then echo "other /unexpected"; fi;;
+  *OPTIONS) case "$*" in */run/devbox-rosetta*) echo ro,nosuid;; *) echo "$FIXTURE_OPTIONS";; esac;;
+  *) exit 1;;
+esac
+''',
+        }
+        for name, script in helpers.items():
+            helper = tools / name
+            helper.write_text("#!/bin/sh\n" + script + "\n")
+            helper.chmod(0o700)
+        shell = ("set -euo pipefail\n" + devctl.SHARED_ADMISSION
+                 .replace("__EXPECTED_SHARED_TAG__", tag)
+                 .replace("/var/lib/devbox", str(data))
+                 .replace("/mnt/devbox-shared", str(share))
+                 .replace("/home/agent/Developer", str(data / "Developer"))
+                 .replace("/Users", str(data / "not-users"))
+                 .replace("/Volumes", str(data / "not-volumes"))
+                 .replace("/run/host-services/ssh-auth.sock", str(data / "not-socket")))
+        for found, options, extra, ok in ((tag, "rw,nosuid", "no", True),
+                                          ("mount0", "rw", "no", False),
+                                          (tag, "ro", "no", False),
+                                          (tag, "rw", "yes", False)):
+            with self.subTest(found=found, options=options, extra=extra):
+                result = subprocess.run(["/bin/bash", "-c", shell], capture_output=True, env={
+                    "PATH": f"{tools}:/usr/bin:/bin", "FIXTURE_TAG": found,
+                    "FIXTURE_SHARE": str(share), "FIXTURE_OPTIONS": options, "FIXTURE_EXTRA": extra,
+                })
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
     def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
         self.vm.select_workspace_mode("shared")
         checkout = self.vm.shared_path / "workspaces/task/checkout"

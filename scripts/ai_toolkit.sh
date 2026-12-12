@@ -119,6 +119,12 @@ YAML
             # names its folder in its own project file.
             root=$(git rev-parse --show-toplevel 2>/dev/null) ||
                 { echo "serena cursor: run inside the project's Git checkout" >&2; exit 1; }
+            # A native Cursor client cannot execute paths installed only in the guest.
+            case "$(cd "$root" && pwd -P)" in
+                /mnt/devbox-shared|/mnt/devbox-shared/*)
+                    echo "Register Cursor from macOS for a shared checkout, not from Lima." >&2
+                    exit 1 ;;
+            esac
             config="$root/.cursor/mcp.json"
             if [[ -e $config || -L $config || -L $root/.cursor ]]; then
                 echo "$config exists or is behind a link; leaving it unchanged. Add a server that runs:" >&2
