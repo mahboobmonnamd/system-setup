@@ -46,6 +46,27 @@ class HostPolicyTests(unittest.TestCase):
         self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
         self.assertIn("mounts: []", template)
 
+    def test_shared_mode_is_explicit_and_uses_only_dedicated_path(self):
+        self.assertEqual(self.vm.workspace_mode(), "isolated")
+        self.vm.select_workspace_mode("shared")
+        template = self.vm.template_bytes()
+        self.assertIn(b"plain: false", template)
+        self.assertIn(b"mountType: virtiofs", template)
+        self.assertIn(b"/mnt/devbox-shared", template)
+        self.assertIn(str(self.vm.shared_path).encode(), template)
+        self.assertIn(b"guestIPMustBeZero: false", template)
+        self.assertIn(b"ignore: true", template)
+        self.assertIn("mount0:/mnt/devbox-shared", self.vm.admission_check())
+        self.vm.instance_dir.mkdir()
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("isolated")
+
+    def test_shared_path_rejects_symlink(self):
+        self.vm.shared_path.parent.mkdir()
+        self.vm.shared_path.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("shared")
+
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
         with self.vm.lock("shell"):
             with self.assertRaisesRegex(devctl.HostError, "stop --force"):

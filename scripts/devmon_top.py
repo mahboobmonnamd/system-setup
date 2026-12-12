@@ -313,7 +313,7 @@ class Collector:
     def sample(self):
         system = self.system
         at = system.monotonic()
-        vm = vm_sample(system, self.root if self.root.exists() else self.root.anchor)
+        vm = vm_sample(system, Path.home() if self.root == getattr(self.ws, "SHARED_ROOT", None) else (self.root if self.root.exists() else self.root.anchor))
         projects, tasks = task_inventory(self.ws, system, self.root)
         text = system.systemctl(self.ws)
         scopes = None if text is None else parse_scopes(text)
@@ -409,7 +409,7 @@ class Storage:
         for name in sorted(names):
             if self.ws.TASK_ID.fullmatch(name):
                 yield (name, "checkout"), [self.root / name / "checkout"]
-                yield (name, "cache"), [self.root / name / "cache", self.ws.short_temporary(self.root, name)]
+                yield (name, "cache"), [self.ws.cache_path(self.root, name), self.ws.short_temporary(self.root, name)]
         try:
             repositories = sorted((self.root / ".repositories").iterdir())
         except OSError:

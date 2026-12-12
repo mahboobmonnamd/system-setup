@@ -22,7 +22,20 @@ import time
 import uuid
 
 
-DEFAULT_ROOT = Path.home() / ".local/share/agent-workspace"
+LOCAL_ROOT = Path.home() / ".local/share/agent-workspace"
+SHARED_ROOT = Path("/mnt/devbox-shared/workspaces")
+SHARED_CACHE = Path.home() / ".local/share/agent-workspace-cache"
+MODE_FILE = Path("/var/lib/devbox/workspace-mode")
+DEFAULT_ROOT = SHARED_ROOT if MODE_FILE.is_file() else LOCAL_ROOT
+
+
+def cache_path(root, name):
+    return SHARED_CACHE / name if root == SHARED_ROOT else root / name / "cache"
+
+
+def check_shared_root(root):
+    if root == SHARED_ROOT and (not Path("/mnt/devbox-shared").is_mount() or root.is_symlink() or not root.is_dir()):
+        raise WorkspaceError("Shared workspace mount missing or unsafe; refusing local fallback")
 # Provisioning installs the monitor modules here; a repository checkout has them alongside.
 MONITOR_LIBRARY = Path("/usr/local/lib/devbox")
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -281,6 +294,8 @@ def linked_start(args, root, root_fd):
 
 def start(args, root, root_fd):
     # Old URL/path invocations remain independent clones. Registered aliases default to worktrees.
+    if root == SHARED_ROOT:
+        args.clone = True  # portable, self-contained Git metadata on both operating systems
     if TASK_ID.fullmatch(args.repo) and not args.clone:
         return linked_start(args, root, root_fd)
     if args.clone and TASK_ID.fullmatch(args.repo):
@@ -306,6 +321,8 @@ def clone_start(args, root, root_fd):
         result = subprocess.run(git, stdout=sys.stderr, env=env, pass_fds=(lock,))
         if result.returncode:
             raise WorkspaceError(f"Clone failed for {args.task}, which remains reserved as incomplete")
+        if root == SHARED_ROOT:
+            git_checked(["-C", str(checkout), "switch", "-c", f"workspace/{args.task}"])
         mark("active", task)
     print(checkout)
     return 0
@@ -336,7 +353,7 @@ def registered_worktrees(checkout, *, include_missing=False):
 
 
 def require_no_scratch_worktree(root, name, *, any_repository=False):
-    scratch = ((root / name / "cache").resolve(), short_temporary(root, name).resolve())
+    scratch = (cache_path(root, name).resolve(), short_temporary(root, name).resolve())
     for path in registered_worktrees(root / name / "checkout"):
         if any(path.is_relative_to(base) for base in scratch):
             raise WorkspaceError(f"A linked worktree is in disposable storage; move or remove it first: {path}")
@@ -369,13 +386,13 @@ def run(args, root, task, lock):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
     checkout = root / args.task / "checkout"
-    cache = checkout.parent / "cache"
+    cache = cache_path(root, args.task)
     require_idle(args.task)
     scoped = user_manager()  # sets XDG_RUNTIME_DIR before the environment is copied
     env = os.environ.copy()
     with directory("checkout", task):
-        mkdir("cache", task)
-        with directory("cache", task) as cache_fd:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with directory(cache) as cache_fd:
             for variable, child in CACHE_DIRS.items():
                 mkdir(child, cache_fd)
                 with directory(child, cache_fd):
@@ -481,16 +498,17 @@ def clean_task(name, root, root_fd, retention):
         released = marker("released", task)
         if not marker("active", task) or not released or scopes(name):
             return
-        cache = entry("cache", task)
-        if cache is None or not stat.S_ISDIR(cache.st_mode):
+        cache = cache_path(root, name)
+        if not cache.is_dir() or cache.is_symlink():
             return
         if time.time() - released.st_mtime >= retention:
             require_no_scratch_worktree(root, name, any_repository=True)
-            try:
-                shutil.rmtree("cache", dir_fd=task)
-            except PermissionError:
-                make_cache_writable("cache", task)
-                shutil.rmtree("cache", dir_fd=task)
+            with directory(cache.parent) as cache_parent:
+                try:
+                    shutil.rmtree(cache.name, dir_fd=cache_parent)
+                except PermissionError:
+                    make_cache_writable(cache.name, cache_parent)
+                    shutil.rmtree(cache.name, dir_fd=cache_parent)
             discard_temporary(root, name)
             print(name)
 
@@ -721,7 +739,7 @@ def replace_pointer(path, contents):
 
 def repair_all(root, root_fd):
     """Relocate trusted worktree metadata without touching the original repos."""
-    if root == DEFAULT_ROOT:
+    if root in {DEFAULT_ROOT, LOCAL_ROOT, SHARED_ROOT}:
         raise WorkspaceError("Repair requires --root pointing to a separate restored directory")
     with ExitStack() as held:
         held.enter_context(gate(root_fd, exclusive=True))
@@ -968,7 +986,7 @@ def refresh_interval(value):
 HELP = """
 Typical workflow:
   ws register project URL          Register a shared repository once
-  ws start project feature         Create a worktree on its own branch
+  ws start project feature         Create a worktree (shared mode: independent clone)
   ws run feature -- claude         Start an agent under the checkout's lease
   ws sessions                      Find workspaces and Herdr sessions
   ws finish feature                Release an idle task; keep all source
@@ -1042,10 +1060,11 @@ def main():
     root = args.root.expanduser().absolute()
     root = root.parent.resolve() / root.name
     try:
+        check_shared_root(root)
         if args.action in {"top", "metrics", "statusline"}:
             return monitor(args, root)
         if args.action == "restore":
-            if root == DEFAULT_ROOT:
+            if root in {DEFAULT_ROOT, LOCAL_ROOT, SHARED_ROOT}:
                 raise WorkspaceError("Restore requires an explicit, nonexistent --root directory")
             return restore(args, root)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)

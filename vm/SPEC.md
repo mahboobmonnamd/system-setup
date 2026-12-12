@@ -25,3 +25,7 @@ Provisioning stops and masks the system Podman socket and service. Acceptance re
 The rootless Podman smoke check uses a digest-pinned ARM64 BusyBox image.
 
 Ubuntu's AppArmor restriction on unprivileged user namespaces stays enabled. Provisioning loads Ubuntu's packaged policy for the system Bubblewrap executable so Codex can set up its own unprivileged sandbox. Provisioning and guest acceptance both execute a credential-free command in that sandbox. [OpenAI Linux sandbox prerequisites](https://developers.openai.com/codex/concepts/sandboxing#prerequisites)
+
+## Experimental shared mode
+
+The no-host-share contract above is the isolated default. A freshly created explicit shared mode instead allows exactly one writable VirtioFS mount at `/mnt/devbox-shared`, with read-only Rosetta mounts, no other host directories and automatic port forwarding denied. The host records the creation template and actual Lima configuration; guest admission verifies the mode and mount allowlist. All shared source is agent-writable, not protected by the VM boundary. See [qualification gates](../docs/shared-workspaces.md). This mode is not yet qualified on physical macOS hardware.

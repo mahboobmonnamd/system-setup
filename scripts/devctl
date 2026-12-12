@@ -113,6 +113,26 @@ printf '%s\n' "$uid"
 """
 
 
+# Shared mode explicitly admits one writable mount and read-only Rosetta only.
+SHARED_ADMISSION = r"""
+[[ $(cat /var/lib/devbox/workspace-mode) == shared ]]
+[[ $(stat -c '%u:%g:%a' /var/lib/devbox/workspace-mode) == 0:0:644 ]]
+[[ $(findmnt -rn -M /mnt/devbox-shared -o FSTYPE) == virtiofs ]]
+findmnt -rn -M /mnt/devbox-shared -o OPTIONS | grep -Eq '(^|,)rw(,|$)'
+while read -r source target; do
+    case "$source:$target" in
+      mount0:/mnt/devbox-shared) ;;
+      vz-rosetta:/run/devbox-rosetta|vz-rosetta:/mnt/lima-rosetta)
+        findmnt -rn -M "$target" -o OPTIONS | grep -Eq '(^|,)ro(,|$)' ;;
+      *) exit 1 ;;
+    esac
+done < <(findmnt -rn -t virtiofs -o SOURCE,TARGET)
+! findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs
+[[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]]
+sudo -n -u agent -- test -w /mnt/devbox-shared
+sudo -n -u agent -- test -d /mnt/devbox-shared/workspaces
+"""
+
 # The inspection and recovery paths use exactly the same workload selection.
 WORKLOAD_SCAN = r"""
 import os
@@ -622,6 +642,59 @@ class ManagedVM:
         self.earlier_mount = self.root / "m"
 
     @property
+    def shared_path(self):
+        return self.root.parent / "Developer" / "agent-shared"
+
+    def workspace_mode(self):
+        marker = self.root / "workspace-mode"
+        if not owned_file(marker, optional=True, private=True):
+            return "isolated"
+        mode = marker.read_text(encoding="ascii").strip()
+        if mode not in {"shared", "isolated"}:
+            raise HostError("Invalid workspace mode record")
+        return mode
+
+    def check_shared_path(self, create=False):
+        owned_directory(self.shared_path.parent, create=create)
+        owned_directory(self.shared_path, create=create, private=True)
+        if self.shared_path.resolve() != self.shared_path or REPO.is_relative_to(self.shared_path):
+            raise HostError("Unsafe shared path or provisioning checkout inside shared workspace")
+        return self.shared_path
+
+    def select_workspace_mode(self, mode):
+        if self.instance_dir.exists() or owned_file(self.root / "creating", optional=True):
+            raise HostError("Workspace mode is selected only for a new guest. Back up before recreation.")
+        if mode == "shared":
+            self.check_shared_path(create=True)
+        record(self.root / "workspace-mode", mode)
+
+    def template_bytes(self):
+        raw = self.template.read_bytes()
+        if self.workspace_mode() == "isolated":
+            return raw
+        share = self.check_shared_path()
+        if b"plain: true" not in raw or b"mounts: []" not in raw or b"portForwards: []" not in raw:
+            raise HostError("Unexpected base template; shared mode refused")
+        location = json.dumps(str(share), ensure_ascii=True).encode("ascii")
+        return (raw.replace(b"plain: true", b"plain: false", 1)
+                .replace(b"mounts: []", b"mountType: virtiofs\nmounts:\n  - location: " + location
+                         + b"\n    mountPoint: /mnt/devbox-shared\n    writable: true", 1)
+                .replace(b"portForwards: []", b"portForwards:\n  - guestIP: 0.0.0.0\n"
+                         b"    guestIPMustBeZero: false\n    proto: any\n    ignore: true", 1))
+
+    def shared_config_digest(self):
+        config = self.instance_dir / "lima.yaml"
+        owned_file(config)
+        return digest(config.read_bytes())
+
+    def require_shared_config(self):
+        if self.workspace_mode() == "shared":
+            self.check_shared_path()
+            stamp = self.root / "shared-config.sha256"
+            if not owned_file(stamp, optional=True, private=True) or stamp.read_text().strip() != self.shared_config_digest():
+                raise HostError("Shared Lima configuration changed outside devctl; admission refused.")
+
+    @property
     def instance_dir(self):
         return self.lima_home / INSTANCE
 
@@ -804,6 +877,7 @@ class ManagedVM:
 
     def resize(self, overrides, automatic):
         self.prepare_layout()
+        self.require_shared_config()
         if owned_file(self.root / "creating", optional=True, private=True):
             raise HostError("Guest creation did not finish; resize refused.")
         instance = self.instance_info()
@@ -833,6 +907,8 @@ class ManagedVM:
             actual[k] != v * (1 if k == "cpus" else GIB) for k, v in requested.items()
         ):
             raise HostError("Lima did not report the requested stopped configuration. Inspect devctl sizing.")
+        if self.workspace_mode() == "shared":
+            record(self.root / "shared-config.sha256", self.shared_config_digest())
         print("Guest allocation updated. It remains stopped; run devctl up when ready.")
         return 0
 
@@ -892,10 +968,12 @@ class ManagedVM:
 
     def create(self, limits):
         record(self.root / "creating", INSTANCE)
-        template = self.template.read_bytes()
+        template = self.template_bytes()
         self.lima("create", "--tty=false", "--name", INSTANCE, *self.size_flags(limits), "-",
                   input_bytes=template)
         record(self.root / "lima-template.sha256", digest(template))
+        if self.workspace_mode() == "shared":
+            record(self.root / "shared-config.sha256", self.shared_config_digest())
         (self.root / "creating").unlink()
 
     def instance_info(self, timeout=20):
@@ -920,11 +998,18 @@ class ManagedVM:
     def admin_args(self, *args):
         return ["shell", "--workdir=/", INSTANCE, "--", *args]
 
+    def admission_check(self):
+        if self.workspace_mode() == "isolated":
+            return ADMISSION_CHECK
+        return ADMISSION_CHECK.replace(
+            "printf '%s\\n' \"$uid\"", SHARED_ADMISSION + "\nprintf '%s\\n' \"$uid\"")
+
     def ready_in_guest(self):
+        self.require_shared_config()
         expected = digest(ASSETS["nftables.conf"].read_bytes())
         try:
             result = self.lima(*self.admin_args(
-                "/usr/bin/sudo", "-n", "/bin/bash", "-c", ADMISSION_CHECK, "admission", expected,
+                "/usr/bin/sudo", "-n", "/bin/bash", "-c", self.admission_check(), "admission", expected,
             ), capture=True, capture_stderr=True, timeout=12)
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             raise HostError("The guest firewall or account admission check failed. Run devctl up; use devctl recover to inspect blockers.") from exc
@@ -934,7 +1019,10 @@ class ManagedVM:
         return uid.decode("ascii")
 
     def provision_assets(self):
-        return {name: path.read_bytes() for name, path in ASSETS.items()}
+        assets = {name: path.read_bytes() for name, path in ASSETS.items()}
+        if self.workspace_mode() == "shared":
+            assets["workspace-mode"] = b"shared\n"
+        return assets
 
     def provision_digest(self, assets):
         # Multiplexer settings only seed a new account; changing them must not block admission.
@@ -944,16 +1032,18 @@ class ManagedVM:
     def security_digest(self, assets):
         # Every new asset is security-sensitive unless explicitly classified.
         critical = {name: data for name, data in assets.items() if name not in COMPATIBLE_DESTINATIONS}
-        critical["admission-policy"] = ADMISSION_CHECK.encode()
+        critical["admission-policy"] = self.admission_check().encode()
         return self.provision_digest(critical)
 
     def require_template(self):
         stamp = self.root / "lima-template.sha256"
         installed = (stamp.read_text(encoding="ascii").strip() if owned_file(stamp, optional=True)
                      else LEGACY_TEMPLATE_SHA256)
-        if installed != digest(self.template.read_bytes()):
+        if installed != digest(self.template_bytes()):
             raise HostError("Lima creation template changed. Existing guest configuration was not "
                             "updated. Back up and plan a separate migration before admitting workloads.")
+
+        self.require_shared_config()
 
     def require_ready(self, allow_pending=False):
         if self.state() != "Running":
@@ -1498,14 +1588,16 @@ import os
 import subprocess
 import sys
 
-root = "/home/agent/.local/share/agent-workspace"
+shared = os.path.isfile("/var/lib/devbox/workspace-mode")
+root = "/mnt/devbox-shared/workspaces" if shared else "/home/agent/.local/share/agent-workspace"
 totals = {"checkout": 0, "cache": 0}
 if os.path.isdir(root):
     for task in os.scandir(root):
         if not task.is_dir(follow_symlinks=False):
             continue
         for kind in totals:
-            path = os.path.join(task.path, kind)
+            path = (os.path.join("/home/agent/.local/share/agent-workspace-cache", task.name)
+                    if shared and kind == "cache" else os.path.join(task.path, kind))
             if os.path.isdir(path) and not os.path.islink(path):
                 result = subprocess.run(
                     ["du", "-sx", "-B1", "-x", "--", path],
@@ -1559,6 +1651,8 @@ print(*map(int, subprocess.check_output(
                     state += " but unavailable for agent commands"
                     print(f"Guest admission: {error}", file=sys.stderr)
         print(f"{INSTANCE}: {state}")
+        if self.workspace_mode() == "shared":
+            print(f"Source: shared ({self.shared_path})")
         print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
         if state.endswith("and ready"):
             self.storage_status(uid)
@@ -1750,6 +1844,8 @@ Typical workflow:
   devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
+  devctl up --shared             Create a new guest with one dedicated Mac source share
+  devctl up --isolated           Create a new guest without host mounts
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
   devctl sizing                  Inspect host recommendation and current allocation
   devctl resize --auto           Apply recommendation only to a stopped guest
@@ -1808,6 +1904,9 @@ def parse_args(argv):
             raise argparse.ArgumentTypeError("expected a positive integer")
         return number
 
+    mode = up.add_mutually_exclusive_group()
+    mode.add_argument("--shared", action="store_const", const="shared", dest="workspace_mode", help="create a shared-source guest")
+    mode.add_argument("--isolated", action="store_const", const="isolated", dest="workspace_mode", help="create a guest without host mounts")
     for command in (up, resize):
         command.add_argument("--cpus", type=positive_int, help="logical CPUs")
         command.add_argument("--memory-gib", type=positive_int, dest="memory", help="RAM in GiB")
@@ -1931,9 +2030,12 @@ def main(argv):
     with vm.lock(parsed.action, force=force):
         if parsed.action == "resize":
             return vm.resize(parsed.overrides, parsed.auto)
-        if parsed.action == "up" and parsed.overrides:
-            vm.up(parsed.overrides)
-            return 0
+        if parsed.action == "up":
+            if parsed.workspace_mode:
+                vm.select_workspace_mode(parsed.workspace_mode)
+            if parsed.overrides:
+                vm.up(parsed.overrides)
+                return 0
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
                            task=getattr(parsed, "task", None), force=force, destination=destination,
                            since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False),
