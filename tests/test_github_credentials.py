@@ -17,6 +17,16 @@ spec.loader.exec_module(credentials)
 
 
 class CredentialLifetimeTests(unittest.TestCase):
+    def test_gh_metadata_does_not_look_up_a_profile_or_credential(self):
+        for flag in ("--version", "--help", "-h"):
+            with self.subTest(flag=flag), patch.object(credentials.os, "execv") as launch, \
+                    patch.object(credentials.subprocess, "run") as routing, \
+                    patch.object(credentials, "cache") as cache:
+                credentials.gh([flag])
+                launch.assert_called_once_with("/usr/bin/gh", ["gh", flag])
+                routing.assert_not_called()
+                cache.assert_not_called()
+
     def test_default_and_override_set_only_store_lifetime(self):
         profiles = {
             "first": {"username": "fixture", "token": "github_pat_SYNTHETIC_A"},

@@ -292,14 +292,14 @@ def wait_fixture_idle(driver, timeout=60):
         time.sleep(min(2, max(0, deadline - time.monotonic())))
 
 
-def prepare_fixture_stop(driver):
+def prepare_fixture_stop(driver, timeout=60):
     # Explicitly finish the fixture's container workload before asking devctl
     # to stop. Never stop unknown containers or change the production scanner.
     containers = guest(driver, "podman", "ps", "--format", "{{.ID}} {{.Names}}")
     require(not containers.stdout.strip(),
             f"Fixture left running containers; inspect before retrying: {containers.stdout!r}")
     guest(driver, "systemctl", "--user", "stop", "podman.socket", "podman.service")
-    wait_fixture_idle(driver)
+    wait_fixture_idle(driver, timeout)
 
 
 def resource_limits(driver, expected_cpus, expected_memory, expected_disk):
@@ -737,7 +737,8 @@ def main():
         multi_platform(driver, task)
         print("PASS AMD64 and ARM64 build, publish and execution from a leased task "
               "(Podman manifest, Docker Compose builds)", flush=True)
-    prepare_fixture_stop(driver)
+    # Podman API exec can leave conmon cleanup processes for up to 300 seconds.
+    prepare_fixture_stop(driver, timeout=360)
     dev(driver, "stop", timeout=180)
     stopped = dev(driver, "status")
     require(b"stopped" in stopped.stdout.lower(), "Guest did not report stopped")
