@@ -55,12 +55,12 @@ class DisposableRunnerTests(unittest.TestCase):
     def test_container_cleanup_stops_only_fixture_podman_service_and_socket_then_checks_idle(self):
         with patch.object(live, "guest", return_value=completed(b"")) as guest, \
                 patch.object(live, "wait_fixture_idle") as wait:
-            live.prepare_fixture_stop(["fixture"])
+            live.prepare_fixture_stop(["fixture"], timeout=360)
         self.assertEqual([call.args for call in guest.call_args_list], [
             (["fixture"], "podman", "ps", "--format", "{{.ID}} {{.Names}}"),
             (["fixture"], "systemctl", "--user", "stop", "podman.socket", "podman.service"),
         ])
-        wait.assert_called_once_with(["fixture"])
+        wait.assert_called_once_with(["fixture"], 360)
 
     def test_idle_wait_retries_read_only_and_reports_remaining_processes(self):
         busy = completed(b'PID  ELAPSED(s)  PROCESS\n101   10          "fixture-worker"\n')
