@@ -156,9 +156,14 @@ esac
         self.vm.shared_path.mkdir()
         linked = self.vm.shared_path / "zshrc"
         linked.touch()
-        (self.scratch / ".zshrc").symlink_to(linked)
-        with self.assertRaisesRegex(devctl.HostError, r"Relink .*\.zshrc"):
-            self.vm.select_workspace_mode("shared")
+        for name in (".zshrc", ".config/zsh/env.local.zsh"):
+            with self.subTest(name=name):
+                config = self.scratch / name
+                config.parent.mkdir(parents=True, exist_ok=True)
+                config.symlink_to(linked)
+                with self.assertRaisesRegex(devctl.HostError, "Relink"):
+                    self.vm.select_workspace_mode("shared")
+                config.unlink()
 
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
         with self.vm.lock("shell"):
@@ -1266,7 +1271,7 @@ esac
                                       if not line.lstrip().startswith("//")))
         command = config["actions"]["reconnect-linux"]["command"]
         with tempfile.TemporaryDirectory() as home:
-            home = Path(home)
+            home = Path(home).resolve()
             fresh = home / "system-setup"
             legacy = home / "Developer/system-setup"
             for checkout, label in ((fresh, "fresh"), (legacy, "legacy")):
@@ -1274,17 +1279,25 @@ esac
                 script.parent.mkdir(parents=True)
                 script.write_text(f'#!/bin/sh\nprintf "%s %s\\n" {label} "$1"\n')
                 script.chmod(0o700)
-            target = legacy / path
-            target.parent.mkdir(parents=True)
-            target.touch()
+            for checkout in (fresh, legacy):
+                target = checkout / path
+                target.parent.mkdir(parents=True)
+                target.touch()
             link = home / ".config/cmux/cmux.json"
             link.parent.mkdir(parents=True)
             env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
             result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
             self.assertEqual(result, b"fresh reconnect\n")
-            link.symlink_to(target)
+            link.symlink_to(legacy / path)
             result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
             self.assertEqual(result, b"legacy reconnect\n")
+            # An untrusted file in the share can point back to the active config.
+            link.unlink()
+            link.symlink_to(fresh / path)
+            (legacy / path).unlink()
+            (legacy / path).symlink_to(fresh / path)
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"fresh reconnect\n")
 
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock

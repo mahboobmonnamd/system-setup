@@ -673,7 +673,12 @@ class ManagedVM:
         if any(share.samefile(parent) for parent in (REPO, *REPO.parents)):
             raise HostError("Shared mode requires a trusted setup checkout outside ~/Developer.")
         if create:
-            for file in (".zshrc", ".config/zsh/functions.zsh", ".config/cmux/cmux.json"):
+            shell_files = (
+                ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout",
+                *(".config/zsh/" + name for name in (
+                    "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh", "env.local.zsh")),
+            )
+            for file in (*shell_files, ".config/cmux/cmux.json"):
                 config = self.root.parent / file
                 if config.exists() and any(share.samefile(parent) for parent in config.resolve().parents):
                     raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer.")
