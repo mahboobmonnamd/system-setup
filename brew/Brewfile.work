@@ -26,6 +26,7 @@ brew "hashicorp/tap/terraform"
 # cask "google-chrome"
 # cask "bitwarden"         # prefer the company password manager for work secrets
 # cask "loop"
+# cask "finicky"
 # cask "slack"             # terms not checked; follows your employer's workspace
 
 # Host agents: only with an employer account and approval, under the sandbox

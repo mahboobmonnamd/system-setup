@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh` is opt-in: `make stow PACKAGES=ssh`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -208,13 +208,23 @@ Deliberately minimal: Spotlight stays as the launcher.
   Dock always shown with instant reveal settings, screenshots to ~/Screenshots. Run it yourself; log out/in after.
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
+## Finicky (browser routing)
+
+Set Finicky as the default browser (System Settings > Desktop & Dock). It then
+routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
+The starter sends everything to **Browserino** (the per-click picker). Finicky is a commented line
+in both machine manifests and Browserino is in neither; set `defaultBrowser` to `"Safari"` or your browser if you
+opt in to Finicky without Browserino. Add private-domain rules locally; keep them out of
+the public repo.
+
+
 ## Repo layout
 
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
 stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
-                    herdr, git, lazygit, nvim, atuin, ssh
+                    herdr, git, lazygit, nvim, atuin, ssh, finicky
 scripts/devctl      the agent guest: up, status, shell, run, exec, archive, stop
 scripts/workspace.py  guest-workspace, installed in the guest
 scripts/host_config.sh  make host-config

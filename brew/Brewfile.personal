@@ -21,6 +21,8 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 # cask "google-drive"
 # cask "tailscale-app"    # disconnect during agent sessions; see docs/isolated-development.md
 
+# cask "finicky"          # URL routing (config in stow/finicky)
+
 # Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
 # cask "claude-code"
 # cask "codex"
