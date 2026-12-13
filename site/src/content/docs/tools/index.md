@@ -99,8 +99,4 @@ Keep cmux for Mac workspaces and Herdr for guest agents. Do not launch guest SSH
 
     Pages are print-friendly. Keep a sheet by the keyboard for the first few days.
 
-## Opt-in
-
-[tmux](./tmux/) is not installed. Herdr is the multiplexer; read the tmux page only if you add it yourself.
-
 Install and bootstrap stay in the repo [README](../reference/full/install/). This guide only covers what you type every day.

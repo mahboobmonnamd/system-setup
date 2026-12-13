@@ -39,7 +39,7 @@ LazyVim defaults with no custom keymaps. Learn modes with `:Tutor`, then let `Sp
 | `Shift`+`H` / `Shift`+`L` | Previous / next buffer                                       |
 | `Space` `b` `d` | Delete buffer                                                |
 | `Space` `w` | Windows menu                                                 |
-| `Ctrl`+`h` / `j` / `k` / `l` | Move between Neovim splits (and tmux panes when inside tmux) |
+| `Ctrl`+`h` / `j` / `k` / `l` | Move between Neovim splits |
 | `g` `d` | Go to definition                                             |
 | `g` `r` | References                                                   |
 | `K` | Hover docs                                                   |

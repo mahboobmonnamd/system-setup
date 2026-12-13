@@ -99,7 +99,7 @@ These commands rerun general macOS preferences; no applications are uninstalled.
 - [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
 - [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
 
-Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents, tmux and additional clipboard managers remain optional, not prerequisites.
+Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents and additional clipboard managers remain optional, not prerequisites.
 
 
 ```sh

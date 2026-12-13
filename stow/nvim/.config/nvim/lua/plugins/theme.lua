@@ -1,4 +1,4 @@
--- Catppuccin Latte (light) — matches Ghostty/tmux/starship/lazygit
+-- Catppuccin Latte (light) — matches Ghostty/starship/lazygit
 -- lazy=false so setup runs before LazyVim applies the colorscheme; otherwise
 -- mocha loads first and Latte opts never take effect (unreadable on a light terminal).
 return {

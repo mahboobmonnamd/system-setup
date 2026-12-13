@@ -71,29 +71,7 @@ y() {
   rm -f -- "$tmp"
 }
 
-# Fuzzy tmux session picker from the shell (sesh + fzf).
-# Inside tmux, prefer Ctrl-b T — same picker, popup layout.
-tm() {
-  if ! command -v sesh >/dev/null 2>&1; then
-    echo "sesh not installed — brew install tmux sesh" >&2
-    return 1
-  fi
-  local session
-  session="$(
-    sesh list --icons | fzf --ansi \
-      --no-sort --prompt='⚡ ' \
-      --header '  ^a all  ^t tmux  ^x zoxide  ^d kill' \
-      --bind 'ctrl-a:change-prompt(⚡ )+reload(sesh list --icons)' \
-      --bind 'ctrl-t:change-prompt(🪟 )+reload(sesh list -t --icons)' \
-      --bind 'ctrl-x:change-prompt(📁 )+reload(sesh list -z --icons)' \
-      --bind 'ctrl-d:execute(tmux kill-session -t {2..})+reload(sesh list --icons)' \
-      --preview 'sesh preview {}' \
-      --preview-window 'right:55%'
-  )" || return
-  [[ -n "$session" ]] && sesh connect "$session"
-}
-
-# Herdr attach with optional session picker (tmux `tm` twin).
+# Herdr attach with optional session picker.
 #   hr                 → attach a running session; pick when multiple sessions exist
 #   hr --session work  → pass through to herdr (any args)
 #   hn work / ha work  → create-or-attach / attach by name (aliases)

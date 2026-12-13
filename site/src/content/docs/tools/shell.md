@@ -57,7 +57,6 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 | `lg` / `lzd` / `y` / `k` | lazygit / lazydocker / yazi / kubecolor                         |
 | `kcc` / `kgctx` / `kuc` / `kns` | kubectl current-context / list / use-context / set ns           |
 | `kgp` / `kgpa` / `kl` / `klf` | get pods / all-ns / logs / follow                               |
-| `tn` / `ta` / `tm` | tmux aliases; only after installing the [opt-in tmux](../tmux/) |
 
 ## Common flows
 

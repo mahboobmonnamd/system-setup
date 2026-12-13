@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Bootstrap git identities (personal / work / freelance / oss).
+# Bootstrap git identities (personal / work).
 #   ./scripts/git_setup.sh                    # personal only
 #   ./scripts/git_setup.sh personal work      # several at once
-#   ./scripts/git_setup.sh --all              # all four
+#   ./scripts/git_setup.sh --all              # both
 #
 # For each profile this, in order:
 #   1. Generates an ed25519 SSH key (asks for a passphrase) if missing
@@ -21,7 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEMPLATES="$REPO_ROOT/stow/git/.config/git"
 LIVE_DIR="$HOME/.config/git"
-ALL_PROFILES=(personal work freelance oss)
+ALL_PROFILES=(personal work)
 
 info() { printf '\n\033[34m==>\033[0m %s\n' "$*"; }
 ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }

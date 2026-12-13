@@ -48,8 +48,6 @@ References: [GitHub tokens](https://docs.github.com/en/authentication/keeping-yo
 |---------------------------------------|-------------|
 | `git@github.com:owner/repo.git` | personal    |
 | `git@github.com-work:org/repo.git` | work        |
-| `git@github.com-freelance:c/repo.git` | freelance   |
-| `git@github.com-oss:proj/repo.git` | open-source |
 
 ## Commands & safety
 

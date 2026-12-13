@@ -1,7 +1,7 @@
 # Managed host and guest entry points. Everything beyond bootstrap is opt-in.
 
-# Dotfile packages linked by `make stow`. ssh, tmux and finicky are opt-in:
-#   make stow PACKAGES="ssh tmux"
+# Dotfile packages linked by `make stow`. ssh is opt-in:
+#   make stow PACKAGES="ssh"
 PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
 # Where `make add` records a package. The default is the untracked local file.
