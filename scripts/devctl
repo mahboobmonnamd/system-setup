@@ -680,7 +680,7 @@ class ManagedVM:
             )
             for file in (*shell_files, ".config/cmux/cmux.json"):
                 config = self.root.parent / file
-                if config.exists() and any(share.samefile(parent) for parent in config.resolve().parents):
+                if any(parent.exists() and share.samefile(parent) for parent in config.resolve().parents):
                     raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer.")
         return share
 

@@ -156,11 +156,12 @@ esac
         self.vm.shared_path.mkdir()
         linked = self.vm.shared_path / "zshrc"
         linked.touch()
-        for name in (".zshrc", ".config/zsh/env.local.zsh"):
+        for name, target in ((".zshrc", linked),
+                             (".config/zsh/env.local.zsh", self.vm.shared_path / "missing" / "env.local.zsh")):
             with self.subTest(name=name):
                 config = self.scratch / name
                 config.parent.mkdir(parents=True, exist_ok=True)
-                config.symlink_to(linked)
+                config.symlink_to(target)
                 with self.assertRaisesRegex(devctl.HostError, "Relink"):
                     self.vm.select_workspace_mode("shared")
                 config.unlink()
