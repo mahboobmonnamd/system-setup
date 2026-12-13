@@ -8,7 +8,7 @@ sidebar:
 **Runs on:** Mac, unless marked Linux. Lima is optional.
 
 :::caution
-Confirm VM and Rosetta approval first. Keep Mac secrets, host mounts, engine sockets and signing keys outside the guest. See the [guest contract](../../reference/full/guest-contract/).
+Confirm VM and Rosetta approval first. Keep Mac secrets, engine sockets and signing keys outside the guest. Use isolated mode when the agent should have no access to Mac projects. See the [guest contract](../../reference/full/guest-contract/).
 :::
 
 ## Install and qualify
@@ -19,6 +19,7 @@ From the setup checkout on the Mac:
 ./scripts/devctl sizing
 softwareupdate --install-rosetta --agree-to-license
 make vm
+devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
 devshell
 ```
 
@@ -36,7 +37,7 @@ Follow the [GitHub enrollment and agent sign-in checklist](../../reference/full/
 
 ## Optional shared source (experimental)
 
-For a fresh disposable guest, `devctl up --shared` selects a single writable VirtioFS directory under `~/Developer/agent-shared`. Do not recreate a guest containing unpublished work until a verified backup exists. Shared mode is not yet hardware-qualified. `devctl shared-path` prints the Mac location, `devctl shared-path TASK` locates a shared checkout, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
+On creation, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write as guest `~/Developer`. Keep the trust-sensitive setup checkout at `~/system-setup`. Do not recreate a guest containing unpublished work until a verified backup exists. `devctl shared-path` prints the Mac location, `devctl shared-path TASK` locates a shared checkout, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
 
 ## Daily entry
 

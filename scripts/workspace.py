@@ -24,7 +24,7 @@ import uuid
 
 
 LOCAL_ROOT = Path.home() / ".local/share/agent-workspace"
-SHARED_ROOT = Path("/mnt/devbox-shared/workspaces")
+SHARED_ROOT = Path("/mnt/devbox-shared/.devbox-workspaces")
 SHARED_CACHE = Path.home() / ".local/share/agent-workspace-cache"
 SHARED_LOCKS = Path.home() / ".local/share/agent-workspace-locks"
 MODE_FILE = Path("/var/lib/devbox/workspace-mode")
@@ -485,12 +485,14 @@ def run(args, root, task, lock):
         raise WorkspaceError(f"Task {args.task} has been released")
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
-    checkout = root / args.task / "checkout"
     cache = cache_path(root, args.task)
     require_idle(args.task)
     scoped = user_manager()  # sets XDG_RUNTIME_DIR before the environment is copied
     env = os.environ.copy()
-    with directory("checkout", task):
+    with directory("checkout", task) as checkout_fd:
+        # Enter the validated checkout before setting up the command or its scope.
+        os.fchdir(checkout_fd)
+        env["PWD"] = os.getcwd()
         cache.mkdir(mode=0o700, parents=True, exist_ok=True)
         with directory(cache) as cache_fd:
             for variable, child in CACHE_DIRS.items():
@@ -514,7 +516,7 @@ def run(args, root, task, lock):
             previous = {number: signal.signal(number, lambda *_: None)
                         for number in (signal.SIGINT, signal.SIGQUIT)}
             try:
-                result = subprocess.run(command, cwd=checkout, env=env, pass_fds=(lock,))
+                result = subprocess.run(command, env=env, pass_fds=(lock,))
             finally:
                 for number, handler in previous.items():
                     signal.signal(number, handler)
@@ -654,6 +656,13 @@ def require_no_auxiliary_git(base):
         require_no_nested_git(sibling)
 
 
+def write_archive(root, entries, *, excludes=()):
+    # Prevent macOS tar from adding AppleDouble entries the restorer would see as files.
+    env = {**os.environ, "COPYFILE_DISABLE": "1"}
+    return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--", *entries],
+                          env=env).returncode
+
+
 def export(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
@@ -675,7 +684,7 @@ def export(args, root, task):
         require_self_contained_git(checkout, gitdir)
     entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
     check_archive_tree(base, entries, set(), gitdirs={gitdir})
-    return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
+    return write_archive(base, entries)
 
 
 def require_self_contained_git(checkout, gitdir):
@@ -772,8 +781,7 @@ def export_all(root, root_fd):
         excluded.add(root / ".repositories" / "lease")
         check_archive_tree(root, entries, excluded, gitdirs)
         excludes = ["--exclude=./" + str(path.relative_to(root)) for path in sorted(excluded)]
-        return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--",
-                               *("./" + name for name in entries)]).returncode
+        return write_archive(root, ("./" + name for name in entries), excludes=excludes)
 
 
 def restore(args, root):

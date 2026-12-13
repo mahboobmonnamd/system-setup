@@ -27,8 +27,9 @@ def main():
     host_loopback(driver)
     no_auto_forward(driver)
     rootless_container(driver)
-    share = home / "Developer/agent-shared"
-    projects = share / "projects"
+    projects = home / "Developer"
+    require(dev(driver, "shared-path").stdout.decode().strip() == str(projects),
+            "Shared path is not the Mac Developer directory")
     payload = b"\x00host-source\xff"
     (projects / "from-mac.bin").write_bytes(payload)
     (projects / "from-mac.bin").chmod(0o600)
@@ -60,7 +61,7 @@ def main():
                    check=True, capture_output=True)
     guest(driver, "ws", "register", "sample", "/home/agent/Developer/sample")
     guest(driver, "ws", "start", "sample", "test-task")
-    checkout = share / "workspaces/test-task/checkout"
+    checkout = projects / ".devbox-workspaces/test-task/checkout"
     require((checkout / ".git").is_dir(), "Shared clone is not independently portable")
     require(subprocess.check_output(["git", "-C", str(checkout), "branch", "--show-current"]).strip()
             == b"workspace/test-task", "Wrong task branch")
@@ -69,6 +70,9 @@ def main():
           'test "$UV_PROJECT_ENVIRONMENT" = "$HOME/.local/share/agent-workspace-cache/test-task/venv"; '
           'test "$PYTHONPYCACHEPREFIX" = "$HOME/.local/share/agent-workspace-cache/test-task/pycache"; '
           'printf guest > source.txt; printf cache > "$CARGO_TARGET_DIR/probe"')
+    guest(driver, "ws", "run", "test-task", "--", "/usr/bin/python3", "-c",
+          'import os; assert os.getcwd() == os.environ["PWD"] == '
+          '"/mnt/devbox-shared/.devbox-workspaces/test-task/checkout"')
     require((checkout / "source.txt").read_text() == "guest", "Managed write not visible on Mac")
     require(not (checkout.parent / "cache").exists(), "Guest cache leaked into host share")
     (checkout / "host-edit.txt").write_text("host")
@@ -90,7 +94,7 @@ def main():
         require(worker.wait(timeout=20) == 0, "First task failed")
     # Native Git must see and preserve both the guest's dirty data and Mac's staged data.
     subprocess.run(["git", "-C", str(checkout), "add", "host-edit.txt"], check=True)
-    require(guest(driver, "git", "-C", "/mnt/devbox-shared/workspaces/test-task/checkout",
+    require(guest(driver, "git", "-C", "/mnt/devbox-shared/.devbox-workspaces/test-task/checkout",
                   "show", ":host-edit.txt").stdout == b"host", "Guest cannot read native staged file")
     guest(driver, "ws", "finish", "test-task")
     guest(driver, "ws", "clean", "--min-age-days", "0")

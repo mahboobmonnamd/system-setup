@@ -84,9 +84,10 @@ raise SystemExit(main())
         locks = self.base / "local/locks"
         self.assertTrue((locks / "lease-task").is_file())
         self.assertFalse((checkout.parent / "lease").exists())
-        code = 'import os; print(os.environ["UV_PROJECT_ENVIRONMENT"]); print(os.environ["CARGO_TARGET_DIR"])'
+        code = ('import os; print(os.getcwd()); print(os.environ["PWD"]); '
+                'print(os.environ["UV_PROJECT_ENVIRONMENT"]); print(os.environ["CARGO_TARGET_DIR"])')
         self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
-                         [str(cache / "venv"), str(cache / "cargo-target")])
+                         [str(checkout), str(checkout), str(cache / "venv"), str(cache / "cargo-target")])
         self.assertFalse((checkout.parent / "cache").exists())
         import fcntl
         with (locks / "lease-task").open("r+") as lease:
@@ -293,6 +294,13 @@ class WorkspaceTests(WorkspaceFixture):
         self.assertEqual(self.cli("run", "task", "--", "cat", "tracked"), "pending change")
         self.assertIn("active", self.cli("list"))
         self.assertNotIn("released", self.cli("list"))
+
+    def test_run_uses_checkout_as_working_directory_and_pwd(self):
+        checkout = self.start()
+        self.env["PWD"] = str(self.repo)
+        code = 'import os; print(os.getcwd()); print(os.environ["PWD"])'
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(checkout), str(checkout)])
 
     def test_clean_accepts_a_task_whose_scratch_storage_was_never_created(self):
         # Short task paths keep temporary files under the cache, so /tmp/aw-* may never exist.
@@ -569,29 +577,33 @@ class ProcessControlTests(WorkspaceFixture):
         tools = self.base / "tools"
         tools.mkdir()
         self.log = self.base / "systemd.log"
-        helpers = {
-            "systemd-run": (
-                'echo "$*" >> "$FAKE_LOG"\n'
-                'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-            ),
-            "systemctl": (
-                'echo "$*" >> "$FAKE_LOG"\n'
-                'case "$2" in\n'
-                'list-units) for a in "$@"; do pattern=$a; done\n'
-                '  for u in "$FAKE_UNITS"/*; do n=${u##*/}; case "$n" in $pattern) echo "$n loaded active running x";; esac; done ;;\n'
-                'stop) shift 2; for n in "$@"; do rm -f "$FAKE_UNITS/$n"; done ;;\n'
-                'esac'
-            ),
-        }
-        for name, body in helpers.items():
-            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
-            (tools / name).chmod(0o700)
+        (tools / "systemd-run").write_text(f"""#!{sys.executable}
+import os, sys
+with open(os.environ["FAKE_LOG"], "a") as log:
+    print(*sys.argv[1:], file=log)
+command = sys.argv[sys.argv.index("--") + 1:]
+os.execvp(command[0], command)
+""")
+        (tools / "systemctl").write_text(
+            '#!/bin/sh\n'
+            'echo "$*" >> "$FAKE_LOG"\n'
+            'case "$2" in\n'
+            'list-units) for a in "$@"; do pattern=$a; done\n'
+            '  for u in "$FAKE_UNITS"/*; do n=${u##*/}; case "$n" in $pattern) echo "$n loaded active running x";; esac; done ;;\n'
+            'stop) shift 2; for n in "$@"; do rm -f "$FAKE_UNITS/$n"; done ;;\n'
+            'esac\n'
+        )
+        for tool in tools.iterdir():
+            tool.chmod(0o700)
         self.env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime), "FAKE_LOG": str(self.log),
                     "FAKE_UNITS": str(self.units), "PATH": f"{tools}:{os.environ['PATH']}"}
 
     def test_run_places_the_command_in_a_named_task_scope(self):
-        self.start()
-        self.assertEqual(self.cli("run", "task", "--", "echo", "inside"), "inside")
+        checkout = self.start()
+        self.env["PWD"] = str(self.repo)
+        code = 'import os; print(os.getcwd()); print(os.environ["PWD"])'
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(checkout), str(checkout)])
         launch = self.log.read_text()
         self.assertIn("--user --scope", launch)
         self.assertRegex(launch, r"--unit=agent-task:task:\d+\.scope")

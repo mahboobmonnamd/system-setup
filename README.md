@@ -32,9 +32,8 @@ Run each step successfully before proceeding. For a private repository, authenti
 
 ```sh
 mkdir -p ~/Developer
-cd ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git
-cd system-setup
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/system-setup
+cd ~/system-setup
 git rev-parse HEAD
 make bootstrap
 eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -47,6 +46,10 @@ exec zsh -l
 ```
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
+
+The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. Existing isolated installations in another location can set `SYSTEM_SETUP` to their trusted checkout.
+
+Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](docs/development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
 
 ### Optional AI development toolkit
 
@@ -127,13 +130,14 @@ gh auth login --git-protocol ssh
 
 Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](docs/guide/git.html).
 
-## 4. Isolated Linux agents (optional)
+## 4. Lima for Linux agents (optional)
 
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to every Mac project under `~/Developer`.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
 make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
+devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
 devshell
 ```
 
@@ -311,7 +315,7 @@ See [workflow qualification](docs/workflow-qualification.md) and [disposable VM 
 
 ## Experimental shared workspace (new guest only)
 
-After disposable qualification and review, `devctl up --shared` creates a guest with one dedicated Mac source directory. Existing guests cannot change mode. See [shared workspace mode](docs/shared-workspaces.md) for paths, trade-offs and mandatory backup steps. Use the isolated default for sensitive projects.
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
 
 ## Copy files from Linux to the Mac
 

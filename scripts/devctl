@@ -136,15 +136,13 @@ while read -r source target; do
 done <<< "$mounts"
 if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
 [[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]] || exit 1
-for leaf in projects workspaces; do
-    path="/mnt/devbox-shared/$leaf"
-    [[ -d "$path" && ! -L "$path" ]] || exit 1
+[[ -d /mnt/devbox-shared/.devbox-workspaces && ! -L /mnt/devbox-shared/.devbox-workspaces ]] || exit 1
+for path in /mnt/devbox-shared /mnt/devbox-shared/.devbox-workspaces; do
     sudo -n -u agent -- test -r "$path" || exit 1
     sudo -n -u agent -- test -w "$path" || exit 1
     sudo -n -u agent -- test -x "$path" || exit 1
 done
-sudo -n -u agent -- test -w /mnt/devbox-shared || exit 1
-[[ $(readlink /home/agent/Developer) == /mnt/devbox-shared/projects ]] || exit 1
+[[ $(readlink /home/agent/Developer) == /mnt/devbox-shared ]] || exit 1
 """
 
 # The inspection and recovery paths use exactly the same workload selection.
@@ -657,7 +655,7 @@ class ManagedVM:
 
     @property
     def shared_path(self):
-        return self.root.parent.resolve() / "Developer" / "agent-shared"
+        return self.root.parent.resolve() / "Developer"
 
     def workspace_mode(self):
         marker = self.root / "workspace-mode"
@@ -669,18 +667,19 @@ class ManagedVM:
         return mode
 
     def check_shared_path(self, create=False):
-        owned_directory(self.shared_path.parent, create=create)
-        owned_directory(self.shared_path, create=create, private=True)
-        if self.shared_path.resolve() != self.shared_path or REPO.is_relative_to(self.shared_path):
-            raise HostError("Unsafe shared path or provisioning checkout inside shared workspace")
-        return self.shared_path
+        share = self.shared_path
+        owned_directory(share, create=create)
+        # Compare directory identity, including on case-insensitive Mac volumes.
+        if any(share.samefile(parent) for parent in (REPO, *REPO.parents)):
+            raise HostError("Shared mode requires a trusted setup checkout outside ~/Developer.")
+        return share
 
     def shared_host_path(self, task=None):
         if self.workspace_mode() != "shared":
             raise HostError("Shared mode is not configured")
         path = self.check_shared_path()
         if task is not None:
-            path = path / "workspaces" / task / "checkout"
+            path = path / ".devbox-workspaces" / task / "checkout"
             for part in (path.parent.parent, path.parent, path):
                 owned_directory(part)
             if path.resolve() != path:
@@ -1000,8 +999,8 @@ class ManagedVM:
         journal.unlink()
 
     def create(self, limits):
-        record(self.root / "creating", INSTANCE)
         template = self.template_bytes()
+        record(self.root / "creating", INSTANCE)
         self.lima("create", "--tty=false", "--name", INSTANCE, *self.size_flags(limits), "-",
                   input_bytes=template)
         record(self.root / "lima-template.sha256", digest(template))
@@ -1625,7 +1624,7 @@ import subprocess
 import sys
 
 shared = os.path.isfile("/var/lib/devbox/workspace-mode")
-root = "/mnt/devbox-shared/workspaces" if shared else "/home/agent/.local/share/agent-workspace"
+root = "/mnt/devbox-shared/.devbox-workspaces" if shared else "/home/agent/.local/share/agent-workspace"
 totals = {"checkout": 0, "cache": 0}
 if os.path.isdir(root):
     for task in os.scandir(root):
@@ -1688,7 +1687,7 @@ print(*map(int, subprocess.check_output(
                     print(f"Guest admission: {error}", file=sys.stderr)
         print(f"{INSTANCE}: {state}")
         if self.workspace_mode() == "shared":
-            print(f"Source: shared ({self.shared_path})")
+            print("Source: shared (run devctl shared-path to verify the Mac location)")
         print(f"Host available: {shutil.disk_usage(self.root.parent).free / GIB:.1f} GiB")
         if state.endswith("and ready"):
             self.storage_status(uid)
@@ -1881,7 +1880,7 @@ Typical workflow:
   devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
-  devctl up --shared             Create a new guest with one dedicated Mac source share
+  devctl up --shared             Create a new guest with Mac ~/Developer mounted read/write
   devctl up --isolated           Create a new guest without host mounts
   devctl shared-path [TASK]      Print the approved Mac folder or task checkout
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
@@ -2043,6 +2042,9 @@ def main(argv):
         return 0
     if parsed.action == "shared-path":
         owned_directory(vm.root, private=True)
+        if not vm.instance_dir.exists():
+            raise HostError("The managed guest is not created. Run devctl up.")
+        vm.require_template()
         print(vm.shared_host_path(parsed.task))
         return 0
     if parsed.action == "sizing":

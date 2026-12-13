@@ -435,12 +435,10 @@ if [[ -f "$assets/workspace-mode" ]]; then
   # shellcheck disable=SC2016
   as_agent /bin/bash -ec '
     umask 077
-    for leaf in projects workspaces; do
-      path="/mnt/devbox-shared/$leaf"
-      mkdir -p -- "$path"
-      test -d "$path" && test ! -L "$path"
-    done
-    for directory in /mnt/devbox-shared /mnt/devbox-shared/projects /mnt/devbox-shared/workspaces; do
+    path=/mnt/devbox-shared/.devbox-workspaces
+    mkdir -p -- "$path"
+    test -d "$path" && test ! -L "$path"
+    for directory in /mnt/devbox-shared "$path"; do
       probe=$(mktemp "$directory/.write-probe.XXXXXXXX")
       trap "rm -f -- \"$probe\" \"$probe.renamed\"" EXIT
       printf test > "$probe"
@@ -451,9 +449,9 @@ if [[ -f "$assets/workspace-mode" ]]; then
     done
     mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
     if test -L ~/Developer; then
-      test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
+      test "$(readlink ~/Developer)" = /mnt/devbox-shared
     elif test ! -e ~/Developer; then
-      ln -s /mnt/devbox-shared/projects ~/Developer
+      ln -s /mnt/devbox-shared ~/Developer
     else
       echo "Existing Developer directory: refusing to hide or move source" >&2
       exit 1
@@ -627,7 +625,7 @@ as_agent /usr/local/bin/guest-workspace list >/dev/null
 
 cleanup_condition="ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace"
 if [[ -f /var/lib/devbox/workspace-mode ]]; then
-  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/workspaces"
+  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/.devbox-workspaces"
 fi
 cat > /etc/systemd/system/devbox-workspace-clean.service <<UNIT
 [Unit]
@@ -646,7 +644,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 # /tmp holds the short temporary directories of long-named tasks.
-ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/workspaces /tmp
+ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/.devbox-workspaces /tmp
 UNIT
 cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
 [Unit]

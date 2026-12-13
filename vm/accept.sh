@@ -167,8 +167,8 @@ run_agent bash -ec '
     test "$(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE)" = "$expected_tag virtiofs"
     options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
     grep -Eq "(^|,)rw(,|$)" <<< "$options" || exit 1
-    test -w /mnt/devbox-shared/workspaces
-    test "$(readlink ~/Developer)" = /mnt/devbox-shared/projects
+    test -w /mnt/devbox-shared/.devbox-workspaces
+    test "$(readlink ~/Developer)" = /mnt/devbox-shared
     mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
     while read -r source target; do
       case "$source:$target" in

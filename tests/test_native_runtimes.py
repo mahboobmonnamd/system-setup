@@ -27,6 +27,7 @@ case "$name" in
             printf '%s (active, default)\n' "$(cat "$FAKE_STATE/rust")"
           fi
         elif [[ $2 == install ]]; then
+          [[ " $* " == *" --no-self-update "* ]]
           [[ ${FAKE_FAIL_RUST:-0} != 1 ]]
         fi ;;
       default) printf '%s\n' "$2" > "$FAKE_STATE/rust" ;;

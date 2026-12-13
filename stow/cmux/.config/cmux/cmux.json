@@ -25,7 +25,7 @@
       "title": "Reconnect to Linux (running VM only)",
       "keywords": ["lima", "guest", "devctl"],
       "palette": true,
-      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect",
+      "command": "\"${SYSTEM_SETUP:-$HOME/system-setup}/scripts/devctl\" reconnect",
       "target": "newTabInCurrentPane"
     },
     "linux-herdr-browser": {
@@ -33,7 +33,7 @@
       "title": "Open Linux Herdr (existing session)",
       "keywords": ["herdr", "agent", "clipboard", "linux", "session"],
       "palette": true,
-      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect --herdr-browser",
+      "command": "\"${SYSTEM_SETUP:-$HOME/system-setup}/scripts/devctl\" reconnect --herdr-browser",
       "target": "newTabInCurrentPane"
     },
     "linux-agent-terminal": {
@@ -41,7 +41,7 @@
       "title": "Connect to Linux agent terminal (direct)",
       "keywords": ["herdr", "agent", "clipboard", "linux"],
       "palette": true,
-      "command": "\"${SYSTEM_SETUP:-$HOME/Developer/system-setup}/scripts/devctl\" reconnect --herdr",
+      "command": "\"${SYSTEM_SETUP:-$HOME/system-setup}/scripts/devctl\" reconnect --herdr",
       "target": "newTabInCurrentPane"
     }
   }

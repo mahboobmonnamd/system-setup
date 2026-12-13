@@ -46,14 +46,16 @@ class HostPolicyTests(unittest.TestCase):
         self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
         self.assertIn("mounts: []", template)
 
-    def test_shared_mode_is_explicit_and_uses_only_dedicated_path(self):
+    def test_shared_mode_is_explicit_and_mounts_developer_read_write(self):
         self.assertEqual(self.vm.workspace_mode(), "isolated")
         self.vm.select_workspace_mode("shared")
+        self.assertEqual(self.vm.shared_path, self.scratch.resolve() / "Developer")
         template = self.vm.template_bytes()
         self.assertIn(b"plain: false", template)
         self.assertIn(b"mountType: virtiofs", template)
         self.assertIn(b"/mnt/devbox-shared", template)
         self.assertIn(str(self.vm.shared_path).encode(), template)
+        self.assertIn(b"    writable: true", template)
         self.assertIn(b"guestIPMustBeZero: false", template)
         self.assertIn(b"ignore: true", template)
         expected = "lima-" + devctl.digest(os.fsencode(str(self.vm.shared_path) + ":/mnt/devbox-shared"))[:16]
@@ -72,9 +74,8 @@ class HostPolicyTests(unittest.TestCase):
         data.mkdir()
         share = data / "share"
         share.mkdir()
-        for name in ("projects", "workspaces"):
-            (share / name).mkdir()
-        (data / "Developer").symlink_to(share / "projects")
+        (share / ".devbox-workspaces").mkdir()
+        (data / "Developer").symlink_to(share)
         (data / "workspace-mode").write_text("shared\n")
         (data / "shared-mount-tag").write_text(tag + "\n")
         tools = data / "bin"
@@ -119,7 +120,7 @@ esac
 
     def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
         self.vm.select_workspace_mode("shared")
-        checkout = self.vm.shared_path / "workspaces/task/checkout"
+        checkout = self.vm.shared_path / ".devbox-workspaces/task/checkout"
         checkout.mkdir(parents=True)
         self.assertEqual(self.vm.shared_host_path("task"), checkout)
         checkout.rmdir()
@@ -139,9 +140,16 @@ esac
             self.vm.require_shared_config()
 
     def test_shared_path_rejects_symlink(self):
-        self.vm.shared_path.parent.mkdir()
         self.vm.shared_path.symlink_to(self.scratch)
         with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("shared")
+
+    def test_shared_path_rejects_provisioning_checkout_inside_developer(self):
+        checkout = self.vm.shared_path / "system-setup"
+        checkout.mkdir(parents=True)
+        with patch.object(devctl, "REPO", checkout), self.assertRaisesRegex(
+            devctl.HostError, "trusted setup checkout outside"
+        ):
             self.vm.select_workspace_mode("shared")
 
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):

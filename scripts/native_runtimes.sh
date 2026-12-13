@@ -36,7 +36,8 @@ if [[ $mode == install ]]; then
   # No replacement of an existing default toolchain or explicit mise request.
   toolchain=$(default_rust)
   if [[ -z $toolchain ]]; then
-    rustup toolchain install stable --profile minimal --component clippy --component rustfmt
+    # The Rustup executable is managed separately from the toolchain.
+    rustup toolchain install stable --profile minimal --component clippy --component rustfmt --no-self-update
     rustup default stable
     toolchain=$(default_rust)
   fi

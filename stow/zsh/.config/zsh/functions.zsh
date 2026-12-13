@@ -192,7 +192,7 @@ odaily() {
 }
 
 obsync() {
-  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  local setup="${SYSTEM_SETUP:-$HOME/system-setup}"
   if [[ -x $setup/scripts/obsidian_vault_sync.sh ]]; then
     OBSIDIAN_VAULT="$OBSIDIAN_VAULT" bash "$setup/scripts/obsidian_vault_sync.sh"
   else
@@ -203,7 +203,7 @@ obsync() {
 
 # Run the managed VM controller from any Mac directory; never shadow system tools.
 devctl() {
-  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  local setup="${SYSTEM_SETUP:-$HOME/system-setup}"
   if [[ ! -x "$setup/scripts/devctl" ]]; then
     print -u2 "devctl not found in $setup/scripts; set SYSTEM_SETUP in env.local.zsh"
     return 1
