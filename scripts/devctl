@@ -672,6 +672,11 @@ class ManagedVM:
         # Compare directory identity, including on case-insensitive Mac volumes.
         if any(share.samefile(parent) for parent in (REPO, *REPO.parents)):
             raise HostError("Shared mode requires a trusted setup checkout outside ~/Developer.")
+        if create:
+            for file in (".zshrc", ".config/zsh/functions.zsh", ".config/cmux/cmux.json"):
+                config = self.root.parent / file
+                if config.exists() and any(share.samefile(parent) for parent in config.resolve().parents):
+                    raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer.")
         return share
 
     def shared_host_path(self, task=None):

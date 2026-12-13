@@ -1,8 +1,10 @@
+from contextlib import redirect_stderr
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import signal
 import subprocess
@@ -11,6 +13,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "workspace.py"
@@ -120,6 +123,16 @@ raise SystemExit(main())
 
 
 class WorkspaceTests(WorkspaceFixture):
+    def test_explicit_root_rejects_shared_root_case_alias_before_creating_it(self):
+        main = runpy.run_path(str(SCRIPT))["main"]
+        main.__globals__["SHARED_ROOT"] = self.base.resolve() / ".devbox-workspaces"
+        alias = self.base / ".DEVBOX-WORKSPACES"
+        with patch.object(sys, "argv", [str(SCRIPT), "--root", str(alias), "list"]), \
+                redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main(), 1)
+        self.assertIn("Use the exact shared workspace directory", error.getvalue())
+        self.assertFalse(alias.exists())
+
     def test_path_resolves_existing_checkout_only(self):
         checkout = self.start()
         self.assertEqual(self.cli('path', 'task'), str(checkout))
@@ -623,6 +636,22 @@ os.execvp(command[0], command)
         self.cli("stop", "task")
         self.assertEqual([unit.name for unit in self.units.iterdir()], ["agent-task:task-other:42.scope"])
         self.cli("finish", "task")
+
+    def test_task_spelling_must_match_scope_identity(self):
+        checkout = self.start("Task")
+        unit = self.units / "agent-task:Task:41.scope"
+        unit.touch()
+        for command in (("run", "task", "--", "true"), ("stop", "task"), ("path", "task")):
+            with self.subTest(command=command):
+                result = subprocess.run(self.command(*command), env=self.env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Use the exact ID shown by ws list.", result.stderr)
+        self.assertTrue(unit.exists())
+        self.assertEqual(self.cli("path", "Task"), str(checkout))
+        self.cli("run", "Task", "--", "true", success=False)
+        self.cli("stop", "Task")
+        self.assertFalse(unit.exists())
+        self.cli("run", "Task", "--", "true")
 
 
 class RetirementTests(WorkspaceFixture):

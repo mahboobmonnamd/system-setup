@@ -37,6 +37,8 @@ def cache_path(root, name):
 
 def check_shared_root(root):
     if root != SHARED_ROOT:
+        if root.parent == SHARED_ROOT.parent and root.name.casefold() == SHARED_ROOT.name.casefold():
+            raise WorkspaceError(f"Use the exact shared workspace directory {SHARED_ROOT}.")
         return
     tag_path = Path("/var/lib/devbox/shared-mount-tag")
     try:
@@ -1193,10 +1195,6 @@ def main():
                 return start(args, root, root_fd)
             if args.action == "list":
                 return list_tasks(root, root_fd)
-            if args.action == "path":
-                with directory(args.task, root_fd) as task, directory("checkout", task):
-                    print(root / args.task / "checkout")
-                return 0
             if args.action == "export-all":
                 return export_all(root, root_fd)
             if args.action == "repair-all":
@@ -1205,17 +1203,25 @@ def main():
                 return sessions(root, root_fd)
             if args.action == "clean":
                 return clean(args, root, root_fd)
-            if args.action == "stop":
-                with directory(args.task, root_fd):
+            # A case-insensitive filesystem can open a different spelling of the same task.
+            # Use the stored spelling so the checkout, scope and cache share one ID.
+            if args.task not in os.listdir(root_fd):
+                raise WorkspaceError(f"Unknown task {args.task}. Use the exact ID shown by ws list.")
+            with directory(args.task, root_fd) as task:
+                if args.action == "path":
+                    with directory("checkout", task):
+                        print(root / args.task / "checkout")
+                    return 0
+                if args.action == "stop":
                     return stop(args)
-            with directory(args.task, root_fd) as task, lease(task, args.task) as lock:
-                if args.action == "run":
-                    return run(args, root, task, lock)
-                if args.action == "export":
-                    return export(args, root, task)
-                if args.action == "reopen":
-                    return reopen(args, root, task)
-                return finish(args, root, task)
+                with lease(task, args.task) as lock:
+                    if args.action == "run":
+                        return run(args, root, task, lock)
+                    if args.action == "export":
+                        return export(args, root, task)
+                    if args.action == "reopen":
+                        return reopen(args, root, task)
+                    return finish(args, root, task)
     except (OSError, EOFError, WorkspaceError, tarfile.TarError, subprocess.SubprocessError) as error:
         print(f"workspace: {error}", file=sys.stderr)
         return 1

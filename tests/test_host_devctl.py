@@ -152,6 +152,14 @@ esac
         ):
             self.vm.select_workspace_mode("shared")
 
+    def test_shared_mode_rejects_shell_config_linked_into_developer(self):
+        self.vm.shared_path.mkdir()
+        linked = self.vm.shared_path / "zshrc"
+        linked.touch()
+        (self.scratch / ".zshrc").symlink_to(linked)
+        with self.assertRaisesRegex(devctl.HostError, r"Relink .*\.zshrc"):
+            self.vm.select_workspace_mode("shared")
+
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
         with self.vm.lock("shell"):
             with self.assertRaisesRegex(devctl.HostError, "stop --force"):
@@ -1250,6 +1258,33 @@ esac
         for key in ("reconnect-linux", "linux-herdr-browser", "linux-agent-terminal"):
             self.assertEqual(actions[key]["target"], "newTabInCurrentPane")
             self.assertFalse(actions[key]["command"].startswith("exec "))
+
+    def test_palette_uses_legacy_checkout_only_if_its_config_is_linked(self):
+        path = "stow/cmux/.config/cmux/cmux.json"
+        text = (ROOT / path).read_text()
+        config = json.loads("\n".join(line for line in text.splitlines()
+                                      if not line.lstrip().startswith("//")))
+        command = config["actions"]["reconnect-linux"]["command"]
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home)
+            fresh = home / "system-setup"
+            legacy = home / "Developer/system-setup"
+            for checkout, label in ((fresh, "fresh"), (legacy, "legacy")):
+                script = checkout / "scripts/devctl"
+                script.parent.mkdir(parents=True)
+                script.write_text(f'#!/bin/sh\nprintf "%s %s\\n" {label} "$1"\n')
+                script.chmod(0o700)
+            target = legacy / path
+            target.parent.mkdir(parents=True)
+            target.touch()
+            link = home / ".config/cmux/cmux.json"
+            link.parent.mkdir(parents=True)
+            env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"fresh reconnect\n")
+            link.symlink_to(target)
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"legacy reconnect\n")
 
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock

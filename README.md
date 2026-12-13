@@ -7,7 +7,7 @@ Terminal-first Apple Silicon Mac setup for human development and isolated AI cod
 **Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
 
 - [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
-- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. Guest `~/Developer` is not on the Mac. Managed-task archives do not include ordinary guest checkouts.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s entire `~/Developer` to a destination outside that directory. Managed-task archives cover managed checkouts only.
 - [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
 - [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
 - [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
@@ -47,7 +47,7 @@ exec zsh -l
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
-The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. Existing isolated installations in another location can set `SYSTEM_SETUP` to their trusted checkout.
+The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. The shell uses its linked checkout. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
 
 Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](docs/development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
 

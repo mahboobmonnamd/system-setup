@@ -234,6 +234,11 @@ fi
 cat > /usr/local/sbin/devbox-rosetta <<'SH'
 #!/bin/sh
 set -e
+# Lima also mounts its translator in non-plain mode with default mount options.
+if mountpoint -q /mnt/lima-rosetta; then
+  test "$(findmnt -rn -M /mnt/lima-rosetta -o SOURCE,FSTYPE)" = "vz-rosetta virtiofs"
+  mount -o remount,ro,nosuid,nodev /mnt/lima-rosetta
+fi
 share=/run/devbox-rosetta
 mkdir -p -m 0755 "$share"
 if ! mountpoint -q "$share" && ! mount -t virtiofs -o ro,nosuid,nodev vz-rosetta "$share"; then
