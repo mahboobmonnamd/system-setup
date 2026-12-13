@@ -17,7 +17,6 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 
 # Uncomment on demand.
 # cask "google-chrome"
-# cask "visual-studio-code"
 # cask "discord"
 # cask "google-drive"
 # cask "tailscale-app"    # disconnect during agent sessions; see docs/isolated-development.md

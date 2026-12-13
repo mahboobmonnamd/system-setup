@@ -1,7 +1,11 @@
 # Human-operated development tools (make dev), for work and personal Macs.
-# Everything active here is open source and free for business use. These tools
+# Tools are free for business use; VS Code is Microsoft's licensed distribution.
+# Company policy and extension licences still apply. These tools
 # use YOUR credentials (~/.kube, ~/.docker, ~/.aws); keep coding agents in the
 # guest, or on the host only under agents/ sandbox settings that deny those paths.
+
+# --- Editor: native, human-operated; extensions are opt-in -------------------
+cask "visual-studio-code"
 
 # --- Runtimes: mise for Node/Go/Python; rustup for native Rust ----------------
 brew "mise"           # per-project and user-default Node, Go, Python and more

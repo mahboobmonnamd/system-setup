@@ -1075,7 +1075,10 @@ esac
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
         for tool in ("kubernetes-cli", "helm", "k9s", "kind", "mise", "shellcheck"):
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
-        self.assertNotRegex(dev, r'(?m)^cask ')
+        self.assertEqual(re.findall(r'(?m)^cask "([^"]+)"', dev), ["visual-studio-code"])
+        for profile in ("personal", "work"):
+            self.assertNotRegex((ROOT / "brew" / f"Brewfile.{profile}").read_text(),
+                                r'(?m)^cask "visual-studio-code"')
 
     def test_drift_check_needs_to_know_which_machine_it_is_on(self):
         result = subprocess.run(["bash", ROOT / "scripts/brew_check.sh"], capture_output=True,
