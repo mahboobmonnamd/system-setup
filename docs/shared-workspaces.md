@@ -4,12 +4,12 @@ A fresh guest may be created with `devctl up --shared`. The existing default rem
 
 ## Storage
 
-- Mac: `~/Developer` is ordinary source; `~/Developer/.devbox-workspaces/TASK/checkout` is a managed task.
+- Mac: `~/Developer` is ordinary source and is not shared; `~/Developer/Developer-vm` is the shared directory, and `~/Developer/Developer-vm/.devbox-workspaces/TASK/checkout` is a managed task.
 - Mac convenience: `devctl shared-path` prints the share, `devctl shared-path TASK` prints a managed checkout. Use `open "$(devctl shared-path TASK)"` in a Mac terminal after reviewing the directory.
-- Linux: `~/Developer` links to `/mnt/devbox-shared`; managed source is `/mnt/devbox-shared/.devbox-workspaces`.
+- Linux: `~/Developer` (the guest's own path) links to `/mnt/devbox-shared`; managed source is `/mnt/devbox-shared/.devbox-workspaces`.
 - `ws start` rejects case/Unicode-colliding paths before checking out a shared task (use isolated mode for those repositories). Each shared ws task uses an independent clone and unique workspace branch; avoids absolute linked Git metadata that cannot be read on both OSes. Registry and lifecycle markers are shared; live leases, the maintenance gate, task caches and agent runtime/credentials stay in Linux. Existing isolated worktrees remain unchanged. Host edits bypass guest leases: never run concurrent Git/build writers against one checkout.
 - `ws run` keeps Rust targets, uv project virtual environments, Python bytecode and package caches guest-local. Plain Python venv, Node `node_modules` and other project-local build artifacts still require project-specific configuration or separate platform checkouts; npm cache does not isolate installed modules. Cache cleanup only removes released Linux caches. Mac backups must include the shared directory; archive-all still works when idle.
-- All guest agent processes can read and write the entire Mac `~/Developer`. Keep credentials and the trusted `~/system-setup` installation outside it, including the source of linked Mac dotfiles and the monitor’s controller. Agent-created Git configuration, hooks, symlinks, scripts and IDE tasks are untrusted on the host. Review before running.
+- All guest agent processes can read and write the entire Mac `~/Developer/Developer-vm`. Keep credentials and the trusted `~/system-setup` installation outside it, including the source of linked Mac dotfiles and the monitor’s controller. Agent-created Git configuration, hooks, symlinks, scripts and IDE tasks are untrusted on the host. Review before running.
 
 ## Before recreating
 

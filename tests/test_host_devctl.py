@@ -23,6 +23,12 @@ loader.exec_module(devctl)
 
 class HostPolicyTests(unittest.TestCase):
     def setUp(self):
+        # Tests must not depend on running inside a seyal pane.
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("SEYAL_PANE", "SEYAL_SESSION"):
+            os.environ.pop(name, None)
         # Darwin's per-user TMPDIR may exceed the Lima Unix socket limit.
         # Use a short private fixture path; leave the production guard active.
         home = tempfile.TemporaryDirectory(prefix="dbx-", dir="/tmp")
@@ -49,7 +55,7 @@ class HostPolicyTests(unittest.TestCase):
     def test_shared_mode_is_explicit_and_mounts_developer_read_write(self):
         self.assertEqual(self.vm.workspace_mode(), "isolated")
         self.vm.select_workspace_mode("shared")
-        self.assertEqual(self.vm.shared_path, self.scratch.resolve() / "Developer")
+        self.assertEqual(self.vm.shared_path, self.scratch.resolve() / "Developer" / "Developer-vm")
         template = self.vm.template_bytes()
         self.assertIn(b"plain: false", template)
         self.assertIn(b"mountType: virtiofs", template)
@@ -140,6 +146,7 @@ esac
             self.vm.require_shared_config()
 
     def test_shared_path_rejects_symlink(self):
+        self.vm.shared_path.parent.mkdir()
         self.vm.shared_path.symlink_to(self.scratch)
         with self.assertRaises(devctl.HostError):
             self.vm.select_workspace_mode("shared")
@@ -153,7 +160,7 @@ esac
             self.vm.select_workspace_mode("shared")
 
     def test_shared_mode_rejects_shell_config_linked_into_developer(self):
-        self.vm.shared_path.mkdir()
+        self.vm.shared_path.mkdir(parents=True)
         linked = self.vm.shared_path / "zshrc"
         linked.touch()
         for name, target in ((".zshrc", linked),
@@ -1209,6 +1216,17 @@ esac
             lima.assert_not_called()
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             devctl.parse_args(["paste-image", "--stdin-png", "--cmux"])
+
+    def test_seyal_pane_skips_cmux_relay(self):
+        from unittest.mock import Mock
+        clipboard = Mock()
+        env = {"SEYAL_PANE": "p1", "CMUX_SURFACE_ID": "12345678-1234-1234-1234-123456789abc"}
+        with patch.dict(os.environ, env), \
+                patch.object(devctl, "host_helper", return_value=clipboard), \
+                patch.object(self.vm, "run_agent", return_value=7) as run:
+            self.assertEqual(self.vm.run_cmux_agent(["zsh"], "1001", direct=False), 7)
+            run.assert_called_once_with(["zsh"], "1001", interactive=True)
+            clipboard.foreground_connection.assert_not_called()
 
     def test_direct_cmux_relay_requires_verified_connection(self):
         from unittest.mock import Mock

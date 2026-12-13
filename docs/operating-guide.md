@@ -150,7 +150,7 @@ A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux
 
 ## Worktree and storage discipline
 
-Keep human-operated projects under `~/Developer` on the Mac. The isolated guest keeps its own source. A new guest created explicitly in [shared mode](shared-workspaces.md) sees the Mac’s project directory and stores managed checkouts under `.devbox-workspaces`.
+Keep human-operated projects under `~/Developer` on the Mac. The isolated guest keeps its own source. A new guest created explicitly in [shared mode](shared-workspaces.md) sees the Mac’s `~/Developer/Developer-vm` directory (as `~/Developer` in the guest) and stores managed checkouts under `.devbox-workspaces`.
 
 Within an assigned checkout, prefer a single writer and create additional
 linked worktrees only for necessary parallel work. Use the visible worktrees/

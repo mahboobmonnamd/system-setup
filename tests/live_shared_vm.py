@@ -27,7 +27,7 @@ def main():
     host_loopback(driver)
     no_auto_forward(driver)
     rootless_container(driver)
-    projects = home / "Developer"
+    projects = home / "Developer" / "Developer-vm"
     require(dev(driver, "shared-path").stdout.decode().strip() == str(projects),
             "Shared path is not the Mac Developer directory")
     payload = b"\x00host-source\xff"

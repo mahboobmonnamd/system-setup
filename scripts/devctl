@@ -655,7 +655,7 @@ class ManagedVM:
 
     @property
     def shared_path(self):
-        return self.root.parent.resolve() / "Developer"
+        return self.root.parent.resolve() / "Developer" / "Developer-vm"
 
     def workspace_mode(self):
         marker = self.root / "workspace-mode"
@@ -668,10 +668,12 @@ class ManagedVM:
 
     def check_shared_path(self, create=False):
         share = self.shared_path
+        if create:
+            share.parent.mkdir(mode=0o700, exist_ok=True)
         owned_directory(share, create=create)
         # Compare directory identity, including on case-insensitive Mac volumes.
         if any(share.samefile(parent) for parent in (REPO, *REPO.parents)):
-            raise HostError("Shared mode requires a trusted setup checkout outside ~/Developer.")
+            raise HostError("Shared mode requires a trusted setup checkout outside ~/Developer/Developer-vm.")
         if create:
             shell_files = (
                 ".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout",
@@ -681,7 +683,7 @@ class ManagedVM:
             for file in (*shell_files, ".config/cmux/cmux.json"):
                 config = self.root.parent / file
                 if any(parent.exists() and share.samefile(parent) for parent in config.resolve().parents):
-                    raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer.")
+                    raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer/Developer-vm.")
         return share
 
     def shared_host_path(self, task=None):
@@ -1581,6 +1583,10 @@ class ManagedVM:
         the old out-of-band shortcut. Ordinary shell/Herdr browsers use the
         original outer PTY, with normal pane selection at delivery.
         """
+        if os.environ.get("SEYAL_PANE") or os.environ.get("SEYAL_SESSION"):
+            # Seyal panes inherit CMUX_* variables but are not cmux terminals.
+            print("Image paste is not supported in seyal; use cmux for it.", file=sys.stderr)
+            return self.run_agent(args, uid, interactive=True)
         clipboard = host_helper("cmux_clipboard")
         surface = os.environ.get("CMUX_SURFACE_ID")
         if direct:
@@ -1890,7 +1896,7 @@ Typical workflow:
   devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
-  devctl up --shared             Create a new guest with Mac ~/Developer mounted read/write
+  devctl up --shared             Create a new guest with Mac ~/Developer/Developer-vm mounted read/write
   devctl up --isolated           Create a new guest without host mounts
   devctl shared-path [TASK]      Print the approved Mac folder or task checkout
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
