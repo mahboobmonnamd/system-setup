@@ -245,8 +245,9 @@ if ! mountpoint -q "$share" && ! mount -t virtiofs -o ro,nosuid,nodev vz-rosetta
   echo "No Rosetta share; linux/amd64 is unavailable."
   exit 0
 fi
-[ -e /proc/sys/fs/binfmt_misc/rosetta ] || printf '%s' \
-  ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/devbox-rosetta/rosetta:OCF' \
+# Lima removes its own "rosetta" entry during non-plain startup when binfmt is off.
+[ -e /proc/sys/fs/binfmt_misc/devbox-rosetta ] || printf '%s' \
+  ':devbox-rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/devbox-rosetta/rosetta:OCF' \
   > /proc/sys/fs/binfmt_misc/register
 SH
 chmod 0755 /usr/local/sbin/devbox-rosetta
