@@ -1,6 +1,6 @@
 # ws — Workspace manager
 
-**Run these commands inside the isolated Linux guest.** `ws` (also called `workspace` or `guest-workspace`) manages project checkouts, task leases, build caches and local monitoring. It is not a Mac command, a security boundary between agents, or a replacement for Git.
+**Run these commands inside the Lima Linux guest.** `ws` (also called `workspace` or `guest-workspace`) manages project checkouts, task leases, build caches and local monitoring. It is not a Mac command, a security boundary between agents, or a replacement for Git.
 
 For the full setup, lifecycle and backup procedures see [Guest workspace guide](guest-workspace.md).
 
@@ -20,7 +20,7 @@ ws start my-project feature-one
 ws run feature-one -- claude
 ```
 
-Replace OWNER and REPO with your repository identity. For Codex, use `ws run feature-one -- codex`. For a shell, use `ws run feature-one -- bash`. A registered repository shares Git objects among linked worktrees, but each task has its own checkout and cache. Use distinct task names and one leased writer per checkout.
+Replace OWNER and REPO with your repository identity. For Codex, use `ws run feature-one -- codex`. For a shell, use `ws run feature-one -- bash`. `ws run` enters the task checkout before launching the command. Each task has its own checkout and cache. Isolated linked worktrees share Git objects. Shared mode uses independent clones that both Mac and Linux Git can read. Use distinct task names and one leased writer per checkout.
 
 ## Projects and task creation
 
@@ -29,10 +29,11 @@ Replace OWNER and REPO with your repository identity. For Codex, use `ws run fea
 | `ws help` / `ws help COMMAND` | Show the supported commands and options for the installed revision |
 | `ws repos` | List registered project aliases |
 | `ws register PROJECT URL` | Register a repository once |
-| `ws start PROJECT TASK` | Create a new linked worktree on a unique task branch |
+| `ws start PROJECT TASK` | Create a checkout on a unique task branch |
 | `ws start PROJECT TASK --ref main` | Choose a starting branch, tag or commit |
 | `ws start PROJECT TASK --clone` | Create an independent clone instead of a linked worktree |
 | `ws list` | List task states and checkout paths |
+| `ws path TASK` | Print a task checkout path for navigation |
 
 The default data root is `~/.local/share/agent-workspace`. The linked task's branch is `workspace/TASK`. Registered worktrees share Git objects, refs and stash; they do not share working files or task-specific caches. See [register and create tasks](guest-workspace.md#2-register-once-and-create-tasks).
 

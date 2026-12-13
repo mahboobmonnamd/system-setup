@@ -112,6 +112,8 @@ def repo_owner(value):
 
 
 def gh(args):
+    if args in (["--version"], ["--help"], ["-h"]):
+        return os.execv("/usr/bin/gh", ["gh", *args])
     # Explicit profile wins; otherwise an explicit --repo/-R or origin determines owner.
     # Non-repository API operations require explicit selection.
     explicit = os.environ.get("DEVBOX_GITHUB_OWNER")

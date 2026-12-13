@@ -27,9 +27,8 @@ Use a fresh checkout, or reuse an existing one after inspecting local changes. C
 
 ```sh
 mkdir -p ~/Developer
-cd ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git
-cd system-setup
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/system-setup
+cd ~/system-setup
 git rev-parse HEAD
 make bootstrap
 eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -37,6 +36,8 @@ make host-config
 make dotfiles
 make dev
 ```
+
+The setup checkout supplies linked Mac shell and application settings. Keep it outside `~/Developer` when that directory is shared with Lima.
 
 ## 3. Choose one profile
 

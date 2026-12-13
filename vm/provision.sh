@@ -234,14 +234,20 @@ fi
 cat > /usr/local/sbin/devbox-rosetta <<'SH'
 #!/bin/sh
 set -e
+# Lima also mounts its translator in non-plain mode with default mount options.
+if mountpoint -q /mnt/lima-rosetta; then
+  test "$(findmnt -rn -M /mnt/lima-rosetta -o SOURCE,FSTYPE)" = "vz-rosetta virtiofs"
+  mount -o remount,ro,nosuid,nodev /mnt/lima-rosetta
+fi
 share=/run/devbox-rosetta
 mkdir -p -m 0755 "$share"
 if ! mountpoint -q "$share" && ! mount -t virtiofs -o ro,nosuid,nodev vz-rosetta "$share"; then
   echo "No Rosetta share; linux/amd64 is unavailable."
   exit 0
 fi
-[ -e /proc/sys/fs/binfmt_misc/rosetta ] || printf '%s' \
-  ':rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/devbox-rosetta/rosetta:OCF' \
+# Lima removes its own "rosetta" entry during non-plain startup when binfmt is off.
+[ -e /proc/sys/fs/binfmt_misc/devbox-rosetta ] || printf '%s' \
+  ':devbox-rosetta:M::\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x3e\x00:\xff\xff\xff\xff\xff\xfe\xfe\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/run/devbox-rosetta/rosetta:OCF' \
   > /proc/sys/fs/binfmt_misc/register
 SH
 chmod 0755 /usr/local/sbin/devbox-rosetta
@@ -423,6 +429,46 @@ as_agent() {
   runuser -u agent -- env -i HOME=/home/agent USER=agent LOGNAME=agent \
     PATH=/usr/local/bin:/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$agent_uid" "$@"
 }
+# Only a host-selected mode asset can authorize shared source storage.
+if [[ -f "$assets/workspace-mode" ]]; then
+  [[ $(cat "$assets/workspace-mode") == shared ]]
+  expected_tag=$(cat "$assets/shared-mount-tag")
+  [[ $expected_tag =~ ^lima-[0-9a-f]{16}$ ]]
+  [[ $(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE) == "$expected_tag virtiofs" ]]
+  mount_options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
+  grep -Eq '(^|,)rw(,|$)' <<< "$mount_options" || exit 1
+  # The quoted script must expand paths in the guest agent shell, not as root.
+  # shellcheck disable=SC2016
+  as_agent /bin/bash -ec '
+    umask 077
+    path=/mnt/devbox-shared/.devbox-workspaces
+    mkdir -p -- "$path"
+    test -d "$path" && test ! -L "$path"
+    for directory in /mnt/devbox-shared "$path"; do
+      probe=$(mktemp "$directory/.write-probe.XXXXXXXX")
+      trap "rm -f -- \"$probe\" \"$probe.renamed\"" EXIT
+      printf test > "$probe"
+      test "$(cat "$probe")" = test
+      mv -- "$probe" "$probe.renamed"
+      rm -- "$probe.renamed"
+      trap - EXIT
+    done
+    mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
+    if test -L ~/Developer; then
+      test "$(readlink ~/Developer)" = /mnt/devbox-shared
+    elif test ! -e ~/Developer; then
+      ln -s /mnt/devbox-shared ~/Developer
+    else
+      echo "Existing Developer directory: refusing to hide or move source" >&2
+      exit 1
+    fi
+  '
+  install -o root -g root -m 0644 "$assets/shared-mount-tag" /var/lib/devbox/shared-mount-tag
+  install -o root -g root -m 0644 "$assets/workspace-mode" /var/lib/devbox/workspace-mode
+else
+  test ! -e /var/lib/devbox/workspace-mode
+  test ! -e /var/lib/devbox/shared-mount-tag
+fi
 # Common dotfiles are root-owned reviewed assets, not a mount of the Mac home.
 install -d -o root -g root -m 0755 /usr/local/share/devbox/dotfiles
 for name in common.gitconfig zshrc exports.zsh plugins.zsh aliases.zsh functions.zsh fzf.zsh atuin.toml nvim-guest.lua; do
@@ -583,10 +629,14 @@ as_agent /usr/local/bin/guest-workspace list >/dev/null
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
   echo "warning: rootless Podman check failed" >&2
 
-cat > /etc/systemd/system/devbox-workspace-clean.service <<'UNIT'
+cleanup_condition="ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace"
+if [[ -f /var/lib/devbox/workspace-mode ]]; then
+  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/.devbox-workspaces"
+fi
+cat > /etc/systemd/system/devbox-workspace-clean.service <<UNIT
 [Unit]
 Description=Clean expired finished agent build caches
-ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace
+$cleanup_condition
 Requires=nftables.service
 After=nftables.service
 
@@ -600,7 +650,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
 # /tmp holds the short temporary directories of long-named tasks.
-ReadWritePaths=-/home/agent/.local/share/agent-workspace /tmp
+ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/.devbox-workspaces /tmp
 UNIT
 cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
 [Unit]

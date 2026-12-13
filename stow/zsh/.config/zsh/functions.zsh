@@ -71,29 +71,7 @@ y() {
   rm -f -- "$tmp"
 }
 
-# Fuzzy tmux session picker from the shell (sesh + fzf).
-# Inside tmux, prefer Ctrl-b T — same picker, popup layout.
-tm() {
-  if ! command -v sesh >/dev/null 2>&1; then
-    echo "sesh not installed — brew install tmux sesh" >&2
-    return 1
-  fi
-  local session
-  session="$(
-    sesh list --icons | fzf --ansi \
-      --no-sort --prompt='⚡ ' \
-      --header '  ^a all  ^t tmux  ^x zoxide  ^d kill' \
-      --bind 'ctrl-a:change-prompt(⚡ )+reload(sesh list --icons)' \
-      --bind 'ctrl-t:change-prompt(🪟 )+reload(sesh list -t --icons)' \
-      --bind 'ctrl-x:change-prompt(📁 )+reload(sesh list -z --icons)' \
-      --bind 'ctrl-d:execute(tmux kill-session -t {2..})+reload(sesh list --icons)' \
-      --preview 'sesh preview {}' \
-      --preview-window 'right:55%'
-  )" || return
-  [[ -n "$session" ]] && sesh connect "$session"
-}
-
-# Herdr attach with optional session picker (tmux `tm` twin).
+# Herdr attach with optional session picker.
 #   hr                 → attach a running session; pick when multiple sessions exist
 #   hr --session work  → pass through to herdr (any args)
 #   hn work / ha work  → create-or-attach / attach by name (aliases)
@@ -192,7 +170,9 @@ odaily() {
 }
 
 obsync() {
-  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  local linked="${${(%):-%x}:A:h:h:h:h:h}"
+  [[ -x "$linked/scripts/devctl" ]] || linked="$HOME/system-setup"
+  local setup="${SYSTEM_SETUP:-$linked}"
   if [[ -x $setup/scripts/obsidian_vault_sync.sh ]]; then
     OBSIDIAN_VAULT="$OBSIDIAN_VAULT" bash "$setup/scripts/obsidian_vault_sync.sh"
   else
@@ -203,7 +183,10 @@ obsync() {
 
 # Run the managed VM controller from any Mac directory; never shadow system tools.
 devctl() {
-  local setup="${SYSTEM_SETUP:-$HOME/Developer/system-setup}"
+  # Resolve the checkout that supplies this stowed file.
+  local linked="${${(%):-%x}:A:h:h:h:h:h}"
+  [[ -x "$linked/scripts/devctl" ]] || linked="$HOME/system-setup"
+  local setup="${SYSTEM_SETUP:-$linked}"
   if [[ ! -x "$setup/scripts/devctl" ]]; then
     print -u2 "devctl not found in $setup/scripts; set SYSTEM_SETUP in env.local.zsh"
     return 1

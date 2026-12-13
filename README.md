@@ -7,7 +7,7 @@ Terminal-first Apple Silicon Mac setup for human development and isolated AI cod
 **Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
 
 - [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
-- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. Guest `~/Developer` is not on the Mac. Managed-task archives do not include ordinary guest checkouts.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s entire `~/Developer` to a destination outside that directory. Managed-task archives cover managed checkouts only.
 - [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
 - [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
 - [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
@@ -32,9 +32,8 @@ Run each step successfully before proceeding. For a private repository, authenti
 
 ```sh
 mkdir -p ~/Developer
-cd ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git
-cd system-setup
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/system-setup
+cd ~/system-setup
 git rev-parse HEAD
 make bootstrap
 eval "$(/opt/homebrew/bin/brew shellenv)"
@@ -47,6 +46,10 @@ exec zsh -l
 ```
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
+
+The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. The shell uses its linked checkout. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
+
+Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](docs/development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
 
 ### Optional AI development toolkit
 
@@ -96,7 +99,7 @@ These commands rerun general macOS preferences; no applications are uninstalled.
 - [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
 - [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
 
-Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents, tmux and additional clipboard managers remain optional, not prerequisites.
+Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents and additional clipboard managers remain optional, not prerequisites.
 
 
 ```sh
@@ -107,7 +110,7 @@ nvim --version | head -n 1
 make check PROFILE=personal
 ```
 
-Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. For Node-based development use the project's reviewed mise configuration (`mise install`); optionally set a user default with `mise use --global node@24`. Repeat runtime installation separately in Linux when needed.
+Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 
@@ -127,13 +130,14 @@ gh auth login --git-protocol ssh
 
 Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](docs/guide/git.html).
 
-## 4. Isolated Linux agents (optional)
+## 4. Lima for Linux agents (optional)
 
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac; no host mounts, engine sockets or signing keys.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to every Mac project under `~/Developer`.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
 make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
+devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
 devshell
 ```
 
@@ -308,6 +312,14 @@ Only an explicitly requested PNG (up to 20 MiB) is transferred into a private te
 - [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
 
 See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. The [ws command reference](docs/ws.md) has its own workspace-management section in GitHub Pages. A green CI run does not replace these operator checks.
+
+## Experimental shared workspace (new guest only)
+
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
+
+## Copy files from Linux to the Mac
+
+From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Use `devctl exec -- ws path TASK` to locate a managed checkout; for linked Git worktrees use `devctl archive-all` to preserve their shared Git metadata. See [workspace recovery](docs/guest-workspace.md) and [shared workspace proposal](docs/shared-workspaces.md).
 
 ## 7. Maintenance and troubleshooting
 

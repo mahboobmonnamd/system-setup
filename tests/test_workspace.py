@@ -1,8 +1,10 @@
+from contextlib import redirect_stderr
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import signal
 import subprocess
@@ -11,6 +13,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "workspace.py"
@@ -52,7 +55,91 @@ class WorkspaceFixture(unittest.TestCase):
     def start(self, task="task"):
         return Path(self.cli("start", self.repo, task))
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "shared leases use Linux /proc/self/fd")
+class SharedWorkspaceFixture(WorkspaceFixture):
+    def command(self, *args):
+        # Substitute only the physical mount in this fixture; use real Git and guest-local locks.
+        shim = """
+import runpy, sys
+from pathlib import Path
+script, root, local = sys.argv[1:4]
+scope = runpy.run_path(script)
+main = scope["main"]
+env = main.__globals__
+env["SHARED_ROOT"] = env["DEFAULT_ROOT"] = Path(root)
+env["SHARED_CACHE"] = Path(local) / "cache"
+env["SHARED_LOCKS"] = Path(local) / "locks"
+env["check_shared_root"] = lambda root: None
+sys.argv = [script, *sys.argv[4:]]
+raise SystemExit(main())
+"""
+        return [sys.executable, "-c", shim, str(SCRIPT), str(self.root), str(self.base / "local"), *map(str, args)]
+
+    def test_shared_clone_cache_lease_and_export(self):
+        self.cli("register", "project", self.repo)
+        commit = self.git(self.repo, "rev-parse", "HEAD")
+        checkout = Path(self.cli("start", "project", "task", "--ref", commit))
+        self.assertTrue((checkout / ".git").is_dir())
+        self.assertEqual(self.git(checkout, "branch", "--show-current"), "workspace/task")
+        self.assertEqual(self.git(checkout, "rev-parse", "HEAD"), commit)
+        self.assertEqual((checkout / "tracked").read_text(), "baseline")
+        cache = self.base / "local/cache/task"
+        locks = self.base / "local/locks"
+        self.assertTrue((locks / "lease-task").is_file())
+        self.assertFalse((checkout.parent / "lease").exists())
+        code = ('import os; print(os.getcwd()); print(os.environ["PWD"]); '
+                'print(os.environ["UV_PROJECT_ENVIRONMENT"]); print(os.environ["CARGO_TARGET_DIR"])')
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(checkout), str(checkout), str(cache / "venv"), str(cache / "cargo-target")])
+        self.assertFalse((checkout.parent / "cache").exists())
+        import fcntl
+        with (locks / "lease-task").open("r+") as lease:
+            fcntl.flock(lease, fcntl.LOCK_EX)
+            self.cli("run", "task", "--", "true", success=False)
+        (checkout / "untracked").write_text("unsaved")
+        result = subprocess.run(self.command("export-all"), env=self.env, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(fileobj=io.BytesIO(result.stdout), mode="r:gz") as archive:
+            self.assertEqual(archive.extractfile("./task/checkout/untracked").read(), b"unsaved")
+        self.cli("finish", "task")
+        self.cli("clean", "--min-age-days", "0")
+        self.assertFalse(cache.exists())
+        self.assertEqual((checkout / "untracked").read_text(), "unsaved")
+
+    def test_case_collisions_refused_before_shared_checkout(self):
+        (self.repo / "Case").mkdir()
+        (self.repo / "case").mkdir()
+        (self.repo / "Case/one").write_text("upper")
+        (self.repo / "case/two").write_text("lower")
+        self.git(self.repo, "add", ".")
+        self.git(self.repo, "commit", "-m", "case collision")
+        self.cli("register", "project", self.repo)
+        result = subprocess.run(self.command("start", "project", "collision"),
+                                env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("case/Unicode-colliding paths", result.stderr)
+        self.assertFalse((self.root / "collision/active").exists())
+        self.assertFalse((self.root / "collision/checkout/Case").exists())
+
+
 class WorkspaceTests(WorkspaceFixture):
+    def test_explicit_root_rejects_shared_root_case_alias_before_creating_it(self):
+        main = runpy.run_path(str(SCRIPT))["main"]
+        main.__globals__["SHARED_ROOT"] = self.base.resolve() / ".devbox-workspaces"
+        alias = self.base / ".DEVBOX-WORKSPACES"
+        with patch.object(sys, "argv", [str(SCRIPT), "--root", str(alias), "list"]), \
+                redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(main(), 1)
+        self.assertIn("Use the exact shared workspace directory", error.getvalue())
+        self.assertFalse(alias.exists())
+
+    def test_path_resolves_existing_checkout_only(self):
+        checkout = self.start()
+        self.assertEqual(self.cli('path', 'task'), str(checkout))
+        self.cli('path', 'missing', success=False)
+        self.cli('path', '../escape', success=False)
+
+
     def test_export_all_preserves_shared_objects_and_dirty_worktrees(self):
         self.cli("register", "project", self.repo)
         first = Path(self.cli("start", "project", "first"))
@@ -220,6 +307,13 @@ class WorkspaceTests(WorkspaceFixture):
         self.assertEqual(self.cli("run", "task", "--", "cat", "tracked"), "pending change")
         self.assertIn("active", self.cli("list"))
         self.assertNotIn("released", self.cli("list"))
+
+    def test_run_uses_checkout_as_working_directory_and_pwd(self):
+        checkout = self.start()
+        self.env["PWD"] = str(self.repo)
+        code = 'import os; print(os.getcwd()); print(os.environ["PWD"])'
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(checkout), str(checkout)])
 
     def test_clean_accepts_a_task_whose_scratch_storage_was_never_created(self):
         # Short task paths keep temporary files under the cache, so /tmp/aw-* may never exist.
@@ -496,29 +590,33 @@ class ProcessControlTests(WorkspaceFixture):
         tools = self.base / "tools"
         tools.mkdir()
         self.log = self.base / "systemd.log"
-        helpers = {
-            "systemd-run": (
-                'echo "$*" >> "$FAKE_LOG"\n'
-                'while [ "$1" != -- ]; do shift; done; shift; exec "$@"'
-            ),
-            "systemctl": (
-                'echo "$*" >> "$FAKE_LOG"\n'
-                'case "$2" in\n'
-                'list-units) for a in "$@"; do pattern=$a; done\n'
-                '  for u in "$FAKE_UNITS"/*; do n=${u##*/}; case "$n" in $pattern) echo "$n loaded active running x";; esac; done ;;\n'
-                'stop) shift 2; for n in "$@"; do rm -f "$FAKE_UNITS/$n"; done ;;\n'
-                'esac'
-            ),
-        }
-        for name, body in helpers.items():
-            (tools / name).write_text(f"#!/bin/sh\n{body}\n")
-            (tools / name).chmod(0o700)
+        (tools / "systemd-run").write_text(f"""#!{sys.executable}
+import os, sys
+with open(os.environ["FAKE_LOG"], "a") as log:
+    print(*sys.argv[1:], file=log)
+command = sys.argv[sys.argv.index("--") + 1:]
+os.execvp(command[0], command)
+""")
+        (tools / "systemctl").write_text(
+            '#!/bin/sh\n'
+            'echo "$*" >> "$FAKE_LOG"\n'
+            'case "$2" in\n'
+            'list-units) for a in "$@"; do pattern=$a; done\n'
+            '  for u in "$FAKE_UNITS"/*; do n=${u##*/}; case "$n" in $pattern) echo "$n loaded active running x";; esac; done ;;\n'
+            'stop) shift 2; for n in "$@"; do rm -f "$FAKE_UNITS/$n"; done ;;\n'
+            'esac\n'
+        )
+        for tool in tools.iterdir():
+            tool.chmod(0o700)
         self.env = {**os.environ, "XDG_RUNTIME_DIR": str(runtime), "FAKE_LOG": str(self.log),
                     "FAKE_UNITS": str(self.units), "PATH": f"{tools}:{os.environ['PATH']}"}
 
     def test_run_places_the_command_in_a_named_task_scope(self):
-        self.start()
-        self.assertEqual(self.cli("run", "task", "--", "echo", "inside"), "inside")
+        checkout = self.start()
+        self.env["PWD"] = str(self.repo)
+        code = 'import os; print(os.getcwd()); print(os.environ["PWD"])'
+        self.assertEqual(self.cli("run", "task", "--", sys.executable, "-c", code).splitlines(),
+                         [str(checkout), str(checkout)])
         launch = self.log.read_text()
         self.assertIn("--user --scope", launch)
         self.assertRegex(launch, r"--unit=agent-task:task:\d+\.scope")
@@ -538,6 +636,22 @@ class ProcessControlTests(WorkspaceFixture):
         self.cli("stop", "task")
         self.assertEqual([unit.name for unit in self.units.iterdir()], ["agent-task:task-other:42.scope"])
         self.cli("finish", "task")
+
+    def test_task_spelling_must_match_scope_identity(self):
+        checkout = self.start("Task")
+        unit = self.units / "agent-task:Task:41.scope"
+        unit.touch()
+        for command in (("run", "task", "--", "true"), ("stop", "task"), ("path", "task")):
+            with self.subTest(command=command):
+                result = subprocess.run(self.command(*command), env=self.env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Use the exact ID shown by ws list.", result.stderr)
+        self.assertTrue(unit.exists())
+        self.assertEqual(self.cli("path", "Task"), str(checkout))
+        self.cli("run", "Task", "--", "true", success=False)
+        self.cli("stop", "Task")
+        self.assertFalse(unit.exists())
+        self.cli("run", "Task", "--", "true")
 
 
 class RetirementTests(WorkspaceFixture):

@@ -7,7 +7,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
 | `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux, LockMyKeyboard (macOS 26+) |
-| `Brewfile.dev` | `make dev` | `make dev` | runtimes, linters, utilities, lazydocker, dive, Kubernetes |
+| `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
 | `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, orbstack, age, sops, restic, rclone, opentofu; others commented |
@@ -26,7 +26,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | host bundle | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | cmux | Free app | GPL-3.0-or-later; its server directories are BUSL-1.1 and need a commercial licence to self-host | host bundle | [licence](https://github.com/manaflow-ai/cmux/blob/main/LICENSE), [terms](https://cmux.com/terms-of-service) |
 | Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
-| `Brewfile.dev` tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
+| `Brewfile.dev` CLI tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
 | Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as `make vm` | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
 | OpenTofu | Free | MPL-2.0 | `make personal` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
 | Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | work profile; confirm employer approval | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
@@ -36,7 +36,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Tailscale | **Paid for commercial use** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
 | Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | commented | [licence](https://obsidian.md/license) |
 | Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
-| Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | commented | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
+| Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | `make dev`; confirm employer approval | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
 | Loop, Finicky | Free | GPL-3.0, MIT | Loop default on personal; work opt-in; Finicky commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
 | Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | commented | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
@@ -70,9 +70,8 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | claudecode.nvim (LazyVim extra) | It cannot reach the agent in the guest, and in host mode its editor tools run outside the agent's command sandbox | `:LazyExtras`, `ai.claudecode`, in sandboxed host mode |
 | vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Its Herdr keys need a plugin, and Herdr's settings are shared with the guest, which has none, so the keys would be dead there and withheld from guest programs; on the Mac they take clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
-| tmux, sesh | Herdr covers multiplexing; the tmux config stays in `stow/tmux`. | `brew install tmux sesh`, then `make stow PACKAGES=tmux`. |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
-| google-chrome, google-drive, discord, visual-studio-code, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
+| google-chrome, google-drive, discord, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 

@@ -19,10 +19,43 @@ import sys
 import tarfile
 import tempfile
 import time
+import unicodedata
 import uuid
 
 
-DEFAULT_ROOT = Path.home() / ".local/share/agent-workspace"
+LOCAL_ROOT = Path.home() / ".local/share/agent-workspace"
+SHARED_ROOT = Path("/mnt/devbox-shared/.devbox-workspaces")
+SHARED_CACHE = Path.home() / ".local/share/agent-workspace-cache"
+SHARED_LOCKS = Path.home() / ".local/share/agent-workspace-locks"
+MODE_FILE = Path("/var/lib/devbox/workspace-mode")
+DEFAULT_ROOT = SHARED_ROOT if MODE_FILE.is_file() else LOCAL_ROOT
+
+
+def cache_path(root, name):
+    return SHARED_CACHE / name if root == SHARED_ROOT else root / name / "cache"
+
+
+def check_shared_root(root):
+    if root != SHARED_ROOT:
+        if root.parent == SHARED_ROOT.parent and root.name.casefold() == SHARED_ROOT.name.casefold():
+            raise WorkspaceError(f"Use the exact shared workspace directory {SHARED_ROOT}.")
+        return
+    tag_path = Path("/var/lib/devbox/shared-mount-tag")
+    try:
+        info = tag_path.lstat()
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022):
+            raise WorkspaceError("Invalid shared mount identity")
+        tag = tag_path.read_text(encoding="ascii").strip()
+        observed = subprocess.check_output(
+            ["/usr/bin/findmnt", "-rn", "-M", "/mnt/devbox-shared", "-o", "SOURCE,FSTYPE,OPTIONS"],
+            text=True, timeout=5, stderr=subprocess.DEVNULL,
+        ).split()
+        if (not re.fullmatch(r"lima-[0-9a-f]{16}", tag) or len(observed) != 3
+                or observed[:2] != [tag, "virtiofs"] or "rw" not in observed[2].split(",")
+                or root.is_symlink() or not root.is_dir()):
+            raise WorkspaceError("Invalid shared mount identity or checkout root")
+    except (OSError, ValueError, subprocess.SubprocessError, WorkspaceError) as error:
+        raise WorkspaceError("Shared workspace mount missing or unsafe; refusing local fallback") from error
 # Provisioning installs the monitor modules here; a repository checkout has them alongside.
 MONITOR_LIBRARY = Path("/usr/local/lib/devbox")
 TASK_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
@@ -76,12 +109,51 @@ def directory(path, parent=None):
         os.close(fd)
 
 
+def shared_lock_key(fd):
+    # Use guest-local locks even when source and task markers reside on VirtioFS.
+    # The host can edit shared files but cannot delete or replace live lease inodes.
+    if DEFAULT_ROOT != SHARED_ROOT:
+        return None
+    path = Path(os.readlink(f"/proc/self/fd/{fd}"))
+    if path == SHARED_ROOT:
+        return "root-gate"
+    if path.parent == SHARED_ROOT and (TASK_ID.fullmatch(path.name) or path.name == ".repositories"):
+        return "lease-" + path.name
+    return None
+
+
+def open_local_lock(key, flags):
+    if flags & os.O_CREAT:
+        SHARED_LOCKS.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with directory(SHARED_LOCKS) as parent:
+        return os.open(key, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=parent)
+
+
+def open_lease(task, *, create):
+    flags = os.O_RDWR | os.O_CREAT if create else os.O_RDONLY
+    key = shared_lock_key(task)
+    if key:
+        return open_local_lock(key, flags)
+    return os.open("lease", flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=task)
+
+
+def lease_stat(task):
+    try:
+        fd = open_lease(task, create=False)
+    except FileNotFoundError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise WorkspaceError("Invalid lease file")
+        return info
+    finally:
+        os.close(fd)
+
+
 @contextmanager
 def lease(task, name, *, wait=False):
-    lock = os.open(
-        "lease", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
-        0o600, dir_fd=task,
-    )
+    lock = open_lease(task, create=True)
     try:
         if not stat.S_ISREG(os.fstat(lock).st_mode):
             raise WorkspaceError(f"Invalid lease file for {name}")
@@ -97,6 +169,17 @@ def lease(task, name, *, wait=False):
 
 @contextmanager
 def gate(fd, *, exclusive):
+    key = shared_lock_key(fd)
+    if key == "root-gate":
+        local = open_local_lock(key, os.O_RDWR | os.O_CREAT)
+        try:
+            if not stat.S_ISREG(os.fstat(local).st_mode):
+                raise WorkspaceError("Invalid root gate")
+            with gate(local, exclusive=exclusive):
+                yield
+        finally:
+            os.close(local)
+        return
     try:
         fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | fcntl.LOCK_NB)
     except BlockingIOError as error:
@@ -281,6 +364,8 @@ def linked_start(args, root, root_fd):
 
 def start(args, root, root_fd):
     # Old URL/path invocations remain independent clones. Registered aliases default to worktrees.
+    if root == SHARED_ROOT:
+        args.clone = True  # portable, self-contained Git metadata on both operating systems
     if TASK_ID.fullmatch(args.repo) and not args.clone:
         return linked_start(args, root, root_fd)
     if args.clone and TASK_ID.fullmatch(args.repo):
@@ -292,12 +377,33 @@ def start(args, root, root_fd):
     return clone_start(args, root, root_fd)
 
 
+def require_portable_tree(checkout, commit):
+    """Reject paths that would alias on ordinary case-insensitive APFS before checkout."""
+    result = subprocess.run(
+        ["git", "-C", str(checkout), "ls-tree", "-r", "-z", "--name-only", commit],
+        env=git_env(), capture_output=True, check=True,
+    )
+    seen = {}
+    for raw in result.stdout.split(b"\0"):
+        if not raw:
+            continue
+        parts = os.fsdecode(raw).split("/")
+        for length in range(1, len(parts) + 1):
+            original = "/".join(parts[:length])
+            key = unicodedata.normalize("NFD", original).casefold()
+            other = seen.setdefault(key, original)
+            if other != original:
+                raise WorkspaceError(f"Shared checkout has case/Unicode-colliding paths: {other!r}, {original!r}. Use isolated mode.")
+
+
 def clone_start(args, root, root_fd):
     checkout = root / args.task / "checkout"
     os.mkdir(args.task, 0o700, dir_fd=root_fd)
     with directory(args.task, root_fd) as task, lease(task, args.task, wait=True) as lock:
         git = ["git", "clone", "--no-local"]
-        if args.ref:
+        if root == SHARED_ROOT:
+            git += ["--no-checkout"]
+        elif args.ref:
             git += ["--branch", args.ref]
         git += ["--", args.repo, str(checkout)]
         env = os.environ.copy()
@@ -306,6 +412,19 @@ def clone_start(args, root, root_fd):
         result = subprocess.run(git, stdout=sys.stderr, env=env, pass_fds=(lock,))
         if result.returncode:
             raise WorkspaceError(f"Clone failed for {args.task}, which remains reserved as incomplete")
+        if root == SHARED_ROOT:
+            ref = args.ref or "refs/remotes/origin/HEAD"
+            if args.ref and not args.ref.startswith("refs/"):
+                remote_ref = f"refs/remotes/origin/{ref}"
+                candidate = subprocess.run(["git", "-C", str(checkout), "rev-parse", "--verify",
+                                            "--quiet", "--end-of-options", remote_ref + "^{commit}"],
+                                           env=git_env(), capture_output=True)
+                if candidate.returncode == 0:
+                    ref = remote_ref
+            commit = git_checked(["-C", str(checkout), "rev-parse", "--verify",
+                                  "--end-of-options", ref + "^{commit}"], capture=True)
+            require_portable_tree(checkout, commit)
+            git_checked(["-C", str(checkout), "switch", "-c", f"workspace/{args.task}", commit])
         mark("active", task)
     print(checkout)
     return 0
@@ -336,7 +455,7 @@ def registered_worktrees(checkout, *, include_missing=False):
 
 
 def require_no_scratch_worktree(root, name, *, any_repository=False):
-    scratch = ((root / name / "cache").resolve(), short_temporary(root, name).resolve())
+    scratch = (cache_path(root, name).resolve(), short_temporary(root, name).resolve())
     for path in registered_worktrees(root / name / "checkout"):
         if any(path.is_relative_to(base) for base in scratch):
             raise WorkspaceError(f"A linked worktree is in disposable storage; move or remove it first: {path}")
@@ -368,19 +487,25 @@ def run(args, root, task, lock):
         raise WorkspaceError(f"Task {args.task} has been released")
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
-    checkout = root / args.task / "checkout"
-    cache = checkout.parent / "cache"
+    cache = cache_path(root, args.task)
     require_idle(args.task)
     scoped = user_manager()  # sets XDG_RUNTIME_DIR before the environment is copied
     env = os.environ.copy()
-    with directory("checkout", task):
-        mkdir("cache", task)
-        with directory("cache", task) as cache_fd:
+    with directory("checkout", task) as checkout_fd:
+        # Enter the validated checkout before setting up the command or its scope.
+        os.fchdir(checkout_fd)
+        env["PWD"] = os.getcwd()
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with directory(cache) as cache_fd:
             for variable, child in CACHE_DIRS.items():
                 mkdir(child, cache_fd)
                 with directory(child, cache_fd):
                     env[variable] = str(cache / child)
             env["TMPDIR"] = str(temporary_directory(root, args.task, cache))
+            if root == SHARED_ROOT:
+                # uv supports an external project environment; plain venv and npm need project configuration.
+                env["UV_PROJECT_ENVIRONMENT"] = str(cache / "venv")
+                env["PYTHONPYCACHEPREFIX"] = str(cache / "pycache")
             if scoped:
                 # A scope tracks every descendant, including daemons that drop the lease.
                 command = ["systemd-run", "--user", "--scope", "--quiet", "--collect",
@@ -393,7 +518,7 @@ def run(args, root, task, lock):
             previous = {number: signal.signal(number, lambda *_: None)
                         for number in (signal.SIGINT, signal.SIGQUIT)}
             try:
-                result = subprocess.run(command, cwd=checkout, env=env, pass_fds=(lock,))
+                result = subprocess.run(command, env=env, pass_fds=(lock,))
             finally:
                 for number, handler in previous.items():
                     signal.signal(number, handler)
@@ -445,8 +570,8 @@ def list_tasks(root, root_fd):
                 elif marker("active", task):
                     status = "active"
                 has_lease = False
-                if marker("lease", task):
-                    fd = os.open("lease", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=task)
+                if lease_stat(task):
+                    fd = open_lease(task, create=False)
                     try:
                         with gate(fd, exclusive=False):
                             pass
@@ -481,16 +606,17 @@ def clean_task(name, root, root_fd, retention):
         released = marker("released", task)
         if not marker("active", task) or not released or scopes(name):
             return
-        cache = entry("cache", task)
-        if cache is None or not stat.S_ISDIR(cache.st_mode):
+        cache = cache_path(root, name)
+        if not cache.is_dir() or cache.is_symlink():
             return
         if time.time() - released.st_mtime >= retention:
             require_no_scratch_worktree(root, name, any_repository=True)
-            try:
-                shutil.rmtree("cache", dir_fd=task)
-            except PermissionError:
-                make_cache_writable("cache", task)
-                shutil.rmtree("cache", dir_fd=task)
+            with directory(cache.parent) as cache_parent:
+                try:
+                    shutil.rmtree(cache.name, dir_fd=cache_parent)
+                except PermissionError:
+                    make_cache_writable(cache.name, cache_parent)
+                    shutil.rmtree(cache.name, dir_fd=cache_parent)
             discard_temporary(root, name)
             print(name)
 
@@ -532,6 +658,13 @@ def require_no_auxiliary_git(base):
         require_no_nested_git(sibling)
 
 
+def write_archive(root, entries, *, excludes=()):
+    # Prevent macOS tar from adding AppleDouble entries the restorer would see as files.
+    env = {**os.environ, "COPYFILE_DISABLE": "1"}
+    return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--", *entries],
+                          env=env).returncode
+
+
 def export(args, root, task):
     if not marker("active", task):
         raise WorkspaceError(f"Task {args.task} is incomplete")
@@ -553,7 +686,7 @@ def export(args, root, task):
         require_self_contained_git(checkout, gitdir)
     entries = sorted(set(os.listdir(task)) - {"cache", "lease"})
     check_archive_tree(base, entries, set(), gitdirs={gitdir})
-    return subprocess.run(["tar", "-C", str(base), "-czf", "-", "--", *entries]).returncode
+    return write_archive(base, entries)
 
 
 def require_self_contained_git(checkout, gitdir):
@@ -650,8 +783,7 @@ def export_all(root, root_fd):
         excluded.add(root / ".repositories" / "lease")
         check_archive_tree(root, entries, excluded, gitdirs)
         excludes = ["--exclude=./" + str(path.relative_to(root)) for path in sorted(excluded)]
-        return subprocess.run(["tar", "-C", str(root), *excludes, "-czf", "-", "--",
-                               *("./" + name for name in entries)]).returncode
+        return write_archive(root, ("./" + name for name in entries), excludes=excludes)
 
 
 def restore(args, root):
@@ -721,7 +853,7 @@ def replace_pointer(path, contents):
 
 def repair_all(root, root_fd):
     """Relocate trusted worktree metadata without touching the original repos."""
-    if root == DEFAULT_ROOT:
+    if root in {DEFAULT_ROOT, LOCAL_ROOT, SHARED_ROOT}:
         raise WorkspaceError("Repair requires --root pointing to a separate restored directory")
     with ExitStack() as held:
         held.enter_context(gate(root_fd, exclusive=True))
@@ -968,7 +1100,7 @@ def refresh_interval(value):
 HELP = """
 Typical workflow:
   ws register project URL          Register a shared repository once
-  ws start project feature         Create a worktree on its own branch
+  ws start project feature         Create a worktree (shared mode: independent clone)
   ws run feature -- claude         Start an agent under the checkout's lease
   ws sessions                      Find workspaces and Herdr sessions
   ws finish feature                Release an idle task; keep all source
@@ -1010,6 +1142,7 @@ def parse_args():
     clean_parser = command_parser("clean", help="remove caches of released tasks; checkouts stay")
     clean_parser.add_argument("--min-age-days", type=retention_days, default=7)
     command_parser("list", help="show tasks, their state and checkout paths")
+    command_parser("path", help="print a managed task checkout path").add_argument("task", type=task_id)
     command_parser("export-all", help="export all managed tasks and shared Git objects together")
     restore_parser = command_parser("restore", help="verify and extract into a new --root directory")
     restore_parser.add_argument("archive", type=Path)
@@ -1041,10 +1174,11 @@ def main():
     root = args.root.expanduser().absolute()
     root = root.parent.resolve() / root.name
     try:
+        check_shared_root(root)
         if args.action in {"top", "metrics", "statusline"}:
             return monitor(args, root)
         if args.action == "restore":
-            if root == DEFAULT_ROOT:
+            if root in {DEFAULT_ROOT, LOCAL_ROOT, SHARED_ROOT}:
                 raise WorkspaceError("Restore requires an explicit, nonexistent --root directory")
             return restore(args, root)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -1069,18 +1203,26 @@ def main():
                 return sessions(root, root_fd)
             if args.action == "clean":
                 return clean(args, root, root_fd)
-            if args.action == "stop":
-                with directory(args.task, root_fd):
+            # A case-insensitive filesystem can open a different spelling of the same task.
+            # Use the stored spelling so the checkout, scope and cache share one ID.
+            if args.task not in os.listdir(root_fd):
+                raise WorkspaceError(f"Unknown task {args.task}. Use the exact ID shown by ws list.")
+            with directory(args.task, root_fd) as task:
+                if args.action == "path":
+                    with directory("checkout", task):
+                        print(root / args.task / "checkout")
+                    return 0
+                if args.action == "stop":
                     return stop(args)
-            with directory(args.task, root_fd) as task, lease(task, args.task) as lock:
-                if args.action == "run":
-                    return run(args, root, task, lock)
-                if args.action == "export":
-                    return export(args, root, task)
-                if args.action == "reopen":
-                    return reopen(args, root, task)
-                return finish(args, root, task)
-    except (OSError, EOFError, WorkspaceError, tarfile.TarError) as error:
+                with lease(task, args.task) as lock:
+                    if args.action == "run":
+                        return run(args, root, task, lock)
+                    if args.action == "export":
+                        return export(args, root, task)
+                    if args.action == "reopen":
+                        return reopen(args, root, task)
+                    return finish(args, root, task)
+    except (OSError, EOFError, WorkspaceError, tarfile.TarError, subprocess.SubprocessError) as error:
         print(f"workspace: {error}", file=sys.stderr)
         return 1
 

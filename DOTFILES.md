@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh`, `tmux` and `finicky` are opt-in: `make stow PACKAGES="ssh tmux"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer; tmux and sesh are not installed, so their aliases and keys apply only after `brew install tmux sesh && make stow PACKAGES=tmux`.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -12,8 +12,8 @@ The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
 · local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for cmux, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, Obsidian,
-and tmux (opt-in). It starts with a progressive path and points to each tool's built-in help.
+Separate pages for cmux, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
+It starts with a progressive path and points to each tool's built-in help.
 
 | Command | What |
 |---|---|
@@ -101,34 +101,6 @@ documentation match this machine.
 theme, font, scrollback, shell integration (`Cmd+Up/Down` jumps between prompts)
 and clipboard rules. Setup no longer installs the standalone Ghostty app.
 
-## tmux, opt-in — prefix is the default `Ctrl-b`
-
-Not installed by any target: `brew install tmux sesh && make stow PACKAGES=tmux`.
-
-Sessions from the shell: `tn name` / `ta name` / `tl` / `tk name`, or `tm`
-for the sesh fuzzy picker. Inside tmux, `Ctrl-b T` is the same picker.
-
-| Key / command | Action |
-|---|---|
-| `tn work` / `ta work` / `tl` / `tk work` | new / attach / list / kill session |
-| `tm` | sesh picker from the shell |
-| `Ctrl-b c` / `Ctrl-b 1..9` | new window / switch window (not panes) |
-| `Ctrl-b \|` / `Ctrl-b -` | split right / down (keeps current dir) |
-| `Ctrl-h/j/k/l` | move across panes AND nvim splits (no prefix) |
-| `Ctrl-b q` then bare `1..9` | pane numbers → jump (**not** `Ctrl-b 1..9`) |
-| `Ctrl-b H/J/K/L` | resize pane by 5 |
-| `Ctrl-b T` | **sesh session picker** — fzf over sessions + zoxide dirs |
-| `Ctrl-b o` | jump to last sesh session |
-| `Ctrl-b s` / `(`/`)` | session tree / prev / next session |
-| `Ctrl-b N` | window/pane tree |
-| `Ctrl-b d` | detach; `ta <name>` to return |
-| `Ctrl-b r` / `Ctrl-b I` | reload config / install plugins |
-| *(no key)* activity / bell | background windows highlight |
-| `Shift+Enter` in Claude/Codex | newline (needs `extended-keys`; after stow run `tmux kill-server`) |
-
-Sessions auto-save every 15 min (resurrect+continuum). Auto-restore is off
-to avoid a bare `tmux` race; restore manually with `Ctrl-b Ctrl-r`.
-
 ## Neovim — LazyVim
 
 Keys are LazyVim's own. Learn them from inside: run `:Tutor` once, pause after
@@ -142,7 +114,7 @@ Keys are LazyVim's own. Learn them from inside: run `:Tutor` once, pause after
 | `<Space>gg` | lazygit inside nvim |
 | `Ctrl-s` | save |
 | `Shift-h/l` | previous / next buffer |
-| `Ctrl-h/j/k/l` | move between splits (and tmux panes, inside tmux) |
+| `Ctrl-h/j/k/l` | move between splits |
 
 Claude Code integration is off. To opt in on a Mac that runs agents in
 [sandboxed host mode](docs/development-modes.md#sandboxed-host-agents), enable
@@ -160,12 +132,10 @@ The **clone URL** decides the identity (name/email/SSH key), not the folder:
 ```sh
 git clone git@github.com:you/repo.git            # personal
 git clone git@github.com-work:org/repo.git       # work
-git clone git@github.com-freelance:c/repo.git    # freelance
-git clone git@github.com-oss:proj/repo.git       # open-source
 git whoami                                       # confirm active identity
 ```
 
-Four accounts (personal / work / freelance / oss), each with its own SSH key
+Two accounts (personal / work), each with its own SSH key
 and name/email. `scripts/git_setup.sh [profiles...]` or `--all` generates keys
 and identity files interactively (re-runnable — it shows current values and
 lets you confirm or change them). Real identities are gitignored; there's
@@ -216,15 +186,6 @@ the Brewfile once it earns frequent use.
 (`delve` and `ruff` are absent on purpose — Mason inside Neovim installs its
 own copies for debugging/linting.)
 
-## Finicky (browser routing)
-
-Set Finicky as the default browser (System Settings > Desktop & Dock). It then
-routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
-The starter sends everything to **Browserino** (the per-click picker). Finicky is a commented line
-in both machine manifests and Browserino is in neither; set `defaultBrowser` to `"Safari"` or your browser if you
-opt in to Finicky without Browserino. Add private-domain rules locally; keep them out of
-the public repo.
-
 ## Machine-specific packages
 
 `brew/Brewfile.local` (gitignored) holds entries that shouldn't be public —
@@ -247,13 +208,23 @@ Deliberately minimal: Spotlight stays as the launcher.
   Dock always shown with instant reveal settings, screenshots to ~/Screenshots. Run it yourself; log out/in after.
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
+## Finicky (browser routing)
+
+Set Finicky as the default browser (System Settings > Desktop & Dock). It then
+routes each link by rule — config in `stow/finicky/.config/finicky/finicky.js`.
+The starter sends everything to **Browserino** (the per-click picker). Finicky is a commented line
+in both machine manifests and Browserino is in neither; set `defaultBrowser` to `"Safari"` or your browser if you
+opt in to Finicky without Browserino. Add private-domain rules locally; keep them out of
+the public repo.
+
+
 ## Repo layout
 
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
 stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
-                    herdr, git, lazygit, tmux, nvim, atuin, ssh, finicky
+                    herdr, git, lazygit, nvim, atuin, ssh, finicky
 scripts/devctl      the agent guest: up, status, shell, run, exec, archive, stop
 scripts/workspace.py  guest-workspace, installed in the guest
 scripts/host_config.sh  make host-config

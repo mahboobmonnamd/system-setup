@@ -158,9 +158,31 @@ run_agent bash -ec '
   test -z "${SSH_AUTH_SOCK-}"
   test ! -e /Users
   test ! -e /Volumes
-  ! findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs
-  # The only shared filesystem is the translator, and it is read-only.
-  test "$(findmnt -rn -t virtiofs -o SOURCE,TARGET)" = "vz-rosetta /run/devbox-rosetta"
+  if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
+  if test -f /var/lib/devbox/workspace-mode; then
+    test "$(cat /var/lib/devbox/workspace-mode)" = shared
+    test "$(stat -c "%u:%g:%a" /var/lib/devbox/shared-mount-tag)" = 0:0:644
+    expected_tag=$(cat /var/lib/devbox/shared-mount-tag)
+    [[ $expected_tag =~ ^lima-[0-9a-f]{16}$ ]]
+    test "$(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE)" = "$expected_tag virtiofs"
+    options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
+    grep -Eq "(^|,)rw(,|$)" <<< "$options" || exit 1
+    test -w /mnt/devbox-shared/.devbox-workspaces
+    test "$(readlink ~/Developer)" = /mnt/devbox-shared
+    mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
+    while read -r source target; do
+      case "$source:$target" in
+        "$expected_tag":/mnt/devbox-shared) ;;
+        vz-rosetta:/run/devbox-rosetta|vz-rosetta:/mnt/lima-rosetta)
+          options=$(findmnt -rn -M "$target" -o OPTIONS)
+          grep -Eq "(^|,)ro(,|$)" <<< "$options" || exit 1 ;;
+        *) exit 1 ;;
+      esac
+    done <<< "$mounts"
+  else
+    # The only shared filesystem is the translator, and it is read-only.
+    test "$(findmnt -rn -t virtiofs -o SOURCE,TARGET)" = "vz-rosetta /run/devbox-rosetta"
+  fi
   findmnt -rn -o OPTIONS /run/devbox-rosetta | grep -q "^ro,"
 '
 

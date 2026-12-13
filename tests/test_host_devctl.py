@@ -23,6 +23,12 @@ loader.exec_module(devctl)
 
 class HostPolicyTests(unittest.TestCase):
     def setUp(self):
+        # Tests must not depend on running inside a seyal pane.
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("SEYAL_PANE", "SEYAL_SESSION"):
+            os.environ.pop(name, None)
         # Darwin's per-user TMPDIR may exceed the Lima Unix socket limit.
         # Use a short private fixture path; leave the production guard active.
         home = tempfile.TemporaryDirectory(prefix="dbx-", dir="/tmp")
@@ -45,6 +51,127 @@ class HostPolicyTests(unittest.TestCase):
         template = (ROOT / "vm/lima.yaml").read_text()
         self.assertRegex(template, r"rosetta:\n      enabled: true\n      binfmt: false")
         self.assertIn("mounts: []", template)
+
+    def test_shared_mode_is_explicit_and_mounts_developer_read_write(self):
+        self.assertEqual(self.vm.workspace_mode(), "isolated")
+        self.vm.select_workspace_mode("shared")
+        self.assertEqual(self.vm.shared_path, self.scratch.resolve() / "Developer" / "Developer-vm")
+        template = self.vm.template_bytes()
+        self.assertIn(b"plain: false", template)
+        self.assertIn(b"mountType: virtiofs", template)
+        self.assertIn(b"/mnt/devbox-shared", template)
+        self.assertIn(str(self.vm.shared_path).encode(), template)
+        self.assertIn(b"    writable: true", template)
+        self.assertIn(b"guestIPMustBeZero: false", template)
+        self.assertIn(b"ignore: true", template)
+        expected = "lima-" + devctl.digest(os.fsencode(str(self.vm.shared_path) + ":/mnt/devbox-shared"))[:16]
+        self.assertEqual(self.vm.shared_mount_tag(), expected)
+        self.assertIn(f"expected_tag={expected}", self.vm.admission_check())
+        self.assertNotIn("mount0", self.vm.admission_check())
+        self.assertEqual(self.vm.provision_assets()["shared-mount-tag"], (expected + "\n").encode())
+        self.vm.instance_dir.mkdir()
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("isolated")
+
+    def test_shared_mount_admission_rejects_wrong_tag_ro_and_extra_mount(self):
+        self.vm.select_workspace_mode("shared")
+        tag = self.vm.shared_mount_tag()
+        data = self.scratch / "mount-fixture"
+        data.mkdir()
+        share = data / "share"
+        share.mkdir()
+        (share / ".devbox-workspaces").mkdir()
+        (data / "Developer").symlink_to(share)
+        (data / "workspace-mode").write_text("shared\n")
+        (data / "shared-mount-tag").write_text(tag + "\n")
+        tools = data / "bin"
+        tools.mkdir()
+        helpers = {
+            "stat": "echo 0:0:644",
+            "sudo": 'shift 4; exec "$@"',
+            "findmnt": r'''
+case "$*" in
+  *SOURCE,FSTYPE) echo "$FIXTURE_TAG virtiofs";;
+  *SOURCE,TARGET) printf '%s\n' "$FIXTURE_TAG $FIXTURE_SHARE" "vz-rosetta /run/devbox-rosetta";
+    if test "$FIXTURE_EXTRA" = yes; then echo "other /unexpected"; fi;;
+  *OPTIONS) case "$*" in */run/devbox-rosetta*) echo "$FIXTURE_ROSETTA";; *) echo "$FIXTURE_OPTIONS";; esac;;
+  *) exit 1;;
+esac
+''',
+        }
+        for name, script in helpers.items():
+            helper = tools / name
+            helper.write_text("#!/bin/sh\n" + script + "\n")
+            helper.chmod(0o700)
+        shell = ("set -euo pipefail\n" + devctl.SHARED_ADMISSION
+                 .replace("__EXPECTED_SHARED_TAG__", tag)
+                 .replace("/var/lib/devbox", str(data))
+                 .replace("/mnt/devbox-shared", str(share))
+                 .replace("/home/agent/Developer", str(data / "Developer"))
+                 .replace("/Users", str(data / "not-users"))
+                 .replace("/Volumes", str(data / "not-volumes"))
+                 .replace("/run/host-services/ssh-auth.sock", str(data / "not-socket")))
+        for found, options, extra, rosetta, ok in ((tag, "rw,nosuid", "no", "ro,nosuid", True),
+                                                   ("mount0", "rw", "no", "ro", False),
+                                                   (tag, "ro", "no", "ro", False),
+                                                   (tag, "rw", "yes", "ro", False),
+                                                   (tag, "rw", "no", "rw", False)):
+            with self.subTest(found=found, options=options, extra=extra):
+                result = subprocess.run(["/bin/bash", "-c", shell], capture_output=True, env={
+                    "PATH": f"{tools}:/usr/bin:/bin", "FIXTURE_TAG": found,
+                    "FIXTURE_SHARE": str(share), "FIXTURE_OPTIONS": options, "FIXTURE_EXTRA": extra,
+                    "FIXTURE_ROSETTA": rosetta,
+                })
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+
+    def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
+        self.vm.select_workspace_mode("shared")
+        checkout = self.vm.shared_path / ".devbox-workspaces/task/checkout"
+        checkout.mkdir(parents=True)
+        self.assertEqual(self.vm.shared_host_path("task"), checkout)
+        checkout.rmdir()
+        checkout.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.shared_host_path("task")
+
+    def test_shared_configuration_drift_refused(self):
+        self.vm.select_workspace_mode("shared")
+        self.vm.instance_dir.mkdir()
+        config = self.vm.instance_dir / "lima.yaml"
+        config.write_bytes(self.vm.template_bytes())
+        devctl.record(self.vm.root / "shared-config.sha256", self.vm.shared_config_digest())
+        self.vm.require_shared_config()
+        config.write_text("unexpected")
+        with self.assertRaisesRegex(devctl.HostError, "configuration changed"):
+            self.vm.require_shared_config()
+
+    def test_shared_path_rejects_symlink(self):
+        self.vm.shared_path.parent.mkdir()
+        self.vm.shared_path.symlink_to(self.scratch)
+        with self.assertRaises(devctl.HostError):
+            self.vm.select_workspace_mode("shared")
+
+    def test_shared_path_rejects_provisioning_checkout_inside_developer(self):
+        checkout = self.vm.shared_path / "system-setup"
+        checkout.mkdir(parents=True)
+        with patch.object(devctl, "REPO", checkout), self.assertRaisesRegex(
+            devctl.HostError, "trusted setup checkout outside"
+        ):
+            self.vm.select_workspace_mode("shared")
+
+    def test_shared_mode_rejects_shell_config_linked_into_developer(self):
+        self.vm.shared_path.mkdir(parents=True)
+        linked = self.vm.shared_path / "zshrc"
+        linked.touch()
+        for name, target in ((".zshrc", linked),
+                             (".config/zsh/env.local.zsh", self.vm.shared_path / "missing" / "env.local.zsh")):
+            with self.subTest(name=name):
+                config = self.scratch / name
+                config.parent.mkdir(parents=True, exist_ok=True)
+                config.symlink_to(target)
+                with self.assertRaisesRegex(devctl.HostError, "Relink"):
+                    self.vm.select_workspace_mode("shared")
+                config.unlink()
 
     def test_force_stop_ends_a_runaway_session_and_ordinary_stop_refuses(self):
         with self.vm.lock("shell"):
@@ -235,6 +362,36 @@ class HostPolicyTests(unittest.TestCase):
                 with self.assertRaisesRegex(devctl.HostError, "archive"):
                     self.vm.archive("task", self.scratch / name, "1001")
                 self.assertFalse((self.scratch / name).exists())
+
+    def test_pull_file_preserves_bytes_and_never_overwrites(self):
+        destination = self.scratch / "generated.pdf"
+        payload = b"\x00binary\xff"
+        def stream(args, uid, output, input_bytes):
+            self.assertEqual(args[-1], "/home/agent/Developer/report.pdf")
+            self.assertEqual(uid, "1001")
+            output.write(payload)
+            return 0
+        with patch.object(self.vm, "stream_agent", side_effect=stream):
+            self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+            with self.assertRaises(FileExistsError):
+                self.vm.pull("/home/agent/Developer/report.pdf", destination, "1001")
+        self.assertEqual(destination.read_bytes(), payload)
+        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
+        failed = self.scratch / "failed"
+        with patch.object(self.vm, "stream_agent", return_value=1):
+            with self.assertRaisesRegex(devctl.HostError, "transfer failed"):
+                self.vm.pull("/home/agent/file", failed, "1001")
+        self.assertFalse(failed.exists())
+        self.assertFalse(failed.with_name("failed.partial").exists())
+
+    def test_pull_dir_requires_idle_and_absolute_path(self):
+        with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
+            with self.vm.lock("pull-dir"):
+                self.fail("directory transfer admitted concurrent writer")
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            devctl.parse_args(["pull-file", "relative", "out"])
+        parsed = devctl.parse_args(["pull-dir", "/home/agent/Developer/project", "out.tgz"])
+        self.assertEqual(parsed.args, ["/home/agent/Developer/project"])
 
     def test_sessions_cannot_start_while_a_forced_stop_runs(self):
         with self.vm.lock("stop", force=True):
@@ -947,7 +1104,10 @@ class HostPolicyTests(unittest.TestCase):
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
         for tool in ("kubernetes-cli", "helm", "k9s", "kind", "mise", "shellcheck"):
             self.assertRegex(dev, rf'(?m)^brew "{tool}"')
-        self.assertNotRegex(dev, r'(?m)^cask ')
+        self.assertEqual(re.findall(r'(?m)^cask "([^"]+)"', dev), ["visual-studio-code"])
+        for profile in ("personal", "work"):
+            self.assertNotRegex((ROOT / "brew" / f"Brewfile.{profile}").read_text(),
+                                r'(?m)^cask "visual-studio-code"')
 
     def test_drift_check_needs_to_know_which_machine_it_is_on(self):
         result = subprocess.run(["bash", ROOT / "scripts/brew_check.sh"], capture_output=True,
@@ -1057,6 +1217,17 @@ class HostPolicyTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             devctl.parse_args(["paste-image", "--stdin-png", "--cmux"])
 
+    def test_seyal_pane_skips_cmux_relay(self):
+        from unittest.mock import Mock
+        clipboard = Mock()
+        env = {"SEYAL_PANE": "p1", "CMUX_SURFACE_ID": "12345678-1234-1234-1234-123456789abc"}
+        with patch.dict(os.environ, env), \
+                patch.object(devctl, "host_helper", return_value=clipboard), \
+                patch.object(self.vm, "run_agent", return_value=7) as run:
+            self.assertEqual(self.vm.run_cmux_agent(["zsh"], "1001", direct=False), 7)
+            run.assert_called_once_with(["zsh"], "1001", interactive=True)
+            clipboard.foreground_connection.assert_not_called()
+
     def test_direct_cmux_relay_requires_verified_connection(self):
         from unittest.mock import Mock
         clipboard, relay = Mock(), Mock()
@@ -1111,6 +1282,41 @@ class HostPolicyTests(unittest.TestCase):
         for key in ("reconnect-linux", "linux-herdr-browser", "linux-agent-terminal"):
             self.assertEqual(actions[key]["target"], "newTabInCurrentPane")
             self.assertFalse(actions[key]["command"].startswith("exec "))
+
+    def test_palette_uses_legacy_checkout_only_if_its_config_is_linked(self):
+        path = "stow/cmux/.config/cmux/cmux.json"
+        text = (ROOT / path).read_text()
+        config = json.loads("\n".join(line for line in text.splitlines()
+                                      if not line.lstrip().startswith("//")))
+        command = config["actions"]["reconnect-linux"]["command"]
+        with tempfile.TemporaryDirectory() as home:
+            home = Path(home).resolve()
+            fresh = home / "system-setup"
+            legacy = home / "Developer/system-setup"
+            for checkout, label in ((fresh, "fresh"), (legacy, "legacy")):
+                script = checkout / "scripts/devctl"
+                script.parent.mkdir(parents=True)
+                script.write_text(f'#!/bin/sh\nprintf "%s %s\\n" {label} "$1"\n')
+                script.chmod(0o700)
+            for checkout in (fresh, legacy):
+                target = checkout / path
+                target.parent.mkdir(parents=True)
+                target.touch()
+            link = home / ".config/cmux/cmux.json"
+            link.parent.mkdir(parents=True)
+            env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"fresh reconnect\n")
+            link.symlink_to(legacy / path)
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"legacy reconnect\n")
+            # An untrusted file in the share can point back to the active config.
+            link.unlink()
+            link.symlink_to(fresh / path)
+            (legacy / path).unlink()
+            (legacy / path).symlink_to(fresh / path)
+            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
+            self.assertEqual(result, b"fresh reconnect\n")
 
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock

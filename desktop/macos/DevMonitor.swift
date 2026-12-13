@@ -80,6 +80,7 @@ struct Alert: Decodable {
 
 struct Guest: Decodable {
     let status: String
+    let workspace_mode: String?
     let vm: Machine?
     let workspaces: Workspaces?
     let active_tasks: [ActiveTask]?
@@ -177,7 +178,8 @@ func guestText(_ snapshot: Snapshot, now: Date) -> String {
         let cpu = guest.vm?.cpu_percent.map { "\(Int($0.rounded()))%" } ?? "–"
         let active = guest.workspaces?.active.map(String.init) ?? "–"
         let containers = guest.workspaces?.containers.map(String.init) ?? "–"
-        return "Linux VM · CPU \(cpu) · memory \(gigabytes(guest.vm?.memory_used)) of \(gigabytes(guest.vm?.memory_total))\n"
+        let mode = guest.workspace_mode == "shared" ? " · Mac-shared source" : ""
+        return "Linux VM\(mode) · CPU \(cpu) · memory \(gigabytes(guest.vm?.memory_used)) of \(gigabytes(guest.vm?.memory_total))\n"
             + "disk \(gigabytes(guest.vm?.disk_used)) of \(gigabytes(guest.vm?.disk_total))\n"
             + "\(active) active workspaces · \(containers) containers"
     case "not_configured":

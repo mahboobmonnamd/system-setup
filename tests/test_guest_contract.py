@@ -40,6 +40,7 @@ class GuestContractTests(unittest.TestCase):
             "ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace",
             provision,
         )
+        self.assertIn("ConditionPathIsDirectory=/mnt/devbox-shared/.devbox-workspaces", provision)
         self.assertLess(provision.index("firewall.nft"), provision.index("ready.new"))
 
     def test_provision_denies_agent_ssh_and_resolves_guest_hostname(self):
@@ -171,6 +172,8 @@ run_agent() {
         accept = (VM / "accept.sh").read_text()
         self.assertIn("mount -t virtiofs -o ro,nosuid,nodev vz-rosetta", provision)
         self.assertIn("/proc/sys/fs/binfmt_misc/register", provision)
+        self.assertIn(":devbox-rosetta:M:", provision)
+        self.assertIn("/proc/sys/fs/binfmt_misc/devbox-rosetta", provision)
         # Survives systemd-binfmt flushing every entry on restart.
         self.assertIn("PartOf=systemd-binfmt.service", provision)
         self.assertIn("WantedBy=multi-user.target systemd-binfmt.service", provision)

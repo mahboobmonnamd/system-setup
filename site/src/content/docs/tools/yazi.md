@@ -62,7 +62,7 @@ Terminal file manager. The `y` wrapper cds your shell into the directory you bro
 
 ## Drills
 
-- From home, `y` into `Developer/system-setup`, quit with `q`, confirm `pwd`. Must use the `y` function, not raw `yazi`.
+- From home, `y` into `system-setup`, quit with `q`, confirm `pwd`. Must use the `y` function, not raw `yazi`.
 - Toggle hidden files with `.`, find a dotfile, toggle back. Same key both ways.
 
 Wrapper: `y()` in `stow/zsh/.config/zsh/functions.zsh`

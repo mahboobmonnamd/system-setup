@@ -1,7 +1,7 @@
 # Managed host and guest entry points. Everything beyond bootstrap is opt-in.
 
-# Dotfile packages linked by `make stow`. ssh, tmux and finicky are opt-in:
-#   make stow PACKAGES="ssh tmux"
+# Dotfile packages linked by `make stow`. ssh and finicky are opt-in:
+#   make stow PACKAGES="ssh finicky"
 PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
 # Where `make add` records a package. The default is the untracked local file.
@@ -12,7 +12,7 @@ TO ?= local
 PROFILE ?=
 MONITOR ?= 0
 
-.PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev \
+.PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos touchid guide add check \
 	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health monitor monitor-status
 
@@ -23,7 +23,8 @@ help:
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
-	@echo "make dev          human-operated tools: runtimes, linters, containers, Kubernetes"
+	@echo "make dev          native development tools and default language toolchains"
+	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make vm           Lima, for the isolated agent guest (MONITOR=1 includes DevMonitor)"
 	@echo "make monitor      install/update DevMonitor for Mac only (no guest changes)"
 	@echo "make monitor-status  read provider and VM metrics in this terminal"
@@ -63,6 +64,10 @@ work:
 
 dev:
 	brew bundle --file=brew/Brewfile.dev
+	bash scripts/native_runtimes.sh install
+
+dev-check:
+	bash scripts/native_runtimes.sh check
 
 vm:
 	brew bundle --file=brew/Brewfile.vm
