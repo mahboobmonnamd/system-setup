@@ -71,7 +71,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Its Herdr keys need a plugin, and Herdr's settings are shared with the guest, which has none, so the keys would be dead there and withheld from guest programs; on the Mac they take clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
-| google-chrome, google-drive, discord, finicky | Second browser, sync and messaging clients. | Commented lines in the machine manifests. |
+| google-chrome, google-drive, discord, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
