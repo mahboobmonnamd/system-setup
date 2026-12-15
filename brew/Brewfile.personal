@@ -23,7 +23,15 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 
 # cask "finicky"          # URL routing (config in stow/finicky)
 
-# Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
+# Desktop agent clients. They run as you, so keep their folder access narrow and do not point
+# them at credential directories. The standalone Codex desktop app (cask codex-app) is
+# discontinued upstream; Codex now lives in the ChatGPT desktop app.
+cask "claude"
+cask "chatgpt"
+
+# Command line agents on the Mac: uncomment on demand, after applying the sandbox settings in
+# agents/ (make agent-sandbox for Claude Code; merge agents/codex-config.toml for Codex), see
+# docs/development-modes.md. The guest has its own pinned copies.
 # cask "claude-code"
 # cask "codex"
 
