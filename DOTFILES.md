@@ -225,8 +225,7 @@ Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
 stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
                     herdr, git, lazygit, nvim, atuin, ssh, finicky
-scripts/devctl      the agent guest: up, status, shell, run, exec, archive, stop
-scripts/workspace.py  guest-workspace, installed in the guest
+scripts/devctl      the agent guest: up, status, shell, exec, stop
 scripts/host_config.sh  make host-config
 agents/             sandboxed-host settings for Claude Code and Codex
 docs/guide/         HTML learning path and cheatsheets (make guide)

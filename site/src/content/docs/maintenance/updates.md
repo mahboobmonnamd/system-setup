@@ -26,4 +26,4 @@ Both are inspection commands. Save work, gracefully close guest workloads and ho
 
 If an update is blocked, follow the [maintenance recovery runbook](../../reference/full/maintenance-recovery/). Do not bypass lifecycle checks or force-stop the VM. Requalify before using it for new autonomous work. Before a VM template or major Lima upgrade, [archive and verify your work](../backup/).
 
-See [workspace updates](../../reference/full/guest-workspace/#updates-and-maintenance) and [disposable guest qualification](../../reference/full/development-reliability/) for details.
+See [maintenance recovery](../../reference/full/maintenance-recovery/) and [disposable guest qualification](../../reference/full/development-reliability/) for details.

@@ -24,6 +24,6 @@ if [[ -x "$here/devctl" ]]; then "$here/devctl" status || echo "Guest status una
 echo "==> Host container storage"
 # Do not contact a remote Docker context or wake a stopped engine.
 echo "For a running local OrbStack engine, inspect its UI or run docker system df manually."
-echo "Inside a running qualified guest: guest-workspace list; podman system df"
+echo "Inside a running qualified guest: podman system df"
 echo "For installed package updates: brew outdated (may contact repositories)."
 echo "No data deleted. Review unpushed commits, untracked files and volumes before cleanup."

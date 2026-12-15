@@ -32,7 +32,7 @@ If the ordinary guest shell passes but an agent fails, inspect the agent's effec
 
 ## Delegate a development task
 
-The operator chooses the task, repository and provider. In a new guest Herdr pane, use the [managed workspace workflow](../workspaces/) to launch the other agent in its own checkout. A terminal control socket can affect other running tasks; do not give agents unrestricted authority to control arbitrary panes or submit prompts to them.
+The operator chooses the task, repository and provider. In a new guest Herdr pane, use a [separate worktree](../workspaces/) to launch the other agent in its own checkout. A terminal control socket can affect other running tasks; do not give agents unrestricted authority to control arbitrary panes or submit prompts to them.
 
 A read-only capability report is not proof that delegation works end to end. Verify the intended new pane starts the selected provider, reports its own checkout, performs an approved harmless task, and can be left running while other panes stay intact. Record each provider's result separately. Do not use the owner's active sessions for automated qualification.
 

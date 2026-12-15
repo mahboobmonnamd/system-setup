@@ -186,7 +186,7 @@ class ToolkitTests(unittest.TestCase):
         self.assertIn('package=serena-agent==2.1.0', provision)
         self.assertNotIn('graphify', provision + (ROOT / "vm/accept.sh").read_text())
         self.assertIn('as_agent /bin/bash -c', provision)
-        self.assertIn('configure-statusline', provision)
+        self.assertNotIn('configure-statusline', provision)
         self.assertIn('flock --shared --nonblock', provision)
         self.assertNotIn('openaiDeveloperDocs', provision)
         self.assertIn('scripts/devctl exec -- /usr/local/bin/ai-toolkit', make)

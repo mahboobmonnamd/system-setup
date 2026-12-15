@@ -8,7 +8,7 @@ The command recovers the ability to perform normal VM maintenance when a guest i
 
 For example, a security update is pending. `devctl reconnect` refuses to admit a new shell until the update has been applied, while `devctl up` refuses to update while detached agents, Herdr panes, daemons or other workloads are active. Closing a Mac terminal does not necessarily stop those workloads. This leaves you unable to reconnect to close them, or update the guest safely.
 
-Recovery provides a narrow way to inspect existing workloads and, with explicit confirmation, request their shutdown. It does **not** recover deleted files, restore a backup, resume a conversation, clean workspace caches, restart the VM or apply an update. It addresses the maintenance blocker, not the security update itself.
+Recovery provides a narrow way to inspect existing workloads and, with explicit confirmation, request their shutdown. It does **not** recover deleted files, restore a backup, resume a conversation, restart the VM or apply an update. It addresses the maintenance blocker, not the security update itself.
 
 ## Command reference
 
@@ -74,14 +74,12 @@ For termination, it validates the boot ID, process start time, current blocker c
 
 Recovery does not refresh credentials, modify readiness stamps, weaken firewall or SSH rules, admit an ordinary shell while security updates are pending, or delete source files. It neither starts a stopped guest nor performs provisioning. The ordinary `devctl up` admission/security checks still apply.
 
-## Recovery versus workspace management
+## Recovery versus other tools
 
 | Goal | Command or procedure |
 |---|---|
 | Maintain the whole guest when blocked | Mac: `devctl recover`, then normal idle maintenance |
-| Stop one managed task's leased processes during normal development | Linux: `ws stop TASK` |
-| Release a completed task or clean its eligible caches | Linux: `ws finish TASK`, `ws clean` |
-| Reattach to a running Herdr session or resume a saved conversation | [Session recovery](guest-workspace.md#session-recovery) |
+| Reattach to a running Herdr session | Linux: `hl`, then `ha NAME` |
 | Recover files or unpublished Git history | [Backup and restore](reset.md#guest-work) |
 
-See the separate [ws command reference](ws.md) for normal task management, and the [disposable VM reliability guide](development-reliability.md) to test maintenance recovery without touching your everyday development guest.
+See the [disposable VM reliability guide](development-reliability.md) to test maintenance recovery without touching your everyday development guest.

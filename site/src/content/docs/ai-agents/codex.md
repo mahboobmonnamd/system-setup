@@ -34,7 +34,7 @@ The guest firewall still limits destinations and ports. Permitted network traffi
 
 Update the guest only during idle maintenance, then qualify it before using agents. See the [guest security contract](../../reference/full/guest-contract/).
 
-Open Codex within the intended checkout or use a [managed workspace](../workspaces/). Review changes, project tests and account permissions.
+Open Codex within the intended checkout or a [separate worktree](../workspaces/). Review changes, project tests and account permissions.
 
 See [session recovery and remote control](../sessions/) and the [full setup instructions](../../reference/full/install/) for pinned-version guidance.
 

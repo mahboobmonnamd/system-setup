@@ -18,7 +18,7 @@ Sandboxed host agents are not equivalent to the isolated guest. The documented h
 
 - [Claude Code](claude/)
 - [Codex](codex/)
-- [Managed workspaces](workspaces/)
+- [Clones and worktrees](workspaces/)
 - [Sessions and remote control](sessions/)
 - [Guest agent capabilities](capabilities/)
 - [Optional AI toolkit](toolkit/)

@@ -18,6 +18,6 @@ Use one writer per checkout. Keep additional linked worktrees visible under a lo
 
 Before deleting a worktree, inspect tracked, untracked and ignored files; confirm unpublished work has been backed up and verify the exact commit is retained by the remote. Use Git's own worktree removal without forcing it; retain anything uncertain.
 
-For agent tasks inside Linux, [managed workspaces](../../ai-agents/workspaces/) create a separate task worktree by default. They share Git objects but do not form separate security boundaries. Always back up the common repository and linked checkouts together.
+For agent tasks inside Linux, use a [separate worktree per task](../../ai-agents/workspaces/). Worktrees share Git objects but do not form separate security boundaries. Always back up the common repository and linked checkouts together.
 
 See the [operating guide](../../reference/full/operating-guide/) for storage and cleanup details.

@@ -81,7 +81,7 @@ Loop (personal Mac): grant Accessibility manually, open Settings and choose a ra
 4.  **Day 4 — Herdr (optional):** for local terminal work, use Herdr only for your own Mac shells. For agents, use a plain cmux tab to enter the qualified guest first. Use Ctrl-b ? to discover split, focus, resize and detach. Reattach without restarting the session.
 5.  **Day 5 — Neovim:** run :Tutor, edit a disposable file, search, save and quit; use which-key to discover actions.
 6.  **Day 6 — Lazygit:** in a disposable repository inspect a diff, stage, commit and review the log.
-7.  **Day 7 — Integrated workflow:** run tests and inspect changes in your chosen project environment. If working in a managed guest task, exit the leased shell, finish the task and clean released caches. Run make health on the Mac.
+7.  **Day 7 — Integrated workflow:** run tests and inspect changes in your chosen project environment. If working in the guest, exit agents and push or copy out any work you need. Run make health on the Mac.
 
 Keep cmux for Mac workspaces and Herdr for guest agents. Do not launch guest SSH from host Herdr. Repeat each exercise until you can do it without the guide.
 

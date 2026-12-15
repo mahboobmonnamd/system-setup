@@ -26,20 +26,10 @@ See what the machine is doing with `btop`.
    run `claude` or `codex`.
 3. Leave an agent running by detaching: Ctrl+B, then Q. Come back with `hl` (list sessions)
    and `ha NAME` (attach).
-4. See what is running and how much memory it uses: `ws top`.
-
-## Do I need `ws`?
-
-Usually not. `ws` is optional. It adds three things on top of plain Git:
-
-- a separate checkout and build cache for each task (`ws start`),
-- a lease so only one agent writes to a checkout and the guest is not updated under a
-  running agent (`ws run`),
-- a memory and process limit for each run.
-
-Use it when several agents run at once or you want those limits. For one task at a time,
-the plain clone above is simpler and fully supported. Commands are in the
-[ws reference](../../reference/full/ws/).
+4. See what is running and how much memory it uses: `top`, `podman stats` and `df -h`.
+5. For a second task in parallel, use a worktree:
+   `git worktree add worktrees/my-task -b my-task` (add `/worktrees/` to
+   `.git/info/exclude` first). See [clones and worktrees](../../ai-agents/workspaces/).
 
 ## Cloud and ops tools
 

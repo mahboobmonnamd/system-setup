@@ -21,7 +21,6 @@ sudo -n systemctl is-enabled --quiet nftables
 sudo -n systemctl is-active --quiet nftables
 sudo -n systemctl is-active --quiet systemd-networkd
 sudo -n systemctl is-active --quiet "user@$agent_uid.service"
-sudo -n systemctl is-active --quiet devbox-workspace-clean.timer
 for unit in podman.socket podman.service docker.service docker.socket containerd.service; do
   enabled=$(sudo -n systemctl is-enabled "$unit") || true
   [[ $enabled == masked ]]
@@ -33,7 +32,7 @@ done
 sudo -n test ! -S /run/podman/podman.sock
 [[ $(run_agent codex --version) == "$(cat /var/lib/devbox/ready)" ]]
 [[ $(run_agent claude --version) == "$(cat /var/lib/devbox/claude.version)" ]]
-[[ $(stat -Lc '%u:%a' /usr/local/bin/{claude,codex,herdr,guest-workspace} | sort -u) == 0:755 ]]
+[[ $(stat -Lc '%u:%a' /usr/local/bin/{claude,codex,herdr} | sort -u) == 0:755 ]]
 [[ $(stat -c '%u:%a' /etc/claude-code/managed-settings.json) == 0:644 ]]
 run_agent test ! -w /etc/claude-code
 # Only the Lima guest gets this root-owned Codex default.
@@ -131,7 +130,6 @@ run_agent systemd-run --user --wait --pipe --collect --quiet --unit="$probe_unit
   ' </dev/null
 cleanup_probe
 trap - EXIT
-run_agent guest-workspace --help >/dev/null
 [[ $(stat -c '%u:%g:%a' /usr/local/bin/agent-capabilities) == 0:0:755 ]]
 run_agent agent-capabilities --local
 run_agent git --version
@@ -167,7 +165,7 @@ run_agent bash -ec '
     test "$(findmnt -rn -M /mnt/devbox-shared -o SOURCE,FSTYPE)" = "$expected_tag virtiofs"
     options=$(findmnt -rn -M /mnt/devbox-shared -o OPTIONS)
     grep -Eq "(^|,)rw(,|$)" <<< "$options" || exit 1
-    test -w /mnt/devbox-shared/.devbox-workspaces
+    test -w /mnt/devbox-shared
     test "$(readlink ~/Developer)" = /mnt/devbox-shared
     mounts=$(findmnt -rn -t virtiofs -o SOURCE,TARGET)
     while read -r source target; do

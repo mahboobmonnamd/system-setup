@@ -3,7 +3,6 @@
 
 import argparse
 import base64
-import hashlib
 import json
 import os
 import pwd
@@ -13,7 +12,6 @@ import select
 import socket
 import stat
 import subprocess
-import sys
 import time
 import uuid
 
@@ -266,14 +264,14 @@ echo compose-services-ok
 """
 
 
-def compose_services(driver, task):
-    result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", COMPOSE_SERVICES,
+def compose_services(driver):
+    result = guest(driver, "bash", "-c", COMPOSE_SERVICES,
                    "compose", IMAGE, timeout=600)
     require(b"compose-services-ok" in result.stdout, f"Compose services failed: {result.stdout!r}")
 
 
-def multi_platform(driver, task):
-    result = guest(driver, "guest-workspace", "run", task, "--", "bash", "-c", MULTI_PLATFORM,
+def multi_platform(driver):
+    result = guest(driver, "bash", "-c", MULTI_PLATFORM,
                    "multi", IMAGE, REGISTRY, timeout=900)
     for marker in (b"podman-multi-platform-ok", b"compose-multi-platform-build-ok"):
         require(marker in result.stdout, f"Missing {marker.decode()}: {result.stdout!r}")
@@ -323,277 +321,6 @@ printf '%s %s %s\n' "$cpus" "$memory_kib" "$disk_bytes"
             f"Expected about {expected_memory} GiB usable memory, got {memory_kib} KiB")
     require(disk_bytes == expected_disk * 1024**3,
             f"Expected a {expected_disk} GiB root disk, got {disk_bytes} bytes")
-
-
-def setup_workspace(driver, task):
-    script = r"""
-set -eu
-repo=$(mktemp -d "$HOME/.live-source.XXXXXXXX")
-trap 'rm -rf -- "$repo"' EXIT
-git -C "$repo" init --quiet
-git -C "$repo" config user.email vm-smoke@example.invalid
-git -C "$repo" config user.name Smoke
-printf 'tracked baseline\n' > "$repo/tracked"
-printf '*.private\n' > "$repo/.gitignore"
-git -C "$repo" add .
-git -C "$repo" commit --quiet -m baseline
-guest-workspace start "$repo" "$1"
-guest-workspace run "$1" -- bash -ec '
-  git config user.email vm-smoke@example.invalid
-  git config user.name Smoke
-  printf "unpublished commit\n" > tracked
-  git commit --quiet -am unpublished
-  printf "stashed value\n" > tracked
-  git stash push --quiet
-  printf "in progress\n" > tracked
-  printf "untracked value\n" > untracked
-  printf "ignored value\n" > important.private
-  cat > "$XDG_CACHE_HOME/smoke.c" <<C
-#include <stdio.h>
-int main(void) {
-  puts("leased C build");
-  return 0;
-}
-C
-  cc -std=c17 -Wall -Wextra -Werror "$XDG_CACHE_HOME/smoke.c" -o "$XDG_CACHE_HOME/smoke"
-  test "$("$XDG_CACHE_HOME/smoke")" = "leased C build"
-  printf "disposable cache\n" > "$XDG_CACHE_HOME/output"
-'
-"""
-    guest(driver, "bash", "-c", script, "smoke", task)
-
-
-def parallel_workspaces(driver):
-    source = f"/home/agent/.parallel-source-{uuid.uuid4().hex[:10]}"
-    gate = f"/home/agent/.parallel-gate-{uuid.uuid4().hex[:10]}"
-    task_a = f"parallel-a-{uuid.uuid4().hex[:8]}"
-    task_b = f"parallel-b-{uuid.uuid4().hex[:8]}"
-    setup = r"""
-set -eu
-repo=$1
-mkdir -p "$repo"
-git -C "$repo" init --quiet
-git -C "$repo" config user.email parallel@example.invalid
-git -C "$repo" config user.name Parallel
-mkdir -p "$repo/src" "$repo/tests"
-cat > "$repo/Makefile" <<'MAKE'
-.PHONY: test
-test:
-	@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m compileall -q src tests
-	@PYTHONPYCACHEPREFIX="$(XDG_CACHE_HOME)/python" python3 -m unittest discover -s tests -v
-MAKE
-cat > "$repo/src/message.py" <<'PY'
-def message():
-    return "baseline"
-PY
-cat > "$repo/tests/test_message.py" <<'PY'
-import unittest
-
-from src.message import message
-
-
-class MessageTests(unittest.TestCase):
-    def test_message(self):
-        self.assertEqual(message(), "baseline")
-PY
-git -C "$repo" add .
-git -C "$repo" commit --quiet -m base
-guest-workspace start "$repo" "$2"
-guest-workspace start "$repo" "$3"
-"""
-    guest(driver, "bash", "-c", setup, "parallel", source, task_a, task_b)
-    guest(driver, "mkdir", "-m", "700", gate)
-    command = r'''set -eu
-task=$1
-gate=$2
-peer=$3
-printf ready > "$gate/$task"
-until test -f "$gate/$peer"; do sleep 0.05; done
-git switch -c "$task"
-python3 - "$task" <<'PY'
-from pathlib import Path
-import sys
-task = sys.argv[1]
-Path("src/message.py").write_text('def message():\n    return "' + task + '"\n')
-Path("tests/test_message.py").write_text(
-    'import unittest\n\nfrom src.message import message\n\n\n'
-    'class MessageTests(unittest.TestCase):\n    def test_message(self):\n'
-    '        self.assertEqual(message(), "' + task + '")\n'
-)
-PY
-make test
-git diff --check
-'''
-    workers = [
-        subprocess.Popen(
-            [*driver, "exec", "--", "guest-workspace", "run", task, "--",
-             "bash", "-ec", command, "parallel", task, gate,
-             task_b if task == task_a else task_a],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        )
-        for task in (task_a, task_b)
-    ]
-    results = [worker.communicate(timeout=90) + (worker.returncode,) for worker in workers]
-    require(all(code == 0 for _, _, code in results), f"Parallel task failed: {results!r}")
-    for task in (task_a, task_b):
-        task_path = f"/home/agent/.local/share/agent-workspace/{task}/checkout"
-        guest(driver, "bash", "-xec",
-              'test "$(git -C "$1" branch --show-current)" = "$2"; '
-              'grep -Fq "$2" "$1/src/message.py"; '
-              'grep -Fq "$2" "$1/tests/test_message.py"',
-              "parallel", task_path, task)
-    guest(driver, "bash", "-xec",
-          'test "$(git -C "$1" log -1 --format=%s)" = base; '
-          'grep -Fq baseline "$1/src/message.py"',
-          "parallel", source)
-    for task in (task_a, task_b):
-        guest(driver, "guest-workspace", "finish", task)
-    guest(driver, "guest-workspace", "clean", "--min-age-days", "0")
-    guest(driver, "rm", "-rf", "--", source, gate)
-    print("PASS two concurrent, isolated project build/test tasks", flush=True)
-
-
-def verify_smoke_checkout(driver, task, cache_present):
-    path = f"/home/agent/.local/share/agent-workspace/{task}"
-    if cache_present:
-        cached = guest(driver, "cat", path + "/cache/xdg/output")
-        require(cached.stdout == b"disposable cache\n", "Unexpected pre-reboot fixture cache")
-    else:
-        guest(driver, "test", "!", "-e", path + "/cache")
-    script = r"""
-set -eu
-cd "$1/checkout"
-test "$(git log -1 --format=%s)" = unpublished
-test "$(git show 'stash@{0}:tracked')" = 'stashed value'
-test "$(cat tracked)" = 'in progress'
-test "$(cat untracked)" = 'untracked value'
-test "$(cat important.private)" = 'ignored value'
-git fsck --full
-"""
-    guest(driver, "bash", "-c", script, "smoke", path)
-
-
-def check_restart(driver, task):
-    guest(driver, "systemctl", "is-active", "--quiet", "devbox-workspace-clean.timer")
-    verify_smoke_checkout(driver, task, cache_present=True)
-    guest(driver, "guest-workspace", "finish", task)
-    guest(driver, "guest-workspace", "clean", "--min-age-days", "0")
-    verify_smoke_checkout(driver, task, cache_present=False)
-
-
-def check_busy_archive(driver, task, home):
-    """A detached unmanaged writer must block both host archive paths."""
-    unit = "devbox-fixture-archive-" + uuid.uuid4().hex[:12]
-    checkout = f"/home/agent/.local/share/agent-workspace/{task}/checkout"
-    script = 'while :; do printf x >> "$1/archive-writer.txt"; sleep 1; done'
-    guest(driver, "systemd-run", "--user", "--collect", "--unit=" + unit,
-          "/bin/bash", "-c", script, "writer", checkout)
-    try:
-        guest(driver, "systemctl", "--user", "is-active", "--quiet", unit)
-        for args, name in ((("archive", task), "busy-single.tgz"),
-                           (("archive-all",), "busy-all.tgz")):
-            destination = home / name
-            result = dev(driver, *args, str(destination), check=False)
-            require(result.returncode != 0 and not destination.exists(), "Busy archive was admitted")
-            require(b"Guest processes are still active" in result.stderr,
-                    f"Archive refused for an unexpected reason: {result.stderr!r}")
-            guest(driver, "systemctl", "--user", "is-active", "--quiet", unit)
-    finally:
-        guest(driver, "systemctl", "--user", "stop", unit)
-    guest(driver, "test", "-s", checkout + "/archive-writer.txt")
-    print("PASS both archives refuse a detached writer without stopping it", flush=True)
-
-
-def check_archive(driver, task, archive):
-    result = dev(driver, "archive", task, str(archive))
-    require(b"SHA-256" in result.stdout, f"Archive printed no SHA-256: {result.stdout!r}")
-    require(stat.S_IMODE(archive.stat().st_mode) == 0o600, "Archive is not mode 0600")
-    data = archive.read_bytes()
-    again = dev(driver, "archive", task, str(archive), check=False)
-    require(again.returncode != 0, "A second archive overwrote the first")
-    require(archive.read_bytes() == data, "A refused archive changed the file")
-    restore = guest(
-        driver, "bash", "-c",
-        'set -eu; d=$(mktemp -d "$HOME/.restore.XXXXXXXX"); tar -xzf - -C "$d"; printf %s "$d"',
-        input_bytes=data,
-    ).stdout.decode()
-    require(re.fullmatch(r"/home/agent/\.restore\.\w+", restore) is not None, f"Unexpected restore path {restore!r}")
-    script = r"""
-set -eu
-test ! -e "$1/cache"
-cd "$1/checkout"
-test "$(git log -1 --format=%s)" = unpublished
-test "$(git show 'stash@{0}:tracked')" = 'stashed value'
-test "$(cat tracked)" = 'in progress'
-test "$(cat untracked)" = 'untracked value'
-test "$(cat important.private)" = 'ignored value'
-git fsck --full
-"""
-    try:
-        guest(driver, "bash", "-c", script, "restore", restore)
-    finally:
-        guest(driver, "rm", "-rf", "--", restore)
-
-
-def check_shared_archive(driver, home):
-    fixture = guest(driver, "bash", "-ec", r"""
-src=$(mktemp -d "$HOME/.live-shared.XXXXXXXX")
-git init -q -b main "$src"
-printf 'base\n' > "$src/tracked"
-printf '*.private\n' > "$src/.gitignore"
-git -C "$src" add .
-git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
-ws register live-shared "$src" >/dev/null
-for n in shared-one shared-two; do
-    checkout=$(ws start live-shared "$n")
-    cd "$checkout"
-    git config user.name Fixture
-    git config user.email fixture@example.invalid
-    printf '%s\n' "$n" > tracked
-    git commit -qam unpublished
-    printf 'stash\n' > tracked
-    git stash push -qm saved
-    printf 'stage\n' > tracked
-    git add tracked
-    printf 'dirty\n' > tracked
-    touch ignored.private untracked
-done
-printf '%s' "$src"
-""")
-    require(fixture.stdout.startswith(b"/home/agent/.live-shared."), "Missing fixture repository")
-    archive = home / "linked-workspaces.tar.gz"
-    wait_fixture_idle(driver)
-    output = dev(driver, "archive-all", str(archive))
-    data = archive.read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    require(digest.encode() in output.stdout and stat.S_IMODE(archive.stat().st_mode) == 0o600,
-            "Missing archive checksum or private permissions")
-    guest(driver, "sh", "-ec", 'umask 077; set -C; cat > "$HOME/.live-shared.tar.gz"', input_bytes=data)
-    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "restore",
-          "/home/agent/.live-shared.tar.gz", "--sha256", digest)
-    guest(driver, "ws", "--root", "/home/agent/.live-shared-restore", "repair-all")
-    guest(driver, "bash", "-ec", r"""
-for task in shared-one shared-two; do
-    original="$HOME/.local/share/agent-workspace/$task/checkout"
-    copy="$HOME/.live-shared-restore/$task/checkout"
-    compare_git() {
-        test "$(git -C "$original" "$@")" = "$(git -C "$copy" "$@")"
-    }
-    compare_git status --porcelain --ignored
-    compare_git reflog --format=%H
-    compare_git rev-parse HEAD refs/stash
-    test "$(git -C "$copy" show :tracked)" = stage
-    test "$(git -C "$copy" show stash@{0}:tracked)" = stash
-    test "$(cat "$copy/tracked")" = dirty
-    test -f "$copy/ignored.private"
-    test -f "$copy/untracked"
-    git -C "$copy" fsck --full
-    case "$(git -C "$original" rev-parse --absolute-git-dir)" in
-        "$HOME"/.local/share/agent-workspace/*) ;;
-        *) exit 1 ;;
-    esac
-done
-""")
 
 
 def check_image_import(driver):
@@ -698,45 +425,27 @@ def main():
         "--disposable", action="store_true",
         help="Confirm the selected driver reaches a disposable VM that this test may stop and restart.",
     )
-    parser.add_argument("--resume-after-builds", metavar="TASK",
-                        help="Resume the existing disposable guest only after all initial build checks passed, before its first stop.")
     args = parser.parse_args()
     if not args.disposable:
         parser.error("--disposable is required because the test restarts the VM")
-    if args.resume_after_builds and not re.fullmatch(r"live-smoke-[0-9a-f]{12}", args.resume_after_builds):
-        parser.error("--resume-after-builds requires the exact live-smoke task ID printed by the fixture")
-    home = disposable_home(args.home, resume=args.resume_after_builds is not None)
+    home = disposable_home(args.home)
     driver = ["/usr/bin/python3", "-I", "-c", SHIM, str(home), str(args.devctl.resolve(strict=True))]
     print(f"Using disposable home {home} (guest under {home}/.devbox)", flush=True)
-    task = args.resume_after_builds or f"live-smoke-{uuid.uuid4().hex[:12]}"
-    if args.resume_after_builds:
-        # The operator explicitly attests to the printed earlier PASS results.
-        # Validate the exact disposable synthetic checkout and its pre-reboot
-        # cache before running any cleanup or stop against this existing VM.
-        require(b"running" in dev(driver, "status").stdout.lower(), "Resume requires the running disposable guest")
-        resource_limits(driver, 4, 4, 30)
-        verify_smoke_checkout(driver, task, cache_present=True)
-        print(f"Resuming verified pre-reboot fixture {task}; earlier phases were operator-confirmed.", flush=True)
-    else:
-        dev(driver, "up", "--cpus", "4", "--memory-gib", "4", "--disk-gib", "30", timeout=1800)
-        channels(driver)
-        check_image_import(driver)
-        print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
-        resource_limits(driver, 4, 4, 30)
-        print("PASS guest CPU, memory and root disk limits", flush=True)
-        host_loopback(driver)
-        no_auto_forward(driver)
-        print("PASS host loopback isolation and guest listener exposure probes", flush=True)
-        rootless_container(driver)
-        print("PASS rootless Podman through devctl exec", flush=True)
-        setup_workspace(driver, task)
-        parallel_workspaces(driver)
-        print(f"PASS leased C build and execution in synthetic guest task {task}", flush=True)
-        compose_services(driver, task)
-        print("PASS Compose services: published port, volume, service names and public DNS", flush=True)
-        multi_platform(driver, task)
-        print("PASS AMD64 and ARM64 build, publish and execution from a leased task "
-              "(Podman manifest, Docker Compose builds)", flush=True)
+    dev(driver, "up", "--cpus", "4", "--memory-gib", "4", "--disk-gib", "30", timeout=1800)
+    channels(driver)
+    check_image_import(driver)
+    print("PASS guest argv, mode, environment and redirected byte streams", flush=True)
+    resource_limits(driver, 4, 4, 30)
+    print("PASS guest CPU, memory and root disk limits", flush=True)
+    host_loopback(driver)
+    no_auto_forward(driver)
+    print("PASS host loopback isolation and guest listener exposure probes", flush=True)
+    rootless_container(driver)
+    print("PASS rootless Podman through devctl exec", flush=True)
+    compose_services(driver)
+    print("PASS Compose services: published port, volume, service names and public DNS", flush=True)
+    multi_platform(driver)
+    print("PASS AMD64 and ARM64 build, publish and execution (Podman manifest, Docker Compose builds)", flush=True)
     # Podman API exec can leave conmon cleanup processes for up to 300 seconds.
     prepare_fixture_stop(driver, timeout=360)
     dev(driver, "stop", timeout=180)
@@ -747,16 +456,10 @@ def main():
     require(b"stopped" in dev(driver, "status").stdout.lower(), "Resize started the guest")
     dev(driver, "up", timeout=1800)
     resource_limits(driver, 3, 3, 34)
-    check_restart(driver, task)
-    print("PASS stop/start persistence, timer active and released cache cleaned", flush=True)
-    check_busy_archive(driver, task, home)
+    print("PASS stop, resize and start", flush=True)
     wait_fixture_idle(driver)
-    archive = home / f"archive-{task}.tar.gz"
-    check_archive(driver, task, archive)
-    check_shared_archive(driver, home)
-    print("PASS linked archive-all and separate restore/repair through Lima", flush=True)
     check_maintenance_recovery(driver, home)
-    print(f"PASS archive and in-guest restore; host archive kept at {archive}", flush=True)
+    print("PASS maintenance recovery", flush=True)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ Complete authentication yourself. Never share account codes, tokens or private s
 
 Confirm a harmless request works and check `/model`. The managed guest defaults to opusplan. Use your approved account, and use separate personal and employer accounts.
 
-Open Claude within the intended project checkout. A managed task can be launched through [ws](../workspaces/). Review project instructions, changes and tests before accepting results.
+Open Claude within the intended project checkout. For parallel tasks use a [separate worktree](../workspaces/). Review project instructions, changes and tests before accepting results.
 
 For cloud work and teleport, see the [full agent workflow](../../reference/full/agent-workflow/#claude-cloud). For steering a running session, see [sessions and remote control](../sessions/).
 

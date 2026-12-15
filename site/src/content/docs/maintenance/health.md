@@ -25,8 +25,6 @@ devctl status
 devctl logs
 ```
 
-Inside Linux, `ws top` shows live tasks, resource usage, containers and provider usage where supported. It is read-only.
-
-`ws top` is not a replacement for admission and qualification; use `btop` for the Mac itself.
+Inside Linux, use `top`, `podman stats` and `df -h` for processes, containers and disk. Use `btop` on the Mac. These are not a replacement for admission and qualification.
 
 See the [full operating guide](../../reference/full/operating-guide/) for diagnostics and storage details.
