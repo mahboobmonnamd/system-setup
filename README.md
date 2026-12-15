@@ -32,8 +32,8 @@ Run each step successfully before proceeding. For a private repository, authenti
 
 ```sh
 mkdir -p ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git ~/system-setup
-cd ~/system-setup
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
+cd ~/Developer/system-setup
 git rev-parse HEAD
 make bootstrap
 eval "$(/opt/homebrew/bin/brew shellenv)"
