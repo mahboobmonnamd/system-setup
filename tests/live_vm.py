@@ -82,6 +82,7 @@ def channels(driver):
     script = """
 import json
 import os
+import sys
 
 for key in ("SSH_AUTH_SOCK", "OPENAI_API_KEY", "HTTPS_PROXY", "DEVBOX_TEST_SECRET"):
     if key in os.environ:
@@ -117,6 +118,7 @@ def host_loopback(driver):
 import json
 import socket
 import subprocess
+import sys
 
 routes = json.loads(subprocess.check_output(["ip", "-j", "-4", "route", "show", "default"]))
 gateways = {route["gateway"] for route in routes if "gateway" in route}
