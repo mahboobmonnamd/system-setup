@@ -24,13 +24,15 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 # cask "finicky"          # URL routing (config in stow/finicky)
 
 # Desktop agent client. It runs as you, so keep its folder access narrow and do not point it at
-# credential directories; the command line agents stay in the guest or under agents/ settings.
+# credential directories. The Codex desktop cask (codex-app) is discontinued upstream; its
+# replacement is the ChatGPT desktop app (cask "chatgpt"), not installed here.
 cask "claude"
-# The Codex desktop cask (codex-app) is discontinued upstream; Codex stays a command line tool.
 
-# Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
-# cask "claude-code"
-# cask "codex"
+# Command line agents on the Mac. They run as you: apply the sandbox settings in agents/ first
+# (make agent-sandbox for Claude Code; merge agents/codex-config.toml for Codex), see
+# docs/development-modes.md. The guest has its own pinned copies.
+cask "claude-code"
+cask "codex"
 
 # Unsigned, non-notarized owner utility, so it is not in the core host profile. macOS 26+ only;
 # review the source and explicitly trust the cask before installing.
