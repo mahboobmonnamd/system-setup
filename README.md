@@ -136,12 +136,12 @@ Requires permission to run VMs and Rosetta. New guest sizes are chosen from the 
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
+make vm
 devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```
 
-Start the optional monitor with `open ~/Applications/DevMonitor.app`. Use `make monitor-status` on Mac or `ws top` in Linux for terminal monitoring. Update only the Mac app with `make monitor`; this never provisions the guest. See [DevMonitor](desktop/macos/README.md).
+Use `ws top` in Linux for live tasks, memory limits, containers, VM load and disk use; `btop` covers the Mac.
 
 Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
 
@@ -275,7 +275,7 @@ ws start nerik feature-one
 ws run feature-one -- claude
 ```
 
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring). On the Mac, the [desktop monitor](desktop/macos/README.md) is an optional menu-bar widget for the same figures.
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 

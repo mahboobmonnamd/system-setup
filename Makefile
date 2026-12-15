@@ -10,11 +10,10 @@ TO ?= local
 
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
-MONITOR ?= 0
 
 .PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos touchid guide add check \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health monitor monitor-status
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
@@ -27,9 +26,7 @@ help:
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
 	@echo "make dev          native development tools and default language toolchains"
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
-	@echo "make vm           Lima, for the isolated agent guest (MONITOR=1 includes DevMonitor)"
-	@echo "make monitor      install/update DevMonitor for Mac only (no guest changes)"
-	@echo "make monitor-status  read provider and VM metrics in this terminal"
+	@echo "make vm           Lima, for the isolated agent guest"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
@@ -81,15 +78,6 @@ dev-check:
 
 vm:
 	brew bundle --file=brew/Brewfile.vm
-ifeq ($(MONITOR),1)
-	$(MAKE) monitor
-endif
-
-monitor:
-	bash desktop/macos/install.sh
-
-monitor-status:
-	@python3 -I desktop/macos/status.py
 
 dotfiles: shell-tools stow
 

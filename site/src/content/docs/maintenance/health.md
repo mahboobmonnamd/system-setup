@@ -27,6 +27,6 @@ devctl logs
 
 Inside Linux, `ws top` shows live tasks, resource usage, containers and provider usage where supported. It is read-only.
 
-The optional Mac DevMonitor displays guest metrics. See the [desktop monitor guide](../../reference/full/monitor/) for install, status, usage and privacy details. A monitor is not a replacement for admission and qualification.
+`ws top` is not a replacement for admission and qualification; use `btop` for the Mac itself.
 
 See the [full operating guide](../../reference/full/operating-guide/) for diagnostics and storage details.
