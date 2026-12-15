@@ -991,7 +991,8 @@ esac
             if path.name == "Brewfile.local":
                 continue
             names = set(re.findall(r'^(?:brew|cask) "([^"]+)"', path.read_text(), re.M))
-            self.assertFalse(names & banned, path.name)
+            allowed = {"claude"} if path.name == "Brewfile.personal" else set()  # desktop client, owner's choice
+            self.assertFalse((names & banned) - allowed, path.name)
 
     def test_work_machine_manifests_exclude_software_not_free_or_not_allowed_there(self):
         def active(name):

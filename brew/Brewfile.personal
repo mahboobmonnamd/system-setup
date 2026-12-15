@@ -23,6 +23,11 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 
 # cask "finicky"          # URL routing (config in stow/finicky)
 
+# Desktop agent client. It runs as you, so keep its folder access narrow and do not point it at
+# credential directories; the command line agents stay in the guest or under agents/ settings.
+cask "claude"
+# The Codex desktop cask (codex-app) is discontinued upstream; Codex stays a command line tool.
+
 # Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
 # cask "claude-code"
 # cask "codex"
