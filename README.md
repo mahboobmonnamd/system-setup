@@ -1,6 +1,6 @@
 # system-setup
 
-Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
+Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. For day-to-day use afterwards, read the [daily workflow](site/src/content/docs/getting-started/daily.md). The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
 
 ## 0. Before erasing an existing Mac — mandatory
 
@@ -270,8 +270,8 @@ Replace the angle-bracket placeholders; do not type the brackets. `<project>` is
 Example:
 
 ```sh
-ws register nerik https://github.com/seyal-org/nerik.git
-ws start nerik feature-one
+ws register my-project https://github.com/OWNER/REPO.git
+ws start my-project feature-one
 ws run feature-one -- claude
 ```
 
