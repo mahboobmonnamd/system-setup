@@ -10,7 +10,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, claude (desktop), claude-code, codex, orbstack, age, sops, restic, rclone, opentofu; others commented |
+| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, claude (desktop), chatgpt (desktop), orbstack, age, sops, restic, rclone, opentofu; others commented |
 | `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
 | `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
 
@@ -58,7 +58,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | Entries | Reason | If needed again |
 |---|---|---|
 | antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code, Codex, cmux and Herdr. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
-| chatgpt | The Codex desktop app was folded into it and its `codex-app` cask is discontinued. Not installed. | Use the browser, or add the `chatgpt` cask to `Brewfile.local`. Do not use a desktop client's local code or file features on folders holding credentials. |
+| claude-code, codex (host CLIs) | Commented out in the personal and work manifests; the guest has pinned copies. | Uncomment after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, installed by `make personal`. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
 | android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
 | vfkit, utm | Extra VM engines, each with its own disk image. | Colima (`make work`) or OrbStack (`make personal`). |
