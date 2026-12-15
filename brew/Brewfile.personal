@@ -26,3 +26,10 @@ brew "opentofu"       # MPL-2.0; personal infrastructure as code
 # Host agents only under the sandbox settings in agents/ (docs/development-modes.md).
 # cask "claude-code"
 # cask "codex"
+
+# Unsigned, non-notarized owner utility, so it is not in the core host profile. macOS 26+ only;
+# review the source and explicitly trust the cask before installing.
+if MacOS.version >= :tahoe
+  tap "mahboobmonnamd/lock-my-keyboard", "https://github.com/mahboobmonnamd/lock-my-keyboard"
+  cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"
+end

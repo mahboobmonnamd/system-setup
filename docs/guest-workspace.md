@@ -11,7 +11,7 @@
 | Manage build caches yourself | Separate task build caches, released explicitly |
 | No task-specific resource cap | 75% of guest RAM and 8192 processes per leased run |
 
-Both workflows share the same Linux user, credentials, network and VM resource allocation. Workspaces are not separate security boundaries. Neither shares the Mac filesystem.
+Both workflows share the same Linux user, credentials, network and VM resource allocation. Workspaces are not separate security boundaries. Neither shares the Mac filesystem, except the single `~/Developer/Developer-vm` directory in explicit [shared mode](shared-workspaces.md).
 
 ## 1. Start and verify
 

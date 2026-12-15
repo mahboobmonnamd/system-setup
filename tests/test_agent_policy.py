@@ -50,3 +50,31 @@ class CodexTemplateTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgentSandboxMergeTests(unittest.TestCase):
+    def run_merge(self, current):
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "settings.json"
+            if current is not None:
+                target.write_text(json.dumps(current))
+            subprocess.run(["python3", str(ROOT / "scripts/agent_sandbox.py"), str(target)],
+                           check=True, capture_output=True, text=True)
+            return json.loads(target.read_text()), sorted(p.name for p in Path(tmp).iterdir())
+
+    def test_merge_keeps_user_settings_and_applies_the_policy(self):
+        merged, files = self.run_merge({"model": "x", "permissions": {"deny": ["Read(~/mine)"]},
+                                        "sandbox": {"enabled": False}})
+        self.assertEqual(merged["model"], "x")
+        self.assertIn("Read(~/mine)", merged["permissions"]["deny"])
+        self.assertIn("Read(~/.ssh/**)", merged["permissions"]["deny"])
+        self.assertIs(merged["sandbox"]["enabled"], True)
+        self.assertEqual(len(files), 2)  # settings plus one backup
+
+    def test_new_file_and_idempotent_rerun(self):
+        merged, files = self.run_merge(None)
+        self.assertEqual(merged, json.loads((ROOT / "agents/claude-settings.json").read_text()))
+        self.assertEqual(files, ["settings.json"])
+        again, _ = self.run_merge(merged)
+        self.assertEqual(again, merged)

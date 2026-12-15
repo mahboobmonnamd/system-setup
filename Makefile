@@ -20,6 +20,8 @@ help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
 	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
+	@echo "make agent-sandbox  opt-in: merge the Claude Code sandbox policy into ~/.claude/settings.json"
+	@echo "make update       brew update + upgrade, then re-run host-config (review upgrades first)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
@@ -50,6 +52,14 @@ help:
 	@echo "Variables: TO=host|shell|dev|vm|work|personal|local  (for make add; default: $(TO))"
 
 host-config:
+	bash scripts/host_config.sh
+
+agent-sandbox:
+	python3 scripts/agent_sandbox.py
+
+update:
+	brew update
+	brew upgrade
 	bash scripts/host_config.sh
 
 shell-tools:

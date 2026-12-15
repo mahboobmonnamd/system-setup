@@ -6,7 +6,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
-| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux, LockMyKeyboard (macOS 26+) |
+| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
 | `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
@@ -99,4 +99,4 @@ The previous `Brewfile.work` (Colima and Slack on top of a broad base; Colima is
 
 `make check PROFILE=personal` lists installed packages that the manifests do not track. Software installed outside Homebrew does not appear; review `/Applications` and decide on each deliberately.
 
-LockMyKeyboard is installed by the common host profile on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. On company Macs, obtain employer approval first. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).
+LockMyKeyboard is installed by `make personal` (not the core host profile) on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. On company Macs, obtain employer approval first. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).

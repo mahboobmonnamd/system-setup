@@ -7,7 +7,7 @@ Terminal-first Apple Silicon Mac setup for human development and isolated AI cod
 **Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
 
 - [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
-- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s entire `~/Developer` to a destination outside that directory. Managed-task archives cover managed checkouts only.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s `~/Developer/Developer-vm` directory to a destination outside it (the rest of `~/Developer` is not shared). Managed-task archives cover managed checkouts only.
 - [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
 - [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
 - [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
@@ -24,7 +24,7 @@ xcode-select --install
 
 Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
 
-On macOS 26+, the host profile includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before bootstrap; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
+On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
 
 ## 2. Install Mac tools and settings
 
@@ -132,12 +132,12 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Lima for Linux agents (optional)
 
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to every Mac project under `~/Developer`.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to the Mac’s `~/Developer/Developer-vm` directory only.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
 make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
-devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
+devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```
 
@@ -315,7 +315,7 @@ See [workflow qualification](docs/workflow-qualification.md) and [disposable VM 
 
 ## Experimental shared workspace (new guest only)
 
-After disposable qualification and review, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
 
 ## Copy files from Linux to the Mac
 
