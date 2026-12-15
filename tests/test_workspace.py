@@ -777,6 +777,7 @@ class RetirementTests(WorkspaceFixture):
         subprocess.run(self.command("clean", "--min-age-days", "0"), capture_output=True, env=self.env)
         self.assertTrue((worktree / "precious").exists())
 
+    @unittest.skipIf(os.geteuid() == 0, "root ignores directory permissions")
     def test_an_unreadable_cache_directory_names_the_remedy(self):
         locked = self.checkout.parent / "cache/tool/locked"
         locked.mkdir(parents=True)

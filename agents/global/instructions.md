@@ -29,7 +29,8 @@ model's usage limit never blocks unrelated work.
   first add /worktrees/ to the repository-local Git exclude file (not tracked).
   Do not use .claude, .codex, disposable caches or temporary paths for source.
   If a tool's built-in worktree mode cannot select this location, use a manually
-  created Git worktree instead. Never move host source into the guest via a mount.
+  created Git worktree instead. Never move host source into the guest via a mount,
+  except the one directory of an explicit shared-mode guest (docs/shared-workspaces.md).
 - Before creating a worktree, inspect git worktree list. On completion, report
   remaining worktrees and remove only task-owned, idle, unlocked worktrees after
   checking tracked, untracked and ignored files and confirming the exact commit

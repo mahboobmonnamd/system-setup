@@ -11,7 +11,7 @@
 | Manage build caches yourself | Separate task build caches, released explicitly |
 | No task-specific resource cap | 75% of guest RAM and 8192 processes per leased run |
 
-Both workflows share the same Linux user, credentials, network and VM resource allocation. Workspaces are not separate security boundaries. Neither shares the Mac filesystem.
+Both workflows share the same Linux user, credentials, network and VM resource allocation. Workspaces are not separate security boundaries. Neither shares the Mac filesystem, except the single `~/Developer/Developer-vm` directory in explicit [shared mode](shared-workspaces.md).
 
 ## 1. Start and verify
 
@@ -46,14 +46,14 @@ Replace the angle-bracket placeholders; do not type the brackets. `<project>` is
 Example:
 
 ```sh
-ws register nerik https://github.com/seyal-org/nerik.git
-ws start nerik feature-one
+ws register my-project https://github.com/OWNER/REPO.git
+ws start my-project feature-one
 ws run feature-one -- claude
 ```
 
-Use `ws repos` to see registered projects and `ws list` to see tasks. For example, `ws start nerik review-one --ref main` selects a particular starting branch.
+Use `ws repos` to see registered projects and `ws list` to see tasks. For example, `ws start my-project review-one --ref main` selects a particular starting branch.
 
-Registration downloads Git objects once into the hidden `.repositories` directory under the workspace root. Each registered task fetches updates, creates a linked checkout and a unique `workspace/TASK` branch. Use `--ref` to select a branch, tag or commit; for independent review select the exact reviewed commit. Without it the registered origin's default branch is used. Worktrees share refs, Git config, objects and stash, but not working files or task caches. Use `ws start nerik isolated-task --clone` for an independent clone. Existing URL/path-based `guest-workspace start URL TASK` invocations remain independent clones for compatibility. Existing tasks require no migration. Do not remove the registered repository while worktrees depend on it.
+Registration downloads Git objects once into the hidden `.repositories` directory under the workspace root. Each registered task fetches updates, creates a linked checkout and a unique `workspace/TASK` branch. Use `--ref` to select a branch, tag or commit; for independent review select the exact reviewed commit. Without it the registered origin's default branch is used. Worktrees share refs, Git config, objects and stash, but not working files or task caches. Use `ws start my-project isolated-task --clone` for an independent clone. Existing URL/path-based `guest-workspace start URL TASK` invocations remain independent clones for compatibility. Existing tasks require no migration. Do not remove the registered repository while worktrees depend on it.
 
 ## 3. Run and develop
 

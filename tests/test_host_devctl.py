@@ -1044,7 +1044,9 @@ esac
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
         self.assertEqual([line for line in manifest if line.startswith(('brew ', 'cask '))],
                          ['brew "herdr"', 'cask "cmux"'])
-        self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"', "\\n".join(manifest))
+        self.assertNotIn("lock-my-keyboard", "\\n".join(manifest))
+        self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"',
+                      (ROOT / "brew/Brewfile.personal").read_text())
         # Lima is separate so a Mac that may not run VMs still gets a working host.
         vm = (ROOT / "brew/Brewfile.vm").read_text().splitlines()
         self.assertEqual([line for line in vm if line and not line.startswith("#")], ['brew "lima"'])
@@ -1318,6 +1320,7 @@ esac
             result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
             self.assertEqual(result, b"fresh reconnect\n")
 
+    @unittest.skipIf(os.geteuid() == 0, "devctl refuses to run as root")
     def test_cmux_target_captured_before_lifecycle_admission(self):
         from unittest.mock import Mock
         helper = Mock()

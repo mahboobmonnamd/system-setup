@@ -11,7 +11,6 @@ Inspect local changes before pulling a reviewed revision. Update only the affect
 |---|---|
 | Documentation | Pull the change; no provisioning |
 | Mac configuration | `make host-config stow`, then reload the affected shell/app |
-| Mac monitor | `make monitor`, then relaunch |
 | Guest changes | Schedule idle maintenance and run `devctl up` |
 
 ## Guest updates (Mac)

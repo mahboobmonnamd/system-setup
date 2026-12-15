@@ -13,7 +13,6 @@ Use the short task guides for daily work. These full references retain the repos
 | Development modes | [Architecture decision](./full/development-modes/) |
 | Daily operations | [Operating guide](./full/operating-guide/), [Agent workflow](./full/agent-workflow/) |
 | Optional integrations | [MCP](./full/mcp/), [AI toolkit](./full/ai-toolkit/) |
-| Monitoring | [DevMonitor](./full/monitor/) |
 | Recovery | [Maintenance recovery](./full/maintenance-recovery/), [Backup and reset](./full/reset/) |
 | Security | [Guest isolation](./full/isolated-development/), [Guest contract](./full/guest-contract/) |
 | Qualification | [Workflow qualification](./full/workflow-qualification/), [Development reliability](./full/development-reliability/) |

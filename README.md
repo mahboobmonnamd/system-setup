@@ -1,13 +1,13 @@
 # system-setup
 
-Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
+Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. For day-to-day use afterwards, read the [daily workflow](site/src/content/docs/getting-started/daily.md). The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
 
 ## 0. Before erasing an existing Mac — mandatory
 
 **Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
 
 - [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
-- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s entire `~/Developer` to a destination outside that directory. Managed-task archives cover managed checkouts only.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s `~/Developer/Developer-vm` directory to a destination outside it (the rest of `~/Developer` is not shared). Managed-task archives cover managed checkouts only.
 - [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
 - [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
 - [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
@@ -24,7 +24,7 @@ xcode-select --install
 
 Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
 
-On macOS 26+, the host profile includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before bootstrap; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
+On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
 
 ## 2. Install Mac tools and settings
 
@@ -132,16 +132,16 @@ Host gh login is optional for CLI PR work. Check identity in each repository bef
 
 ## 4. Lima for Linux agents (optional)
 
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to every Mac project under `~/Developer`.
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to the Mac’s `~/Developer/Developer-vm` directory only.
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm MONITOR=1   # optional Mac DevMonitor; use make vm for Lima alone
-devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
+make vm
+devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```
 
-Start the optional monitor with `open ~/Applications/DevMonitor.app`. Use `make monitor-status` on Mac or `ws top` in Linux for terminal monitoring. Update only the Mac app with `make monitor`; this never provisions the guest. See [DevMonitor](desktop/macos/README.md).
+Use `ws top` in Linux for live tasks, memory limits, containers, VM load and disk use; `btop` covers the Mac.
 
 Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
 
@@ -270,12 +270,12 @@ Replace the angle-bracket placeholders; do not type the brackets. `<project>` is
 Example:
 
 ```sh
-ws register nerik https://github.com/seyal-org/nerik.git
-ws start nerik feature-one
+ws register my-project https://github.com/OWNER/REPO.git
+ws start my-project feature-one
 ws run feature-one -- claude
 ```
 
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring). On the Mac, the [desktop monitor](desktop/macos/README.md) is an optional menu-bar widget for the same figures.
+Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 
@@ -315,7 +315,7 @@ See [workflow qualification](docs/workflow-qualification.md) and [disposable VM 
 
 ## Experimental shared workspace (new guest only)
 
-After disposable qualification and review, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
 
 ## Copy files from Linux to the Mac
 

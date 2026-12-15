@@ -18,7 +18,6 @@ SOURCES = {
     "install": "README.md",
     "commands": "docs/commands.md",
     "dotfiles": "DOTFILES.md",
-    "monitor": "desktop/macos/README.md",
     "guest-contract": "vm/SPEC.md",
     **{name: f"docs/{name}.md" for name in (
         "agent-workflow", "ai-toolkit", "applications", "development-modes",

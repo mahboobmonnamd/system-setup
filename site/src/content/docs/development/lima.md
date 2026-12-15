@@ -23,7 +23,7 @@ devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
 devshell
 ```
 
-Use `make vm MONITOR=1` instead if you want the optional desktop monitor. Existing guests keep their sizes until resized while stopped.
+Existing guests keep their sizes until resized while stopped.
 
 Inside Linux, check `whoami` (expected: `agent`) and the DEVBOX prompt. Exit back to Mac and run:
 
