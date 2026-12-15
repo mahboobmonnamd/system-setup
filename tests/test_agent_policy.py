@@ -78,3 +78,13 @@ class AgentSandboxMergeTests(unittest.TestCase):
         self.assertEqual(files, ["settings.json"])
         again, _ = self.run_merge(merged)
         self.assertEqual(again, merged)
+
+
+class WorktreeRuleTests(unittest.TestCase):
+    def test_the_builtin_worktree_tool_is_denied_and_the_rule_names_the_repo_path(self):
+        settings = json.loads((ROOT / "agents/claude-settings.json").read_text())
+        self.assertIn("EnterWorktree", settings["permissions"]["deny"])
+        rules = (ROOT / "agents/global/instructions.md").read_text()
+        self.assertIn("worktrees/TASK", rules)
+        self.assertIn("## Cleanup", rules)
+        self.assertNotIn("managed guest task", rules)

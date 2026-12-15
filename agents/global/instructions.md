@@ -23,20 +23,26 @@ model's usage limit never blocks unrelated work.
 - Have someone who did not write a change review it, at one exact commit.
 - One writer per checkout. Others read only or use their own `git worktree`. Never
   rewrite, stash or delete changes you did not make without asking.
-- Keep project source in visible directories under ~/Developer on the machine where
-  development runs. For a managed guest task, use its assigned checkout instead.
-  Create linked worktrees only when needed, under the checkout's worktrees/ directory;
-  first add /worktrees/ to the repository-local Git exclude file (not tracked).
-  Do not use .claude, .codex, disposable caches or temporary paths for source.
-  If a tool's built-in worktree mode cannot select this location, use a manually
-  created Git worktree instead. Never move host source into the guest via a mount,
-  except the one directory of an explicit shared-mode guest (docs/shared-workspaces.md).
-- Before creating a worktree, inspect git worktree list. On completion, report
-  remaining worktrees and remove only task-owned, idle, unlocked worktrees after
-  checking tracked, untracked and ignored files and confirming the exact commit
-  is retained by a freshly fetched remote ref. Use git worktree remove without
-  --force; retain anything uncertain. Do not delete branches automatically.
-  Release managed guest tasks after work is safely retained and sessions stop.
+- Keep project source in visible directories under ~/Developer, on the Mac for native
+  work and inside the Linux guest for guest work. Never move host source into the guest
+  via a mount, except the one directory of an explicit shared-mode guest
+  (docs/shared-workspaces.md).
+- Create a linked worktree only when a second writer needs one, and only inside its own
+  repository at worktrees/TASK. First add /worktrees/ to that repository's local Git
+  exclude file (.git/info/exclude, not tracked). Never create one in .claude, .codex,
+  a cache, /tmp or another repository. If a tool's built-in worktree mode cannot use
+  this location, run git worktree add worktrees/TASK -b TASK yourself instead.
+
+## Cleanup
+
+- Before creating a worktree, run git worktree list. Before finishing, report every
+  worktree, branch, background process, Herdr pane and container the task left behind.
+- Remove only what this task created. A worktree is removable when it is idle and
+  unlocked, git status --ignored shows nothing you would lose, and its commit is on a
+  freshly fetched remote ref. Use git worktree remove without --force; keep anything
+  uncertain and say why. Do not delete branches automatically.
+- Stop the agent sessions, containers and servers this task started once its work is
+  safely retained. Leave caches and images to the scheduled prune and to the user.
 - Before saying work is done, run the real tests and show the evidence. Report blockers,
   skipped steps and limits plainly.
 - Keep documentation and reports short.
