@@ -44,10 +44,7 @@ FORCE_STOP_TIMEOUT = 90
 SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin"
 LIMACTL = "/opt/homebrew/bin/limactl"
 COMPATIBLE_DESTINATIONS = {
-    "workspace.py": ("/usr/local/bin/guest-workspace", "0755"),
     "ai_toolkit.sh": ("/usr/local/bin/ai-toolkit", "0755"),
-    "devmon.py": ("/usr/local/lib/devbox/devmon.py", "0644"),
-    "devmon_top.py": ("/usr/local/lib/devbox/devmon_top.py", "0644"),
     "starship.toml": ("/usr/local/share/devbox/starship.toml", "0644"),
     **{name: ("/usr/local/share/devbox/dotfiles/" + name, "0644") for name in (
         "zshrc", "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh",
@@ -55,10 +52,7 @@ COMPATIBLE_DESTINATIONS = {
 }
 ASSETS = {
     "nvim-guest.lua": REPO / "vm/nvim-guest.lua",
-    "workspace.py": REPO / "scripts/workspace.py",
     "ai_toolkit.sh": REPO / "scripts/ai_toolkit.sh",
-    "devmon.py": REPO / "scripts/devmon.py",
-    "devmon_top.py": REPO / "scripts/devmon_top.py",
     "common.gitconfig": REPO / "stow/git/.config/git/common.gitconfig",
     "starship.toml": REPO / "stow/starship/.config/starship.toml",
     "atuin.toml": REPO / "stow/atuin/.config/atuin/config.toml",
@@ -136,8 +130,7 @@ while read -r source target; do
 done <<< "$mounts"
 if findmnt -rn -t 9p,fuse.sshfs,nfs,nfs4,cifs; then exit 1; fi
 [[ ! -e /Users && ! -e /Volumes && ! -e /run/host-services/ssh-auth.sock ]] || exit 1
-[[ -d /mnt/devbox-shared/.devbox-workspaces && ! -L /mnt/devbox-shared/.devbox-workspaces ]] || exit 1
-for path in /mnt/devbox-shared /mnt/devbox-shared/.devbox-workspaces; do
+for path in /mnt/devbox-shared; do
     sudo -n -u agent -- test -r "$path" || exit 1
     sudo -n -u agent -- test -w "$path" || exit 1
     sudo -n -u agent -- test -x "$path" || exit 1
@@ -486,16 +479,6 @@ def host_helper(name):
     return module
 
 
-def monitor_format():
-    """The shared metrics module, which validates whatever the guest sends back."""
-    spec = importlib.util.spec_from_file_location("devmon", REPO / "scripts/devmon.py")
-    module = importlib.util.module_from_spec(spec)
-    previous, sys.dont_write_bytecode = sys.dont_write_bytecode, True
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        sys.dont_write_bytecode = previous
-    return module
 
 
 KEYCHAIN_SERVICE = b"system-setup.linux-github"
@@ -686,17 +669,10 @@ class ManagedVM:
                     raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer/Developer-vm.")
         return share
 
-    def shared_host_path(self, task=None):
+    def shared_host_path(self):
         if self.workspace_mode() != "shared":
             raise HostError("Shared mode is not configured")
-        path = self.check_shared_path()
-        if task is not None:
-            path = path / ".devbox-workspaces" / task / "checkout"
-            for part in (path.parent.parent, path.parent, path):
-                owned_directory(part)
-            if path.resolve() != path:
-                raise HostError("Unsafe shared checkout path")
-        return path
+        return self.check_shared_path()
 
     def select_workspace_mode(self, mode):
         if self.instance_dir.exists() or owned_file(self.root / "creating", optional=True):
@@ -759,7 +735,7 @@ class ManagedVM:
         """Lifecycle changes exclude each other; only a forced stop overrides open sessions."""
         owned_directory(self.root, create=action == "up", private=True)
         busy = "A managed lifecycle operation or guest command is active."
-        if action in {"status", "logs", "metrics"}:
+        if action in {"status", "logs"}:
             yield  # Read-only: it must answer even while a lifecycle change hangs.
             return
         if action == "stop" and force:
@@ -771,7 +747,7 @@ class ManagedVM:
                     self.lifecycle_busy = True
                 yield
             return
-        if action not in {"up", "stop", "archive", "archive-all", "pull-dir", "resize"}:
+        if action not in {"up", "stop", "pull-dir", "resize"}:
             with contextlib.ExitStack() as held:
                 # No new session may begin while a lifecycle change, even a forced one, runs.
                 with self.flock("lifecycle.lock", fcntl.LOCK_SH, busy):
@@ -1519,28 +1495,6 @@ class ManagedVM:
                     raise HostError("Damaged directory archive. No destination file was kept.") from exc
         print(f"Copied to {destination}\nSHA-256 {checksum}")
 
-    def archive(self, task, destination, uid):
-        """Copy one closed task to a new private host file without unpacking it."""
-        exporter = ["export-all"] if task is None else ["export", task]
-        label = "all workspaces" if task is None else task
-        with self.new_private_file(destination) as output:
-            status = self.stream_agent(["/usr/bin/python3", "-I", "-", *exporter], uid, output,
-                                       ASSETS["workspace.py"].read_bytes())
-            if status:
-                raise HostError(f"Guest could not archive {label} (exit {status}). No archive was kept.")
-            checksum = self.file_checksum(output)
-            output.seek(0)
-            try:
-                size = 0
-                with gzip.GzipFile(fileobj=output, mode="rb") as stream:
-                    while block := stream.read(1 << 20):
-                        size += len(block)
-            except (OSError, EOFError, zlib.error) as exc:
-                raise HostError("The received archive is damaged. No archive was kept.") from exc
-            if not size:
-                raise HostError("The guest sent an empty archive. No archive was kept.")
-        print(f"Archived {label} to {destination}\nSHA-256 {checksum}")
-
     def agent_uid(self):
         result = self.lima(*self.admin_args("/usr/bin/id", "-u", "agent"), capture=True)
         uid = result.stdout.strip()
@@ -1634,47 +1588,21 @@ class ManagedVM:
             return relay.run_pty(command, {"cwd": self.root, "env": self.lima_environment()}, replace)
 
     def storage_status(self, uid):
-        command = r"""
-import os
-import subprocess
-import sys
-
-shared = os.path.isfile("/var/lib/devbox/workspace-mode")
-root = "/mnt/devbox-shared/.devbox-workspaces" if shared else "/home/agent/.local/share/agent-workspace"
-totals = {"checkout": 0, "cache": 0}
-if os.path.isdir(root):
-    for task in os.scandir(root):
-        if not task.is_dir(follow_symlinks=False):
-            continue
-        for kind in totals:
-            path = (os.path.join("/home/agent/.local/share/agent-workspace-cache", task.name)
-                    if shared and kind == "cache" else os.path.join(task.path, kind))
-            if os.path.isdir(path) and not os.path.islink(path):
-                result = subprocess.run(
-                    ["du", "-sx", "-B1", "-x", "--", path],
-                    capture_output=True, text=True,
-                )
-                # Files vanish while builds run; count whatever du could total.
-                if result.stdout.split():
-                    totals[kind] += int(result.stdout.split(None, 1)[0])
-print(*map(int, subprocess.check_output(
-    ["df", "-B1", "--output=size,used,avail", "/"], text=True
-).split()[-3:]), totals["checkout"], totals["cache"])
-"""
+        command = ("import subprocess;print(*subprocess.check_output("
+                   "['df','-B1','--output=size,used,avail','/'],text=True).split()[-3:])")
         result = self.lima(*self.agent_args(["/usr/bin/python3", "-c", command], uid),
                            capture=True, capture_stderr=True)
         values = result.stdout.split()
-        if len(values) != 5 or any(not value.isdigit() for value in values):
+        if len(values) != 3 or any(not value.isdigit() for value in values):
             raise HostError("Guest storage report was malformed.")
-        size, used, available, checkouts, caches = map(int, values)
+        size, used, available = map(int, values)
+
         def display(value):
             if value < GIB:
                 return f"{value / (1024 ** 2):.0f} MiB"
             return f"{value / GIB:.1f} GiB"
 
         print(f"Guest filesystem: {display(used)} used, {display(available)} available of {display(size)}")
-        print(f"Workspace checkouts: {display(checkouts)}")
-        print(f"Disposable task caches: {display(caches)}")
 
     def qualify(self):
         script = (REPO / "vm/accept.sh").read_bytes()
@@ -1712,49 +1640,6 @@ print(*map(int, subprocess.check_output(
             print(f"An earlier guest remains in {self.earlier_image}{attached}; this revision does not "
                   "use it. See docs/reset.md before deleting it.")
 
-    def metrics(self, since=None, task_names=False):
-        """Aggregate guest totals for the desktop monitor, and task names only on request.
-
-        Read-only and unlocked, so polling never blocks up or stop. It starts nothing,
-        sends no credential and runs one fixed command as the unprivileged account.
-        """
-        if not self.instance_dir.exists():
-            return {"status": "not_created"}
-        try:
-            self.prepare_layout()
-            if self.state(timeout=15) != "Running":
-                return {"status": "stopped"}
-            self.require_template()
-            stamp = self.root / "provision.sha256"
-            assets = self.provision_assets()
-            version = self.provision_digest(assets)
-            stamps = stamp.read_text(encoding="ascii").split() if owned_file(stamp, optional=True) else []
-            if stamps != [version] and (len(stamps) != 2 or stamps[1] != self.security_digest(assets)):
-                return {"status": "needs_provisioning"}
-            self.ready_in_guest()
-            command = ["/usr/bin/sudo", "-n", "-H", "-u", "agent", "--", "/usr/bin/env", "-i",
-                       "HOME=/home/agent", "PATH=/usr/bin:/bin", "LANG=C.UTF-8",
-                       "/usr/bin/python3", "-I", "/usr/local/bin/guest-workspace", "metrics"]
-            if since is not None:
-                command += ["--since", str(since)]
-            if task_names:
-                command.append("--task-names")
-            shared = monitor_format()
-            # Cap the byte stream on the guest before capturing it on the Mac.
-            limit = str(shared.GUEST_OUTPUT_LIMIT + 1)
-            script = '"${@:2}" | /usr/bin/head -c "$1"'
-            result = self.lima(*self.admin_args("/bin/bash", "-o", "pipefail", "-c", script,
-                                                "metrics", limit, *command),
-                               capture=True, capture_stderr=True, timeout=20)
-            if len(result.stdout) > shared.GUEST_OUTPUT_LIMIT:
-                return {"status": "unavailable"}
-            report = shared.sanitize_guest(json.loads(result.stdout), time.time(), task_names)
-            report["workspace_mode"] = self.workspace_mode()
-            return {"status": "ok", "snapshot": report}
-        except (HostError, OSError, ValueError, RecursionError,
-                subprocess.CalledProcessError, subprocess.TimeoutExpired):
-            return {"status": "unavailable"}
-
     def prepare_credentials(self, uid, hours=None):
         profiles, legacy = credential_profiles()
         if legacy is not None:
@@ -1789,8 +1674,8 @@ print(*map(int, subprocess.check_output(
         navigation = host_helper("herdr_navigation")
         return navigation.clean_targets(json.loads(result.stdout))
 
-    def dispatch(self, action, args, task=None, force=False, destination=None,
-                 admitted_uid=None, since=None, task_names=False, clipboard_target=None):
+    def dispatch(self, action, args, force=False, destination=None,
+                 admitted_uid=None, clipboard_target=None):
         if action == "up":
             self.up()
             return 0
@@ -1800,9 +1685,6 @@ print(*map(int, subprocess.check_output(
         if action == "status":
             self.status()
             return 0
-        if action == "metrics":
-            print(json.dumps(self.metrics(since, task_names)))
-            return 0
         if not self.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
         self.prepare_layout()
@@ -1810,15 +1692,8 @@ print(*map(int, subprocess.check_output(
             return self.logs()
         if action == "recover":
             return self.recover(args)
-        if action in {"archive", "archive-all"}:
-            # Recovering work must not depend on provisioning being current.
-            if self.state() != "Running":
-                raise HostError("The managed guest is stopped. Run devctl up.")
-            with self.guest_maintenance():
-                self.archive(task, destination, self.agent_uid())
-            return 0
         if action in {"pull-file", "pull-dir"}:
-            # Same recovery-only transport as archive, never starts or provisions a guest.
+            # Recovery-only transport: never starts or provisions a guest.
             if self.state() != "Running":
                 raise HostError("The managed guest is stopped. Run devctl up.")
             if action == "pull-dir":
@@ -1827,7 +1702,7 @@ print(*map(int, subprocess.check_output(
             else:
                 self.pull(args[0], destination, self.agent_uid())
             return 0
-        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "run", "exec", "paste-image", "herdr-targets", "credentials"})
+        uid = admitted_uid or self.require_ready(allow_pending=action in {"shell", "reconnect", "exec", "paste-image", "herdr-targets", "credentials"})
         if action == "herdr-targets":
             print(json.dumps(self.herdr_targets(uid)))
             return 0
@@ -1860,7 +1735,7 @@ print(*map(int, subprocess.check_output(
                     print(f"Refreshed {count} guest credential profile(s) for {hours or DEFAULT_CREDENTIAL_CACHE_HOURS} hours.")
                 return 0
             return self.run_agent(["/usr/local/bin/devbox-github", "clear"], uid)
-        if action in {"shell", "reconnect", "run"}:
+        if action in {"shell", "reconnect"}:
             self.sync_clock()
             self.prepare_credentials(uid)
         if action in {"shell", "reconnect"}:
@@ -1873,11 +1748,6 @@ print(*map(int, subprocess.check_output(
             if direct:
                 return self.run_cmux_agent(command, uid)
             return self.run_cmux_agent(command, uid, direct=False)
-        if action == "run":
-            command = ["/usr/local/bin/guest-workspace", "run", task, "--", *args]
-            if args and args[0] in {"claude", "codex"}:
-                return self.run_cmux_agent(command, uid)
-            return self.run_agent(command, uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
         return self.qualify()
@@ -1891,29 +1761,22 @@ pending while you reconnect; security changes require idle maintenance.
 
 Typical workflow:
   devctl status                  Check readiness and pending updates
-  devctl shell                   Enter the guest (then run ws --help)
+  devctl shell                   Enter the guest
   devctl reconnect               Attach only; never provision
   devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
   devctl up --shared             Create a new guest with Mac ~/Developer/Developer-vm mounted read/write
   devctl up --isolated           Create a new guest without host mounts
-  devctl shared-path [TASK]      Print the approved Mac folder or task checkout
+  devctl shared-path             Print the approved Mac shared folder
   devctl credentials refresh     Refresh GitHub caches without interrupting agents
   devctl sizing                  Inspect host recommendation and current allocation
   devctl resize --auto           Apply recommendation only to a stopped guest
-  devctl archive-all backup.tgz   Back up idle workspaces; save the printed SHA-256
   devctl pull-file PATH NEW_FILE  Copy one guest file to Mac without Git
   devctl pull-dir PATH NEW_TGZ    Archive an idle guest directory to Mac
 
 Use devctl COMMAND --help for details. Host app updates do not use devctl.
 """
-
-
-def task_name(value):
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", value):
-        raise argparse.ArgumentTypeError("expected a guest task ID")
-    return value
 
 
 def parse_args(argv):
@@ -1941,7 +1804,7 @@ def parse_args(argv):
     navigation.add_argument("--terminal", metavar="SESSION:TERMINAL_ID",
                             help="attach to a specific running Herdr terminal without takeover")
     command_parser("herdr-targets", help="list running Herdr agent terminal identities as JSON")
-    command_parser("shared-path", help="print the Mac shared directory or managed checkout").add_argument("task", nargs="?", type=task_name)
+    command_parser("shared-path", help="print the Mac shared directory")
     recovery = command_parser("recover", help="inspect blocking workloads without admitting a guest session")
     recovery_targets = recovery.add_mutually_exclusive_group()
     recovery_targets.add_argument("--terminate", metavar="TARGET", help="request SIGTERM for one recovery target shown by recover")
@@ -1974,16 +1837,6 @@ def parse_args(argv):
     stop = command_parser("stop", help="shut the guest down; refuses while sessions are open")
     stop.add_argument("--force", action="store_true",
                       help="end every open guest session, killing the guest if it does not shut down")
-    metrics = command_parser("metrics", help="print aggregate guest metrics as JSON; starts nothing")
-    metrics.add_argument("--since", type=int, help="count today's tokens from this Unix time")
-    metrics.add_argument("--task-names", action="store_true", help="also list active tasks by name")
-    run = command_parser("run", usage="devctl run TASK -- COMMAND [ARG ...]",
-                                 help="attach the terminal to one leased task command")
-    run.add_argument("args", nargs=argparse.REMAINDER, metavar="TASK -- COMMAND [ARG ...]")
-    archive = command_parser("archive", help="copy a closed task into a new private host file")
-    archive.add_argument("task", type=task_name)
-    archive.add_argument("destination", type=Path)
-    command_parser("archive-all", help="export all managed workspaces and shared Git data").add_argument("destination", type=Path)
     for action, description in (("pull-file", "copy one regular guest file to a new Mac file"),
                                 ("pull-dir", "archive an idle guest directory into a new Mac gzip tar")):
         transfer = command_parser(action, help=description)
@@ -2030,14 +1883,6 @@ def parse_args(argv):
         if len(parsed.args) < 2 or parsed.args[0] != "--" or not parsed.args[1]:
             execute.error("expected -- COMMAND [ARG ...]")
         parsed.args = parsed.args[1:]
-    if parsed.action == "run":
-        if len(parsed.args) < 3 or parsed.args[1] != "--" or not parsed.args[2]:
-            run.error("expected TASK -- COMMAND [ARG ...]")
-        try:
-            parsed.task = task_name(parsed.args[0])
-        except argparse.ArgumentTypeError as exc:
-            run.error(str(exc))
-        parsed.args = parsed.args[2:]
     return parsed
 
 
@@ -2061,7 +1906,7 @@ def main(argv):
         if not vm.instance_dir.exists():
             raise HostError("The managed guest is not created. Run devctl up.")
         vm.require_template()
-        print(vm.shared_host_path(parsed.task))
+        print(vm.shared_host_path())
         return 0
     if parsed.action == "sizing":
         if os.path.lexists(vm.root):
@@ -2077,9 +1922,6 @@ def main(argv):
     if not os.path.lexists(vm.root) and parsed.action != "up":
         if parsed.action in {"status", "stop"}:
             print(f"{INSTANCE}: not created")
-            return 0
-        if parsed.action == "metrics":
-            print(json.dumps({"status": "not_created"}))
             return 0
         raise HostError("The managed guest is not created. Run devctl up.")
     force = getattr(parsed, "force", False)
@@ -2098,9 +1940,7 @@ def main(argv):
                 vm.up(parsed.overrides)
                 return 0
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
-                           task=getattr(parsed, "task", None), force=force, destination=destination,
-                           since=getattr(parsed, "since", None), task_names=getattr(parsed, "task_names", False),
-                           clipboard_target=clipboard_target)
+                           force=force, destination=destination, clipboard_target=clipboard_target)
 
 
 if __name__ == "__main__":

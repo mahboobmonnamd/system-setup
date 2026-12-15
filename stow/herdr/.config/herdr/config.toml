@@ -16,8 +16,8 @@ name = "catppuccin-latte"
 accent = "#fe640b"
 
 [session]
-# Agents are started through guest-workspace so they hold a task lease; an
-# automatic restore would start them outside it.
+# Agents are started by hand, so an
+# automatic restore would start them unattended.
 resume_agents_on_restore = false
 
 [ui]

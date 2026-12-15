@@ -141,7 +141,7 @@ devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-v
 devshell
 ```
 
-Use `ws top` in Linux for live tasks, memory limits, containers, VM load and disk use; `btop` covers the Mac.
+Use `top`, `podman stats` and `df -h` in Linux for processes, containers and disk use; `btop` covers the Mac.
 
 Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
 
@@ -187,7 +187,7 @@ codex remote-control start
 codex remote-control pair
 ```
 
-Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Remote-started Codex work is not guaranteed to be within an existing workspace lease: monitor VM-wide resources and do not assume `ws stop` stops daemon-owned work.
+Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Monitor VM-wide resources: daemon-owned work is not tied to any one checkout.
 
 [Codex 0.174.0 daemon lifecycle](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/README.md) Â· [Claude Remote Control](https://code.claude.com/docs/en/remote-control).
 
@@ -255,27 +255,7 @@ git switch -c feature/task-one
 claude
 ```
 
-Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. For autonomous implementation and review, prefer managed task worktrees: register each repository once, then create a task using `ws start REPOSITORY TASK`. Follow the [workspace setup and usage guide](docs/guest-workspace.md), including the linked-worktree backup limitation. `ws` and `workspace` are installed automatically by `devshell`; the original `guest-workspace` command remains supported. Ordinary checkouts are useful for manual exploration. Ordinary checkouts require their own backups. Use standard agent permissions first.
-
-### Managed workspace quick start
-
-```text
-ws register <project> <repository-url>
-ws start <project> <task>
-ws run <task> -- <command>
-```
-
-Replace the angle-bracket placeholders; do not type the brackets. `<project>` is a short alias you choose, `<repository-url>` is the GitHub HTTPS clone URL (format: `https://github.com/OWNER/REPO.git`), `<task>` is a unique task name, and `<command>` is the program to run.
-
-Example:
-
-```sh
-ws register my-project https://github.com/OWNER/REPO.git
-ws start my-project feature-one
-ws run feature-one -- claude
-```
-
-Register once per project, start once per task, and run whenever you resume. To inspect running tasks use `ws list`; `ws top` is a live, read-only view of tasks, memory limits, containers, VM load, disk use and Claude/Codex usage. See [workspace monitoring and lifecycle](docs/guest-workspace.md#live-resource-monitoring).
+Or run `codex`. Herdr is optional inside Linux, not required. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. Clone with plain Git (`git clone URL ~/Developer/my-project`), `cd` into it and run `claude` or `codex`. For parallel tasks add `/worktrees/` to `.git/info/exclude`, then use `git worktree add worktrees/TASK -b TASK`. Ordinary checkouts require their own backups: push branches, or copy files out with `devctl pull-file` and `devctl pull-dir`. See [clones and worktrees](site/src/content/docs/ai-agents/workspaces.md). Use standard agent permissions first.
 
 For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
 
@@ -311,7 +291,7 @@ Only an explicitly requested PNG (up to 20 MiB) is transferred into a private te
 - [ ] Clipboard security checks, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
 - [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
 
-See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. The [ws command reference](docs/ws.md) has its own workspace-management section in GitHub Pages. A green CI run does not replace these operator checks.
+See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
 
 ## Experimental shared workspace (new guest only)
 
@@ -319,7 +299,7 @@ After disposable qualification and review, `devctl up --shared` mounts the Macâ€
 
 ## Copy files from Linux to the Mac
 
-From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Use `devctl exec -- ws path TASK` to locate a managed checkout; for linked Git worktrees use `devctl archive-all` to preserve their shared Git metadata. See [workspace recovery](docs/guest-workspace.md) and [shared workspace proposal](docs/shared-workspaces.md).
+From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Push branches with Git for anything else, including linked worktrees. See [shared workspace proposal](docs/shared-workspaces.md).
 
 ## 7. Maintenance and troubleshooting
 
@@ -333,7 +313,7 @@ From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
 
-After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](docs/maintenance-recovery.md) and [update and recovery commands](docs/guest-workspace.md#updates-and-maintenance).
+After pulling reviewed changes, update only what changed. For Mac settings run `make host-config` and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](docs/maintenance-recovery.md).
 
 ## References
 

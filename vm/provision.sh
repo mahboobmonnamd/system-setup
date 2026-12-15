@@ -379,13 +379,8 @@ fetch_pinned "https://github.com/herdrdev/herdr/releases/download/v$herdr_versio
   "$herdr_sha" "$scratch/herdr" /usr/local/bin/herdr
 install -o root -g root -m 0755 "$scratch/claude" /usr/local/bin/claude
 install -o root -g root -m 0755 "$scratch/herdr" /usr/local/bin/herdr
-install -o root -g root -m 0755 "$assets/workspace.py" /usr/local/bin/guest-workspace
-ln -sfn guest-workspace /usr/local/bin/workspace
-ln -sfn guest-workspace /usr/local/bin/ws
 install -o root -g root -m 0755 "$assets/ai_toolkit.sh" /usr/local/bin/ai-toolkit
 install -o root -g root -m 0755 "$assets/agent-capabilities.sh" /usr/local/bin/agent-capabilities
-install -d -o root -g root -m 0755 /usr/local/lib/devbox
-install -o root -g root -m 0644 "$assets/devmon.py" "$assets/devmon_top.py" /usr/local/lib/devbox/
 # Git and gh share owner-specific in-memory caches; no token is persisted here.
 install -o root -g root -m 0755 "$assets/github_credentials.py" /usr/local/bin/devbox-github
 cat > /usr/local/bin/gh <<'DEVBOX_GH'
@@ -441,10 +436,7 @@ if [[ -f "$assets/workspace-mode" ]]; then
   # shellcheck disable=SC2016
   as_agent /bin/bash -ec '
     umask 077
-    path=/mnt/devbox-shared/.devbox-workspaces
-    mkdir -p -- "$path"
-    test -d "$path" && test ! -L "$path"
-    for directory in /mnt/devbox-shared "$path"; do
+    for directory in /mnt/devbox-shared; do
       probe=$(mktemp "$directory/.write-probe.XXXXXXXX")
       trap "rm -f -- \"$probe\" \"$probe.renamed\"" EXIT
       printf test > "$probe"
@@ -453,7 +445,6 @@ if [[ -f "$assets/workspace-mode" ]]; then
       rm -- "$probe.renamed"
       trap - EXIT
     done
-    mkdir -p ~/.local/share/agent-workspace-cache ~/.local/share/agent-workspace-locks
     if test -L ~/Developer; then
       test "$(readlink ~/Developer)" = /mnt/devbox-shared
     elif test ! -e ~/Developer; then
@@ -612,10 +603,6 @@ fi'
 # Shared agent instructions, written as the agent so nothing runs as root inside its home.
 as_agent /usr/bin/python3 -I /usr/local/share/devbox/agents/install.py >/dev/null ||
   echo "warning: could not install the shared agent instructions" >&2
-# Offer the status line that records Claude limits for ws top, once, as the agent.
-as_agent /usr/bin/python3 -I /usr/local/lib/devbox/devmon.py configure-statusline \
-  --once --command '/usr/local/bin/ws statusline' >/dev/null ||
-  echo "warning: could not configure the Claude Code status line" >&2
 [[ $(as_agent /usr/local/bin/codex --version) == "codex-cli $codex_version" ]]
 [[ $(as_agent /usr/local/bin/claude --version) == "$claude_version (Claude Code)" ]]
 [[ $(as_agent /usr/local/bin/herdr --version) == "herdr $herdr_version" ]]
@@ -624,45 +611,10 @@ printf '%s (Claude Code)\n' "$claude_version" > /var/lib/devbox/claude.version
 probe_home=$(as_agent mktemp -d -p /home/agent .codex-probe.XXXXXXXX)
 as_agent CODEX_HOME="$probe_home" /usr/local/bin/codex sandbox -- /usr/bin/true
 as_agent rm -rf -- "$probe_home"
-as_agent /usr/local/bin/guest-workspace list >/dev/null
 # Agent-edited container settings must not lock the operator out; qualify checks this strictly.
 [[ $(as_agent podman info --format '{{.Host.Security.Rootless}}') == true ]] ||
   echo "warning: rootless Podman check failed" >&2
 
-cleanup_condition="ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace"
-if [[ -f /var/lib/devbox/workspace-mode ]]; then
-  cleanup_condition="ConditionPathIsDirectory=/mnt/devbox-shared/.devbox-workspaces"
-fi
-cat > /etc/systemd/system/devbox-workspace-clean.service <<UNIT
-[Unit]
-Description=Clean expired finished agent build caches
-$cleanup_condition
-Requires=nftables.service
-After=nftables.service
-
-[Service]
-Type=oneshot
-User=agent
-Group=agent
-Environment=HOME=/home/agent
-ExecStart=/usr/local/bin/guest-workspace clean
-NoNewPrivileges=true
-ProtectSystem=strict
-ProtectHome=read-only
-# /tmp holds the short temporary directories of long-named tasks.
-ReadWritePaths=-/home/agent/.local/share/agent-workspace -/home/agent/.local/share/agent-workspace-cache -/home/agent/.local/share/agent-workspace-locks -/mnt/devbox-shared/.devbox-workspaces /tmp
-UNIT
-cat > /etc/systemd/system/devbox-workspace-clean.timer <<'UNIT'
-[Unit]
-Description=Clean finished agent build caches daily
-
-[Timer]
-OnCalendar=daily
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-UNIT
 # Only dangling images older than a week: tagged images and volumes may be wanted.
 cat > /etc/systemd/system/devbox-image-prune.service <<UNIT
 [Unit]
@@ -696,6 +648,6 @@ nft -s list table inet devbox > /var/lib/devbox/firewall.nft.new
 test -s /var/lib/devbox/firewall.nft.new
 mv -fT /var/lib/devbox/firewall.nft.new /var/lib/devbox/firewall.nft
 # Background cleanup must not run inside provisioning's maintenance gate.
-systemctl enable --now devbox-workspace-clean.timer devbox-image-prune.timer
+systemctl enable --now devbox-image-prune.timer
 printf 'codex-cli %s\n' "$codex_version" > /var/lib/devbox/ready.new
 mv -fT /var/lib/devbox/ready.new /var/lib/devbox/ready

@@ -10,7 +10,6 @@ The managed path targets an Apple Silicon Mac with hardware virtualization and a
 * H2. The guest has fixed CPU, memory and disk limits. One running guest per Mac operator. Startup requires enough free host space, and status and shutdown are always available. A full guest or failed install must preserve older work.
 * G1. Before the first interactive session and after reboot, validate a separate non-administrative identity, the firewall, absence of host shares and agent sockets, and the usable developer tools. Refuse entry when provisioning, the firewall or the account differs from these sources; the acceptance script checks shares and sockets when run. Edits to the instance's own Lima settings by the operator are not detected, and a changed template reaches only a newly created guest. No workspace mounted from the host, requested host files copied into the guest, automatic local forwarding or host secrets in the guest environment.
 * G2. Block new connections to the host loopback bridge, private networks and link-local metadata. Limit public egress to the protocols needed for source, tools, DNS and providers. Outbound web access can transmit everything the agent can read. Only import repositories and authorize credentials that may be disclosed within that trust domain.
-* W1. A normal task has a registered Git checkout and a separate location for disposable build output. A live command holds a lease. Cleanup is restricted to managed, released data. A dry run or status must distinguish what is retained. Ignore age alone as evidence that code is disposable.
 * R1. Recovery requires a successful encrypted external backup, an independently accessible key and a restore onto another destination. Demonstrate a local-only commit, stash, dirty tracked change, untracked and ignored files. Human sign-off covers personal data, credential recovery and any native workflows before erase.
 * V1. Publish source, repeatable tests, independent review and exact evidence. Distinguish an automated fixture, a real local VM, a hosted test and the operator's actual restore.
 
@@ -32,17 +31,17 @@ OrbStack remains available on a personal Mac through `make personal`; company la
 
 ## Maintenance
 
-The guest contract is [`vm/SPEC.md`](../vm/SPEC.md); host and workspace behaviour is described by `devctl --help`, `guest-workspace --help` and their tests. Before trusting a changed template, image, agent version or installer with credentials, run `python3 tests/live_vm.py --disposable --home DIR` against a disposable guest. The [reset runbook](reset.md) covers recovery.
+The guest contract is [`vm/SPEC.md`](../vm/SPEC.md); host behaviour is described by `devctl --help` and its tests. Before trusting a changed template, image, agent version or installer with credentials, run `python3 tests/live_vm.py --disposable --home DIR` against a disposable guest. The [reset runbook](reset.md) covers recovery.
 
 Earlier revisions of this design added a fixed-size disk image around Lima, resource presets with a migration journal, and a command that deleted checkouts after proving them redundant. All three were removed: Lima already bounds the guest, and the extra machinery cost more to keep correct than it saved.
 
 ## Daily workflow
 
-cmux on the Mac, then `devctl shell`, then Herdr inside the guest. Running the multiplexer beside the agents lets it detect their state and keeps panes alive after the host tab closes. The host Herdr stays for human terminals. Guest Herdr does not restore agents automatically, because a restored process would start outside its task lease. cmux workspace restore and notification delivery through the SSH session are not qualified.
+cmux on the Mac, then `devctl shell`, then Herdr inside the guest. Running the multiplexer beside the agents lets it detect their state and keeps panes alive after the host tab closes. The host Herdr stays for human terminals. Guest Herdr does not restore agents automatically so an agent is never restarted without you. cmux workspace restore and notification delivery through the SSH session are not qualified.
 
 Claude Code and Codex are both installed in the guest. Autonomy comes from the VM boundary: inside it either agent may run without approval prompts. Claude Code documents that mode for isolated environments; this guest still has public HTTPS egress, so a prompt-injected agent can transmit anything the `agent` account can read. Limit what is enrolled there. [Claude Code permission modes](https://code.claude.com/docs/en/permission-modes)
 
-Process control has three levels: a systemd scope per task run, `devctl stop --force` for the whole guest, and fixed VM limits on CPU, memory and disk. Each run is capped at 75% of guest memory and 8192 processes, so one run cannot take everything, but concurrent tasks share the rest: one task can still slow or starve another inside the guest, never the Mac beyond the VM's allocation. Containers and `systemd-run --user` jobs are outside the run's scope.
+Process control has two levels: `devctl stop --force` for the whole guest, and fixed VM limits on CPU, memory and disk. Agents and concurrent work share the guest: one can still slow or starve another inside it, never the Mac beyond the VM's allocation. Watch with `top`, `podman stats` and `df -h`.
 
 The guest's size is fixed in `vm/lima.yaml`. Source is never deleted automatically: age and merge status prove nothing, so the operator archives or deletes a checkout. [Lima disk](https://lima-vm.io/docs/config/disk/)
 

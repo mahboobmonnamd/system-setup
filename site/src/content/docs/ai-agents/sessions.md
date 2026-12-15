@@ -14,13 +14,12 @@ Use a plain Mac cmux tab and an admitted running guest. Inside Linux:
 | `hr` | Pick a Herdr session |
 | `hl` | List Herdr servers |
 | `ha NAME` | Attach to a named running server |
-| `ws sessions` | Find reported session, task and conversation metadata |
 
 Detach with Herdr's Ctrl+B then Q to keep a process running. Closing a Mac terminal is not the same as stopping the guest. A VM restart does not preserve running agent processes.
 
 ## Recover a saved conversation
 
-Find the original checkout. If the task is released, reopen it first. Use the provider's native resume picker from that checkout. Confirm effective Herdr settings do not automatically restart agents. See [session recovery](../../reference/full/guest-workspace/#session-recovery) and review command options for your installed versions.
+Find the original checkout. Use the provider's native resume picker from that checkout. Confirm effective Herdr settings do not automatically restart agents. See [maintenance recovery](../../reference/full/maintenance-recovery/) and review command options for your installed versions.
 
 ## Remote control
 

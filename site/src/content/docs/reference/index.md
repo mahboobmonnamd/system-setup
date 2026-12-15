@@ -7,7 +7,6 @@ Use the short task guides for daily work. These full references retain the repos
 | Need | Reference |
 | --- | --- |
 | Quick command lookup | [Commands](./full/commands/) |
-| Managed workspaces | [ws commands](./full/ws/), [Workspace guide](./full/guest-workspace/) |
 | Full installation | [Installation checklist](./full/install/) |
 | Configuration & applications | [Dotfiles](./full/dotfiles/), [Applications and licensing](./full/applications/) |
 | Development modes | [Architecture decision](./full/development-modes/) |

@@ -124,15 +124,11 @@ esac
                 })
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
 
-    def test_shared_host_path_refuses_missing_or_symlinked_checkout(self):
-        self.vm.select_workspace_mode("shared")
-        checkout = self.vm.shared_path / ".devbox-workspaces/task/checkout"
-        checkout.mkdir(parents=True)
-        self.assertEqual(self.vm.shared_host_path("task"), checkout)
-        checkout.rmdir()
-        checkout.symlink_to(self.scratch)
+    def test_shared_host_path_returns_only_the_approved_share(self):
         with self.assertRaises(devctl.HostError):
-            self.vm.shared_host_path("task")
+            self.vm.shared_host_path()  # isolated guests have no shared path
+        self.vm.select_workspace_mode("shared")
+        self.assertEqual(self.vm.shared_host_path(), self.vm.shared_path)
 
     def test_shared_configuration_drift_refused(self):
         self.vm.select_workspace_mode("shared")
@@ -283,22 +279,6 @@ esac
         self.assertIn("stopped", out.getvalue())
         self.assertIn("another devctl operation is still running", err.getvalue())
 
-    def test_run_attaches_a_terminal_to_a_leased_task_only(self):
-        parsed = devctl.parse_args(["run", "feature", "--", "claude", "--resume"])
-        self.assertEqual((parsed.task, parsed.args), ("feature", ["claude", "--resume"]))
-        for bad in (["run", "../x", "--", "true"], ["run", "feature", "true"], ["run", "feature", "--"]):
-            with self.subTest(bad=bad), contextlib.redirect_stderr(io.StringIO()), \
-                    self.assertRaises(SystemExit):
-                devctl.parse_args(bad)
-        self.vm.instance_dir.mkdir(mode=0o700)
-        with patch.object(self.vm, "prepare_layout"), \
-                patch.object(self.vm, "require_ready", return_value="1001"), \
-                patch.object(self.vm, "sync_clock"), patch.object(self.vm, "prepare_credentials"), \
-                patch.object(self.vm, "run_agent", return_value=7) as run_agent:
-            self.assertEqual(self.vm.dispatch("run", ["claude"], task="feature"), 7)
-        run_agent.assert_called_once_with(
-            ["/usr/local/bin/guest-workspace", "run", "feature", "--", "claude"], "1001", interactive=True)
-
     def test_credential_refresh_uses_shared_admission_without_opening_shell(self):
         self.vm.instance_dir.mkdir(mode=0o700)
         with self.vm.lock("shell"), self.vm.lock("credentials"), \
@@ -334,34 +314,6 @@ esac
                      ["credentials", "refresh", "owner"]):
             with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 devctl.parse_args(args)
-
-    def test_archive_writes_a_private_verified_file_and_never_overwrites(self):
-        destination = self.scratch / "task.tar.gz"
-        payload = gzip.compress(b"synthetic checkout")
-
-        def stream(data, status):
-            def run(args, uid, output, input_bytes):
-                # The reviewed host exporter runs even if the installed guest copy is older.
-                self.assertEqual(args[:4], ["/usr/bin/python3", "-I", "-", "export"])
-                self.assertEqual(input_bytes, devctl.ASSETS["workspace.py"].read_bytes())
-                output.write(data)
-                return status
-            return run
-
-        with patch.object(self.vm, "stream_agent", side_effect=stream(payload, 0)), \
-                contextlib.redirect_stdout(io.StringIO()) as printed:
-            self.vm.archive("task", destination, "1001")
-        self.assertEqual(destination.read_bytes(), payload)
-        self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
-        self.assertIn(devctl.digest(payload), printed.getvalue())
-        with self.assertRaises(FileExistsError):
-            self.vm.archive("task", destination, "1001")
-        self.assertEqual(destination.read_bytes(), payload)
-        for name, data, status in (("failed", payload, 1), ("truncated", payload[:-6], 0), ("empty", b"", 0)):
-            with self.subTest(name=name), patch.object(self.vm, "stream_agent", side_effect=stream(data, status)):
-                with self.assertRaisesRegex(devctl.HostError, "archive"):
-                    self.vm.archive("task", self.scratch / name, "1001")
-                self.assertFalse((self.scratch / name).exists())
 
     def test_pull_file_preserves_bytes_and_never_overwrites(self):
         destination = self.scratch / "generated.pdf"
@@ -403,32 +355,6 @@ esac
         base = {"provision.sh": b"a", "herdr.toml": b"one"}
         self.assertEqual(self.vm.provision_digest(base), self.vm.provision_digest({**base, "herdr.toml": b"two"}))
         self.assertNotEqual(self.vm.provision_digest(base), self.vm.provision_digest({**base, "provision.sh": b"b"}))
-
-    def test_archive_works_on_a_running_guest_that_needs_reprovisioning(self):
-        self.vm.instance_dir.mkdir(mode=0o700)
-        with patch.object(self.vm, "prepare_layout"), \
-                patch.object(self.vm, "state", return_value="Running"), \
-                patch.object(self.vm, "require_ready", side_effect=devctl.HostError("provision")), \
-                patch.object(self.vm, "guest_maintenance") as maintenance, \
-                patch.object(self.vm, "archive") as archive, \
-                patch.object(self.vm, "agent_uid", return_value="1001"):
-            self.vm.dispatch("archive", [], task="task", destination=Path("/x"))
-        archive.assert_called_once_with("task", Path("/x"), "1001")
-        maintenance.assert_called_once_with()
-
-    def test_archive_refuses_concurrent_host_writer_and_guest_workload(self):
-        self.vm.instance_dir.mkdir(mode=0o700)
-        for action in ("archive", "archive-all"):
-            with self.vm.lock("exec"), self.assertRaises(devctl.HostError):
-                with self.vm.lock(action):
-                    self.fail("archive admitted concurrent writer")
-            with patch.object(self.vm, "prepare_layout"), \
-                    patch.object(self.vm, "state", return_value="Running"), \
-                    patch.object(self.vm, "guest_maintenance", side_effect=devctl.HostError("busy")), \
-                    patch.object(self.vm, "archive") as archive:
-                with self.assertRaisesRegex(devctl.HostError, "busy"):
-                    self.vm.dispatch(action, [], task="task")
-                archive.assert_not_called()
 
     def test_interrupted_creation_preserves_existing_instance(self):
         self.vm.instance_dir.mkdir(mode=0o700)
@@ -721,14 +647,12 @@ esac
 
     def test_storage_status_parses_bytes_and_never_prints_guest_text(self):
         completed = subprocess.CompletedProcess(
-            ["limactl"], 0, b"10737418240 2147483648 8589934592\n1073741824\n536870912\n", b"",
+            ["limactl"], 0, b"10737418240 2147483648 8589934592\n", b"",
         )
         output = io.StringIO()
         with patch.object(self.vm, "lima", return_value=completed) as lima, contextlib.redirect_stdout(output):
             self.vm.storage_status("1001")
         self.assertIn("Guest filesystem: 2.0 GiB used, 8.0 GiB available of 10.0 GiB", output.getvalue())
-        self.assertIn("Workspace checkouts: 1.0 GiB", output.getvalue())
-        self.assertIn("Disposable task caches: 512 MiB", output.getvalue())
         args = lima.call_args.args
         self.assertIn("/usr/bin/python3", args)
         self.assertTrue(lima.call_args.kwargs["capture_stderr"])
@@ -748,7 +672,7 @@ esac
                 patch.object(self.vm, "ready_in_guest", return_value="1001") as admitted, \
                 patch.object(self.vm, "provision_assets", return_value=assets), \
                 contextlib.redirect_stderr(io.StringIO()) as diagnostics:
-            assets["workspace.py"] += b"\n# compatible"
+            assets["ai_toolkit.sh"] += b"\n# compatible"
             self.assertEqual(self.vm.require_ready(allow_pending=True), "1001")
             self.assertIn("Compatible guest update pending", diagnostics.getvalue())
             admitted.assert_called_once()
@@ -865,14 +789,14 @@ esac
         assets = self.vm.provision_assets()
         stamp = self.vm.root / "provision.sha256"
         devctl.record(stamp, self.vm.provision_digest(assets) + " " + self.vm.security_digest(assets))
-        assets["workspace.py"] += b"\n# compatible"
+        assets["ai_toolkit.sh"] += b"\n# compatible"
         with patch.object(self.vm, "provision_assets", return_value=assets), \
                 patch.object(self.vm, "ready_in_guest", return_value="1001"), \
                 patch.object(self.vm, "require_guest_idle"), patch.object(self.vm, "lima") as lima:
             self.vm.provision()
         script = lima.call_args.kwargs["input_bytes"]
         self.assertIn(b"flock -nx 7", script)
-        self.assertIn(b"/usr/local/bin/guest-workspace", script)
+        self.assertIn(b"/usr/local/bin/ai-toolkit", script)
         self.assertNotIn(b'provision.sh"', script)
         self.assertEqual(stamp.read_text().strip().split()[0], self.vm.provision_digest(assets))
 
@@ -922,7 +846,7 @@ esac
                 self.vm.require_ready()
 
     def test_provision_does_not_publish_before_guest_health_succeeds(self):
-        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
+        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "ai_toolkit.sh": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
                 patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "lima"), \
@@ -936,7 +860,7 @@ esac
         stamp.write_text("previous provision")
         stamp.chmod(0o600)
         failure = subprocess.TimeoutExpired(["limactl", "shell"], 900)
-        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "workspace.py": b""}
+        assets = {"nftables.conf": b"rules", "provision.sh": b"exit 0", "ai_toolkit.sh": b""}
         with patch.object(self.vm, "provision_assets", return_value=assets), \
                 patch.object(self.vm, "require_guest_idle"), \
                 patch.object(self.vm, "report_provision_failure"), \

@@ -21,9 +21,9 @@ SOURCES = {
     "guest-contract": "vm/SPEC.md",
     **{name: f"docs/{name}.md" for name in (
         "agent-workflow", "ai-toolkit", "applications", "development-modes",
-        "development-reliability", "guest-workspace", "isolated-development",
+        "development-reliability", "isolated-development",
         "maintenance-recovery", "mcp", "operating-guide", "reset",
-        "workflow-qualification", "ws",
+        "workflow-qualification",
     )},
 }
 BY_SOURCE = {(ROOT / src).resolve(): route for route, src in SOURCES.items()}

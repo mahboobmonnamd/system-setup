@@ -20,7 +20,7 @@ A Git push, green CI run or existence of a backup does not prove you can recover
 
 Restore representative files, complete repositories with linked worktrees and application data to a different location. Compare the results, restore a database into an isolated instance and verify access to critical accounts. Record failures privately and address them before erasure.
 
-Guest work is separate: ordinary clones and conversation data need their own encrypted backup. Managed-task archive procedures and restore rehearsals are in the [workspace guide](../../reference/full/guest-workspace/). A VM disk copy is not a verified restore process.
+Guest work is separate: ordinary clones and conversation data need their own encrypted backup. Push branches with Git, and use `devctl pull-file` or `devctl pull-dir` for single files or an idle directory. A VM disk copy is not a verified restore process.
 
 ## Reinstall
 

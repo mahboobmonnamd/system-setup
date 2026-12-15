@@ -78,7 +78,7 @@ To keep your own version of an installed file, delete its `managed by system-set
 
 `devshell` starts or creates the managed VM when necessary, applies current provisioning when idle, checks admission, refreshes credentials and opens Linux. Multiple ready sessions may coexist; an update requires existing host guest connections to close. `devup` remains available for startup without a shell. No active session is automatically terminated.
 
-Ordinary development can use `mkdir -p ~/Developer`, `git clone` and Herdr directly. Prefer registered worktree tasks for autonomous development; see the [workspace guide](guest-workspace.md) for registration, short `ws` commands and linked-worktree backup limitations. The legacy independent-clone workflow below remains supported for single-task archives and resource management. Plain clones are outside its limits and cleanup.
+Development in the guest uses plain `git clone` and Herdr directly.
 
 Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
 
@@ -90,19 +90,16 @@ Open cmux and create one tab per body of work. In the tab, enter the guest and s
 herdr --session work
 ```
 
-In each Herdr pane (prefix `Ctrl-b`; `Ctrl-b ?` lists the keys) give an agent its own task checkout. Use a new task name each time.
+In each Herdr pane (prefix `Ctrl-b`; `Ctrl-b ?` lists the keys) give an agent its own checkout. Clone once, then use a worktree for each parallel task (add `/worktrees/` to `.git/info/exclude` first):
 
 ```sh
-guest-workspace start https://github.com/OWNER/REPO.git feature-one
+git clone https://github.com/OWNER/REPO.git ~/Developer/my-project
+cd ~/Developer/my-project
+git worktree add worktrees/feature-one -b feature-one
+cd worktrees/feature-one
 ```
 
-```sh
-guest-workspace run feature-one -- bash
-```
-
-A task holds one leased command at a time, so a second `guest-workspace run` on the same task reports it busy. To watch an agent's work from another pane, open a plain guest shell and `cd` to the checkout path `guest-workspace list` prints; that shell is outside the task's scope and limits.
-
-Inside the leased shell, create a branch and start either agent with broad permissions. The VM is the security boundary, so both may run without approval prompts:
+In the checkout, start either agent with broad permissions. The VM is the security boundary, so both may run without approval prompts:
 
 ```sh
 claude --dangerously-skip-permissions
@@ -114,12 +111,6 @@ codex --dangerously-bypass-approvals-and-sandbox
 
 Those flags give the agent everything the guest `agent` account can reach: every task checkout, the enrolled provider and Git credentials, and public HTTPS. Omit them for a repository you trust less; `codex --sandbox workspace-write --add-dir "$(dirname "$XDG_CACHE_HOME")"` still works.
 
-A single agent can also be started straight from a host tab, without guest Herdr. It stops if that terminal is closed.
-
-```sh
-./scripts/devctl run feature-one -- claude
-```
-
 For batch commands use `./scripts/devctl exec -- COMMAND ARG...`; stdin and stdout carry binary data unchanged.
 
 ## Accounts inside the guest
@@ -128,7 +119,7 @@ Enroll dedicated, revocable credentials after `qualify` passes. Never copy a hos
 
 - Claude Code: run `claude auth login`, open the printed URL on the Mac and paste the code back. For an API-billed project export a scoped `ANTHROPIC_API_KEY` instead.
 - Codex: `codex login --device-auth`, or pipe a scoped key to `codex login --with-api-key`. Verify with `codex login status`.
-- Git: set `git config --global user.name` and `user.email` in the guest. Use HTTPS with an expiring fine-grained token limited to the selected repository (Contents read to clone, write to push a task branch), stored on the Mac using `devctl credentials setup OWNER` for each resource owner. Existing users assign their original token using `devctl credentials migrate OWNER`; this does not need token re-entry. Each `devshell`, `devctl reconnect` or `devctl run` refreshes owner-specific, seven-day memory-only caches via stdin. Git routes HTTPS requests by owner; gh uses `DEVBOX_GITHUB_OWNER=OWNER`, an explicit `--repo OWNER/REPO`, or the current origin. For API commands targeting a different owner from the current repository, select that owner explicitly. When the cache expires, run `devctl credentials refresh` on the Mac without interrupting agents. For a one-time override use `--cache-hours HOURS` (1–720); normal reconnects restore the default. This does not extend the GitHub PAT expiry. `devctl credentials clear` clears all guest caches, not the Keychain. All agents sharing the guest account can retrieve all provisioned tokens. Avoid `credential.helper store`, tokens in remote URLs and organization-wide access. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
+- Git: set `git config --global user.name` and `user.email` in the guest. Use HTTPS with an expiring fine-grained token limited to the selected repository (Contents read to clone, write to push a task branch), stored on the Mac using `devctl credentials setup OWNER` for each resource owner. Existing users assign their original token using `devctl credentials migrate OWNER`; this does not need token re-entry. Each `devshell` or `devctl reconnect` refreshes owner-specific, seven-day memory-only caches via stdin. Git routes HTTPS requests by owner; gh uses `DEVBOX_GITHUB_OWNER=OWNER`, an explicit `--repo OWNER/REPO`, or the current origin. For API commands targeting a different owner from the current repository, select that owner explicitly. When the cache expires, run `devctl credentials refresh` on the Mac without interrupting agents. For a one-time override use `--cache-hours HOURS` (1–720); normal reconnects restore the default. This does not extend the GitHub PAT expiry. `devctl credentials clear` clears all guest caches, not the Keychain. All agents sharing the guest account can retrieve all provisioned tokens. Avoid `credential.helper store`, tokens in remote URLs and organization-wide access. [GitHub token management](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)
 
 Use one guest for repositories allowed to share data and credentials. Review changes from the trusted account; branch protection, independent review and deployment approval are server-side settings.
 
@@ -150,14 +141,14 @@ A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux
 
 ## Worktree and storage discipline
 
-Keep human-operated projects under `~/Developer` on the Mac. The isolated guest keeps its own source. A new guest created explicitly in [shared mode](shared-workspaces.md) sees the Mac’s `~/Developer/Developer-vm` directory (as `~/Developer` in the guest) and stores managed checkouts under `.devbox-workspaces`.
+Keep human-operated projects under `~/Developer` on the Mac. The isolated guest keeps its own source. A new guest created explicitly in [shared mode](shared-workspaces.md) sees the Mac’s `~/Developer/Developer-vm` directory (as `~/Developer` in the guest).
 
 Within an assigned checkout, prefer a single writer and create additional
 linked worktrees only for necessary parallel work. Use the visible worktrees/
 directory, excluded locally from Git, not agent-specific hidden directories.
 The installed agent instructions describe the safe removal checks. They are
 advisory: neither built-in agent worktree placement nor automatic retirement
-is enforced by the task manager. Do not enable unattended source deletion.
+is enforced. Do not enable unattended source deletion.
 
 Run `make health` on the Mac for a read-only disk and worktree inventory.
 Use `make guide` for the seven-day terminal exercises.
@@ -182,19 +173,14 @@ du -sh "$HOME/.devbox"
 
 | Need | Command |
 |---|---|
-| What exists and what is running | `guest-workspace list` (guest) |
-| Disk use and state | `./scripts/devctl status` |
-| Kill every process of one task | `guest-workspace stop TASK` |
+| What is running in the guest | `top`, `podman stats` (guest) |
+| Disk use and state | `./scripts/devctl status`, `df -h` (guest) |
 | Kill everything, including open sessions | `./scripts/devctl stop --force` |
-| Release a finished task | `guest-workspace finish TASK` |
-| Reclaim released build caches now | `guest-workspace clean --min-age-days 0` (otherwise daily, after seven days) |
-| Copy a closed task to the Mac | `./scripts/devctl archive TASK NEW-FILE.tar.gz` |
+| Copy one file or an idle directory to the Mac | `devctl pull-file` / `devctl pull-dir` |
 
-Nothing deletes a checkout for you. For linked worktrees, use Git's worktree removal after verifying all work is saved; never remove the shared repository while dependent checkouts exist. `devctl archive` supports independent clones only and refuses linked worktrees; back up their common repository and all linked trees together. `finish` releases a task and `clean` removes only its build cache; the source stays. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell, using the path `guest-workspace list` prints. `finish` and `clean` refuse while the cache holds a directory with a `.git` file, such as a linked worktree, because it may hold work.
+Nothing deletes a checkout for you. For linked worktrees, use Git's worktree removal after verifying all work is saved; never remove the shared repository while dependent checkouts exist. Push branches before deleting anything. When you are sure a checkout is no longer needed, delete its directory yourself in a guest shell.
 
-Each task run is limited to 75% of guest memory and 8192 processes.
-
-Rootless containers, and anything an agent starts with `systemd-run --user`, run outside the task scope, so `guest-workspace stop` does not end them and the 75% limit does not cover them: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
+Rootless containers, and anything an agent starts with `systemd-run --user`, stay running until stopped: stop containers with `podman stop`. Their combined limit is the guest itself, and `./scripts/devctl stop --force` ends everything. Dangling images older than a week are pruned weekly; check the rest with `podman system df`. Persistent volumes can hold unique data.
 
 The VM has Git, C build tools, Python, rootless Podman as its only container engine, and the `docker` CLI and Compose pointed at that Podman. linux/arm64 runs natively and linux/amd64 through Rosetta; build both with `podman build --platform linux/amd64,linux/arm64 --manifest NAME .` (the guest has no Buildx). `docker compose build` also works for both: Compose starts one BuildKit container, `buildx_buildkit_devbox`, pulled unpinned from Docker Hub (about 250 MB). It keeps running outside any task; remove it with `podman rm -f buildx_buildkit_devbox`. Do not set `DOCKER_BUILDKIT=0`: that builder ignores `platform`. Rosetta lacks some x86 instructions (AVX-512 among them), so a program built for them fails there: use a remote amd64 runner. For Rust, Go or Node, use the project's reviewed, versioned toolchain or container in the guest. The guest cannot reach a VPN, internal DNS or private registries, and has no macOS SDK: do that work natively. Keep signing in a human-approved release workflow.
 

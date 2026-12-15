@@ -33,7 +33,7 @@ provisioning log, without making the development VM unusable. Retry the
 individual installation while agents are idle, using the exact version:
 
 ```sh
-# Inside Linux, outside a task lease
+# Inside Linux
 ai-toolkit install serena 2.1.0
 ```
 
@@ -127,19 +127,16 @@ that overrides project pins.
 ## Guest workflow
 
 ```sh
-ws run feature-one -- bash
+cd ~/Developer/my-project
 git rev-parse --show-toplevel
 git rev-parse HEAD
 ```
 
 Run the chosen analysis tool in this checkout. Keep generated indexes within this
-checkout (locally ignored, not committed) or its task cache if the tool supports an
-explicit cache path. Never put them in the registered shared Git directory.
-Refresh/rebuild after switching commits, branches or changing source. Do not run
-a background indexer outside the lease. A finished task's cache may be deleted;
-checkout-local output survives cleanup and must be removed separately if no longer
-needed. The workspace is not a security boundary between tasks: they share a user,
-network and VM resources. Agent settings are user-level; do not register a shared
+checkout (locally ignored, not committed). Refresh/rebuild after switching commits,
+branches or changing source. Do not leave a background indexer running after you
+finish. Checkouts are not a security boundary: they share a user, network and VM
+resources. Agent settings are user-level; do not register a shared
 memory store or absolute project paths in those settings. The memory MCP entry
 below is the exception that proves the rule: one user-level command that chooses
 a separate file for each repository.
@@ -170,9 +167,8 @@ The registered command is `ai-toolkit memory-server` (in the guest,
 checkout, so keep that checkout on a branch that contains this command.
 It refuses to start outside a Git checkout and stores each repository in its own
 private file, `~/.local/share/ai-toolkit/memory/projects/NAME-ID.jsonl`, shared by
-that repository's worktrees and by `ws` tasks on a registered repository. Tasks
-started with `--clone` or a URL are separate clones and get separate files;
-delete those files when the task is gone. Before relying on it with Codex, check
+that repository's worktrees. Separate clones get separate files; delete those
+files when the clone is gone. Before relying on it with Codex, check
 once that `codex -C OTHER_REPO` uses OTHER_REPO's file. Store no tokens, secrets or customer data, and review
 the file before reusing or backing it up. Remove it with
 `claude mcp remove --scope user memory` or `codex mcp remove memory`.

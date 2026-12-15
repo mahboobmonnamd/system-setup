@@ -45,7 +45,7 @@ class CapabilityTests(unittest.TestCase):
         result = self.run_probe("--local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.log.read_text().splitlines(), [
-            "git --version", "gh --version", "herdr --version", "ws --help",
+            "git --version", "gh --version", "herdr --version",
             "claude --version", "codex --version",
         ])
 

@@ -30,10 +30,10 @@
 
 The guest is rebuildable. Only the work inside it needs saving.
 
-1. Push every branch you can. Export databases and container volumes separately. Inventory ordinary guest `~/Developer` clones as well as managed tasks; a push does not preserve dirty, ignored or untracked files.
-2. Exit all guest writers and run `devctl archive-all NEW_PRIVATE_FILE`. For an independent managed clone only, `devctl archive TASK NEW_PRIVATE_FILE` is also supported. For ordinary clones and conversation data, arrange a separate encrypted backup.
-3. Keep the printed SHA-256 separately. Follow the [workspace restore rehearsal](guest-workspace.md#5-back-up-and-rehearse-a-restore) and check the results before erasing anything.
-4. To reclaim guest space without deleting source, finish idle tasks and run `ws clean --min-age-days 0`. If provisioning is interrupted, an already running guest can still be archived without a ready stamp. Do not reset it to recover admission.
+1. Push every branch you can. Export databases and container volumes separately. Inventory guest `~/Developer` clones; a push does not preserve dirty, ignored or untracked files.
+2. Exit all guest writers. Copy single files with `devctl pull-file ABSOLUTE_GUEST_PATH NEW_MAC_FILE` and an idle directory with `devctl pull-dir ABSOLUTE_GUEST_PATH NEW_MAC_TGZ`. For conversation data, arrange a separate encrypted backup.
+3. Keep the printed SHA-256 separately and check the copies before erasing anything.
+4. If provisioning is interrupted, an already running guest can still be copied from without a ready stamp. Do not reset it to recover admission.
 
 ### A guest made by an earlier revision
 
@@ -51,7 +51,7 @@ git worktree add ../system-setup-earlier cca9af8
 ../system-setup-earlier/scripts/devctl exec -- guest-workspace list
 ```
 
-If provisioning fails there, `devctl archive` still works while that guest is running. Archive each task you need with that checkout's `devctl archive`, stop it with its `devctl stop`, verify the archives, and only then delete the image yourself. Starting the earlier revision needs 65 GiB of free host space.
+If provisioning fails there, that checkout's `devctl archive` still works while that guest is running. Archive each task you need with it, stop it with its `devctl stop`, verify the archives, and only then delete the image yourself. Starting the earlier revision needs 65 GiB of free host space.
 
 ## Updates
 

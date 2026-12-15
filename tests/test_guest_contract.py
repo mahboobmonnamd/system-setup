@@ -36,11 +36,7 @@ class GuestContractTests(unittest.TestCase):
         provision = (VM / "provision.sh").read_text()
         self.assertIn("nft -s list table inet devbox", provision)
         self.assertIn("/var/lib/devbox/firewall.nft", provision)
-        self.assertIn(
-            "ConditionPathIsDirectory=/home/agent/.local/share/agent-workspace",
-            provision,
-        )
-        self.assertIn("ConditionPathIsDirectory=/mnt/devbox-shared/.devbox-workspaces", provision)
+        self.assertNotIn("devbox-workspace-clean", provision)
         self.assertLess(provision.index("firewall.nft"), provision.index("ready.new"))
 
     def test_provision_denies_agent_ssh_and_resolves_guest_hostname(self):
@@ -117,7 +113,7 @@ class GuestContractTests(unittest.TestCase):
 
     def test_codex_probe_scopes_cleanup_and_preserves_failed_cleanup_home(self):
         accept = (VM / "accept.sh").read_text()
-        probe = accept[accept.index("probe_home=$(run_agent"):accept.index("run_agent guest-workspace --help")]
+        probe = accept[accept.index("probe_home=$(run_agent"):accept.index("[[ $(stat -c '%u:%g:%a' /usr/local/bin/agent-capabilities)")]
         harness = r"""
 set -euo pipefail
 trace=$1

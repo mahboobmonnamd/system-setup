@@ -28,7 +28,6 @@ probe() {
 probe 'Git executable' git --version
 probe 'GitHub CLI executable' gh --version
 probe 'Herdr executable' herdr --version
-probe 'Workspace command' ws --help
 probe 'Claude Code executable' claude --version
 probe 'Codex executable' codex --version
 if [[ $1 != --local ]]; then

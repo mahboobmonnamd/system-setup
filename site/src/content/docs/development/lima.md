@@ -37,10 +37,10 @@ Follow the [GitHub enrollment and agent sign-in checklist](../../reference/full/
 
 ## Optional shared source (experimental)
 
-On creation, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write as guest `~/Developer`. Keep the trust-sensitive setup checkout at `~/system-setup`. Do not recreate a guest containing unpublished work until a verified backup exists. `devctl shared-path` prints the Mac location, `devctl shared-path TASK` locates a shared checkout, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
+On creation, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write as guest `~/Developer`. Keep the trust-sensitive setup checkout at `~/system-setup`. Do not recreate a guest containing unpublished work until a verified backup exists. `devctl shared-path` prints the Mac location, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
 
 ## Daily entry
 
 Use `devshell` from a plain Mac cmux tab to enter the admitted guest. For a reconnect-only path, `devctl reconnect` never starts or provisions the guest. Avoid host Herdr for guest connections.
 
-See [managed workspaces](../../ai-agents/workspaces/) for guest tasks and [maintenance](../../maintenance/updates/) for safe updates.
+See [clones and worktrees](../../ai-agents/workspaces/) for guest tasks and [maintenance](../../maintenance/updates/) for safe updates.
