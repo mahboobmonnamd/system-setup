@@ -5,14 +5,14 @@
 PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
 
 # Where `make add` records a package. The default is the untracked local file.
-# Override: make add NAME=foo TO=host|shell|dev|vm|work|personal|local
+# Override: make add NAME=foo TO=host|shell|dev|vm|utm|work|personal|local
 TO ?= local
 
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
 
 .PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev dev-check \
-	dotfiles stow unstow macos touchid guide add check \
+	dotfiles stow unstow macos touchid guide add check utm \
 	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
 
 help:
@@ -27,6 +27,7 @@ help:
 	@echo "make dev          native development tools and default language toolchains"
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make vm           Lima, for the isolated agent guest"
+	@echo "make utm          optional desktop OS testing (docs/desktop-vms.md)"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
@@ -46,7 +47,7 @@ help:
 	@echo "make obsidian-sync-install    enable hourly vault backup"
 	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
-	@echo "Variables: TO=host|shell|dev|vm|work|personal|local  (for make add; default: $(TO))"
+	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
 
 host-config:
 	bash scripts/host_config.sh
@@ -78,6 +79,9 @@ dev-check:
 
 vm:
 	brew bundle --file=brew/Brewfile.vm
+
+utm:
+	brew bundle --file=brew/Brewfile.utm
 
 dotfiles: shell-tools stow
 
@@ -124,7 +128,7 @@ check:
 # step, so installed != tracked never happens. CASK=1 forces cask when a name
 # exists as both a formula and a cask.
 add:
-	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|dev|vm|work|personal|local] [CASK=1]"; exit 1; }
+	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|dev|vm|utm|work|personal|local] [CASK=1]"; exit 1; }
 	@CASK="$(CASK)" bash scripts/brew_add.sh "$(NAME)" "$(TO)"
 
 host brew sync: bootstrap

@@ -94,6 +94,7 @@ class DriftCheckTests(BrewFixture):
         self.assertIn('brew "only-here"\n', manifest)
         self.assertNotIn("Company laptop only", manifest)
         self.assertIn('brew "lima"', manifest)
+        self.assertIn('cask "utm"', manifest)
         self.assertIn('brew "kubernetes-cli"', manifest)
 
 
@@ -134,8 +135,8 @@ class AddTests(BrewFixture):
         self.write("")
         self.assertIn("also listed in Brewfile.personal", self.add("slack", FAKE_CASKS="slack").stderr)
 
-    def test_dev_and_vm_are_valid_targets(self):
-        for target in ("dev", "vm"):
+    def test_dev_vm_and_utm_are_valid_targets(self):
+        for target in ("dev", "vm", "utm"):
             self.write("", target)
             result = self.add("tool", target, FAKE_FORMULAE="tool")
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -166,11 +167,11 @@ class ProfileInstallTests(BrewFixture):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self.calls(), [f"bundle --file=brew/Brewfile.{profile}"])
 
-    def test_dev_and_vm_install_only_their_manifest(self):
+    def test_dev_vm_and_utm_install_only_their_manifest(self):
         # Exercise Make dispatch separately from native runtime provisioning.
         marker = self.repo / "runtime.log"
         (self.repo / "scripts/native_runtimes.sh").write_text('printf "%s\\n" "$1" >> runtime.log\n')
-        for target in ("dev", "vm"):
+        for target in ("dev", "vm", "utm"):
             self.log.unlink(missing_ok=True)
             marker.unlink(missing_ok=True)
             self.assertEqual(self.run_command("make", target).returncode, 0)
@@ -185,7 +186,7 @@ class ProfileInstallTests(BrewFixture):
         self.assertEqual(marker.read_text(), "check\n")
 
     def test_failed_install_fails_the_target(self):
-        for target in ("work", "personal", "shell-tools", "dev", "vm"):
+        for target in ("work", "personal", "shell-tools", "dev", "vm", "utm"):
             self.assertNotEqual(self.run_command("make", target, FAKE_STATUS="1").returncode, 0)
 
     @unittest.skipUnless(shutil.which("ruby"), "Brewfiles are Ruby; no interpreter here")

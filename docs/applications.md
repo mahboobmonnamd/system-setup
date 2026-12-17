@@ -9,6 +9,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 | `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
 | `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
+| `Brewfile.utm` | `make utm`, on demand | explicit IT approval only | UTM desktop OS testing |
 | `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
 | `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, claude (desktop), chatgpt (desktop), orbstack, age, sops, restic, rclone, opentofu; others commented |
 | `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
@@ -61,7 +62,8 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | claude-code, codex (host CLIs) | Commented out in the personal and work manifests; the guest has pinned copies. | Uncomment after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, installed by `make personal`. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
 | android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
-| vfkit, utm | Extra VM engines, each with its own disk image. | Colima (`make work`) or OrbStack (`make personal`). |
+| vfkit | Extra VM engine. | Colima (`make work`) or OrbStack (`make personal`). |
+| UTM | Restored only as an optional desktop OS testing tool, not a container or agent engine. | [Desktop VM testing](desktop-vms.md). Guest OS licences are separate. |
 | podman, podman-desktop | A second engine family beside Docker; on the Mac it needs a Docker compatibility socket and its own VM tool | Colima, which reuses Lima and runs the Docker engine itself |
 | rancher | An Electron app with k3s, heavier than Colima for the same Docker engine | Colima, or `kind` for a cluster |
 | docker, docker-compose, docker-buildx in `make dev` | OrbStack bundles its own copies; with them a personal Mac had two of each | Listed beside Colima in `Brewfile.work` |
