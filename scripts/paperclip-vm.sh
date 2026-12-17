@@ -101,9 +101,15 @@ PROVISION
   status) owned; "$lima" list paperclip; memory_pressure -Q; sysctl vm.swapusage ;;
   check) owned; check ;;
   install) owned; guard; check; runner bash -s < "$root/vm/paperclip-install.sh" ;;
-  shell) owned; check; runner bash -c 'cd "$HOME"; exec bash --noprofile --norc -i' ;;
+  shell)
+    owned; check
+    # HOME is the guest user home, not the host.
+    # shellcheck disable=SC2016
+    runner bash -c 'cd "$HOME"; exec bash --noprofile --norc -i' ;;
   serve)
     owned; guard; check
+    # Guest variables deliberately expanded there.
+    # shellcheck disable=SC2016
     runner bash -c 'cd "$HOME"; test -f "$HOME/.paperclip/instances/default/config.json" || { echo "Onboard manually first" >&2; exit 1; }; exec env PAPERCLIP_DEPLOYMENT_MODE=authenticated PAPERCLIP_DEPLOYMENT_EXPOSURE=private PAPERCLIP_BIND=loopback PORT=3100 HEARTBEAT_SCHEDULER_ENABLED=false PAPERCLIP_UPDATE_CHECK=0 paperclipai run --no-repair --config "$HOME/.paperclip/instances/default/config.json"'
     ;;
   tunnel)
