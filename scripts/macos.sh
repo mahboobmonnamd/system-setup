@@ -100,17 +100,26 @@ if [[ $CURATED_DOCK == 1 ]]; then
   backup="$HOME/Library/Preferences/com.apple.dock.pre-setup.$(date +%Y%m%d%H%M%S).plist"
   defaults export com.apple.dock "$backup"
   defaults write com.apple.dock persistent-apps -array
+  # Multiple paths can refer to the same system app; pin only the first that exists.
+  dock_pin_first() {
+    local app
+    for app in "$@"; do
+      if [[ -d "$app" ]]; then
+        defaults write com.apple.dock persistent-apps -array-add \
+          "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${app}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+        break
+      fi
+    done
+  }
+  dock_pin_first "/System/Applications/Apps.app" "/System/Applications/Launchpad.app" "/Applications/Launchpad.app"
+  dock_pin_first "/Applications/Safari.app" "/System/Applications/Safari.app" \
+    "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
   for app in \
     "/Applications/cmux.app" \
     "/Applications/Brave Browser.app" \
     "/Applications/Obsidian.app" \
-    "/Applications/Bitwarden.app" \
-    "/Applications/OrbStack.app" \
-    "/System/Applications/System Settings.app"; do
-    if [[ -d "$app" ]]; then
-      defaults write com.apple.dock persistent-apps -array-add \
-        "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${app}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
-    fi
+    "/Applications/Bitwarden.app"; do
+    dock_pin_first "$app"
   done
   echo "Previous Dock saved to $backup"
 fi
