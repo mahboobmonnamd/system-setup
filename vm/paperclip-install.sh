@@ -6,7 +6,7 @@ mkdir -p "$HOME/.local"/{bin,state} "$HOME/Developer"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
-node=node-v24.24.0-linux-arm64
+node='node-v24.24.0-linux-arm64'
 if [[ ! -x $HOME/.local/node/bin/node ]]; then
   [[ ! -e $HOME/.local/node ]] || { echo 'Partial Node installation; inspect manually.' >&2; exit 1; }
   curl --fail --location --proto '=https' --tlsv1.2 -o "$node.tar.xz" "https://nodejs.org/dist/v24.24.0/$node.tar.xz"

@@ -63,7 +63,7 @@ case "$1" in
   create)
     [[ ! -e $instance ]] || die 'Instance exists; no replacement.'
     guard
-    mkdir -p -m 0700 "$LIMA_HOME"
+    mkdir -p "$LIMA_HOME"
     chmod 0700 "$LIMA_HOME"
     "$lima" create --tty=false --name=paperclip "$template"
     digest "$template" > "$instance/.paperclip-template"
@@ -110,7 +110,7 @@ PROVISION
     owned; guard; check
     # Guest variables deliberately expanded there.
     # shellcheck disable=SC2016
-    runner bash -c 'cd "$HOME"; test -f "$HOME/.paperclip/instances/default/config.json" || { echo "Onboard manually first" >&2; exit 1; }; exec env PAPERCLIP_DEPLOYMENT_MODE=authenticated PAPERCLIP_DEPLOYMENT_EXPOSURE=private PAPERCLIP_BIND=loopback PORT=3100 HEARTBEAT_SCHEDULER_ENABLED=false PAPERCLIP_UPDATE_CHECK=0 paperclipai run --no-repair --config "$HOME/.paperclip/instances/default/config.json"'
+    runner bash -c 'cd "$HOME"; test -f "$HOME/.paperclip/instances/default/config.json" || { echo "Onboard manually first" >&2; exit 1; }; exec /usr/bin/flock -n -E 75 "$HOME/.local/state/paperclip-server.lock" env PAPERCLIP_DEPLOYMENT_MODE=authenticated PAPERCLIP_DEPLOYMENT_EXPOSURE=private PAPERCLIP_BIND=loopback PORT=3100 HEARTBEAT_SCHEDULER_ENABLED=false PAPERCLIP_UPDATE_CHECK=0 paperclipai run --no-repair --config "$HOME/.paperclip/instances/default/config.json"'
     ;;
   tunnel)
     owned; check

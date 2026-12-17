@@ -48,7 +48,7 @@ owner claim, login, logout, unauthenticated API denial, and actual listeners in
 guest and host. Claim URL is a secret; replace only its localhost port with 13100
 if necessary. Remote access requires a second, separately authenticated SSH tunnel
 to the Mac. No WAN port, host LAN bind or SSH agent forwarding.
-Ensure guest PostgreSQL is not published. The Paperclip server starts with
+Ensure guest PostgreSQL is not published. A separate foreground server flock rejects a second invocation through this module. The Paperclip server starts with
 `HEARTBEAT_SCHEDULER_ENABLED=false`, explicitly pinned authenticated/private
 loopback options and no automatic repair. This disables timer scheduling,
 not all possible manual or event-driven runs. Never assume it is a global kill switch.
