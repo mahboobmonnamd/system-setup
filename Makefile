@@ -28,6 +28,7 @@ help:
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make vm           Lima, for the isolated agent guest"
 	@echo "make utm          optional desktop OS testing (docs/desktop-vms.md)"
+	@echo "Paperclip VM      bash scripts/paperclip-vm.sh create (opt-in; docs/paperclip.md)"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
