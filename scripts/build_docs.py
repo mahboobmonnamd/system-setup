@@ -15,7 +15,7 @@ from markdown_it import MarkdownIt
 ROOT = Path(__file__).resolve().parents[1]
 GITHUB = "https://github.com/mahboobmonnamd/system-setup"
 SECTIONS = {
-    "Get started": [("README.md", "install.html", "Installation"), ("docs/development-modes.md", "development-modes.html", "Development modes"), ("docs/applications.md", "applications.html", "Applications")],
+    "Get started": [("README.md", "install.html", "Installation"), ("docs/development-modes.md", "development-modes.html", "Development modes"), ("docs/desktop-vms.md", "desktop-vms.html", "Desktop VM testing"), ("docs/applications.md", "applications.html", "Applications")],
     "Quick reference": [("docs/commands.md", "index.html", "Command reference")],
     "Daily work": [("docs/operating-guide.md", "operating-guide.html", "Operating guide"), ("docs/agent-workflow.md", "agent-workflow.html", "Agent workflow"), ("docs/mcp.md", "mcp.html", "Optional MCP tools"), ("docs/ai-toolkit.md", "ai-toolkit.html", "AI development toolkit"), ("DOTFILES.md", "dotfiles.html", "Dotfiles")],
     "Safety & recovery": [("docs/maintenance-recovery.md", "maintenance-recovery.html", "devctl recover — Maintenance blockers"), ("docs/reset.md", "reset.html", "Backup and recovery"), ("docs/isolated-development.md", "isolated-development.html", "Guest isolation"), ("vm/SPEC.md", "guest-contract.html", "Guest security contract"), ("docs/workflow-qualification.md", "workflow-qualification.html", "Qualification"), ("docs/development-reliability.md", "development-reliability.html", "Reliability checklist")],

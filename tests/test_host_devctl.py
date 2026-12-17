@@ -978,6 +978,13 @@ esac
         plan = subprocess.run(["make", "-n", "vm"], cwd=ROOT, check=True,
                               capture_output=True, text=True).stdout
         self.assertEqual(plan.strip(), "brew bundle --file=brew/Brewfile.vm")
+        desktop = ROOT / "brew/Brewfile.utm"
+        self.assertEqual([line for line in desktop.read_text().splitlines()
+                          if line and not line.startswith("#")], ['cask "utm"'])
+        for path in (ROOT / "brew").glob("Brewfile.*"):
+            if path != desktop and path.name != "Brewfile.local":
+                self.assertNotRegex(path.read_text(), r'(?m)^cask "utm"')
+        self.assertNotIn("Brewfile.utm", (ROOT / "scripts/bootstrap.sh").read_text())
 
     def test_maintained_manifests_carry_no_host_coding_agents(self):
         banned = {"antigravity", "antigravity-cli", "claude", "claude-code", "codex", "cursor",
@@ -986,7 +993,7 @@ esac
         manifests = sorted((ROOT / "brew").glob("Brewfile.*"))
         self.assertEqual([path.name for path in manifests if path.name != "Brewfile.local"],
                          ["Brewfile.dev", "Brewfile.host", "Brewfile.local.example",
-                          "Brewfile.personal", "Brewfile.shell", "Brewfile.vm", "Brewfile.work"])
+                          "Brewfile.personal", "Brewfile.shell", "Brewfile.utm", "Brewfile.vm", "Brewfile.work"])
         for path in manifests:
             if path.name == "Brewfile.local":
                 continue
