@@ -65,7 +65,7 @@ Run after installing your chosen application profile. The default `make macos` p
 
 | Command | Effect |
 |---|---|
-| `CURATED_DOCK=1 make macos` | Replace pinned apps with installed cmux, Brave, Obsidian, Bitwarden, OrbStack and System Settings; back up existing Dock settings |
+| `CURATED_DOCK=1 make macos` | Replace pinned apps with Apps (Launchpad on older macOS), Safari, cmux, Brave and Obsidian where installed; back up existing Dock settings |
 | `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
 | `CURATED_DOCK=1 HOT_CORNERS=1 make macos` | Apply both options |
 | `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true make macos` | Example custom Dock appearance; defaults are size 56, bottom, no autohide |
