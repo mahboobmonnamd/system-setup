@@ -55,6 +55,10 @@ Use native Mac tools for human-operated development. If you run an agent directl
 
 Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](docs/desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
 
+### Optional Paperclip engineering pilot
+
+For a separate, foreground-only engineering coordination guest, see [Paperclip VM](docs/paperclip.md). It uses its own Lima home and guest identity; normal setup and `devctl` never create or start it.
+
 ### Optional AI development toolkit
 
 See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena installation, optional documentation and memory MCP servers, and explicit project activation. No custom skills or background services are installed.
