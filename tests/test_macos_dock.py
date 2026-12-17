@@ -47,10 +47,10 @@ class CuratedDockTests(unittest.TestCase):
         log = self.run_dock(paths)
         self.assertIn("export com.apple.dock", log)
         self.assertIn("persistent-apps -array\n", log)
-        self.assertEqual(log.count("persistent-apps -array-add"), 6)
-        for path in (paths[0], paths[2], *paths[4:8]):
+        self.assertEqual(log.count("persistent-apps -array-add"), 5)
+        for path in (paths[0], paths[2], *paths[4:7]):
             self.assertIn(path, log)
-        for path in (paths[1], paths[3], *paths[8:]):
+        for path in (paths[1], paths[3], *paths[7:]):
             self.assertNotIn(path, log)
 
     def test_fallbacks_and_opt_in(self):

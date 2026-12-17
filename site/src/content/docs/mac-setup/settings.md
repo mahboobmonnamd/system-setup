@@ -17,7 +17,7 @@ The default macOS settings preserve pinned Dock apps. Optional choices include:
 
 | Command | Effect |
 |---|---|
-| `CURATED_DOCK=1 make macos` | Pin Apps (or Launchpad), Safari, cmux, Brave, Obsidian and Bitwarden where installed; backs up existing Dock settings |
+| `CURATED_DOCK=1 make macos` | Pin Apps (or Launchpad), Safari, cmux, Brave and Obsidian where installed; backs up existing Dock settings |
 | `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
 | `SCREENSHOT_TARGET=file make macos` | Save screenshots to the Screenshots directory |
 | `make touchid` | Optional Touch ID for sudo |

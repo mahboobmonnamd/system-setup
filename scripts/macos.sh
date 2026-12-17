@@ -117,8 +117,7 @@ if [[ $CURATED_DOCK == 1 ]]; then
   for app in \
     "/Applications/cmux.app" \
     "/Applications/Brave Browser.app" \
-    "/Applications/Obsidian.app" \
-    "/Applications/Bitwarden.app"; do
+    "/Applications/Obsidian.app"; do
     dock_pin_first "$app"
   done
   echo "Previous Dock saved to $backup"
