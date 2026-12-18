@@ -1,6 +1,39 @@
 # system-setup
 
-Terminal-first Apple Silicon Mac setup for human development and isolated AI coding agents. This README is the installation checklist; follow it in order on a clean Mac. For day-to-day use afterwards, read the [daily workflow](site/src/content/docs/getting-started/daily.md). The default is a native Mac for people and an optional isolated Linux guest for autonomous agents. Native iOS/macOS tools are optional when needed.
+**A repeatable Apple Silicon Mac development environment, with optional isolated AI coding agents.**
+
+Spend less time rebuilding your workstation and more time developing. Use the existing modular setup for native development, terminal tools and applications; add a Linux guest only if you need it.
+
+[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Installation checklist](#0-before-erasing-an-existing-mac--mandatory) · [Daily workflow](site/src/content/docs/getting-started/daily.md) · [Contributing](CONTRIBUTING.md)
+
+## Choose your setup
+
+| Goal | Existing setup path |
+| --- | --- |
+| Native development | Bootstrap, host configuration, dotfiles and native runtimes |
+| Personal or work Mac | Choose the corresponding application profile; review its contents first |
+| AI coding in Linux | Optional Lima guest with explicit qualification and scoped credentials |
+| Desktop OS testing | Optional UTM; see [desktop VM testing](docs/desktop-vms.md) |
+
+## Start here
+
+Designed for Apple Silicon macOS. Intel Macs, Linux hosts and Windows hosts are not qualified by this guide. Review [application choices](docs/applications.md) and [development modes](docs/development-modes.md) before installing. You do not need to erase your Mac. Back up existing settings and data before applying changes; on a work Mac obtain employer approval.
+
+After installing Xcode Command Line Tools, clone and inspect the setup:
+
+```sh
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
+cd ~/Developer/system-setup
+make help
+```
+
+The commands above assume the parent directory exists; create it with `mkdir -p ~/Developer` if needed. Review the checked-out revision and follow the full checklist below before executing installation targets. Do not run all targets blindly. Homebrew packages track upstream repositories, so this is repeatable provisioning rather than a byte-identical system image.
+
+The default development model is native Mac tools for people, with optional isolated Linux for autonomous agents. Isolation has explicit limits; read the [guest contract](vm/SPEC.md) and qualify the guest before granting credentials. No agent subscription or VM is required to use the native setup.
+
+## Full installation and recovery checklist
+
+The following runbook preserves the detailed clean-Mac procedure, safety checks and advanced workflows. For an existing Mac, review each step and apply only the changes you need.
 
 ## 0. Before erasing an existing Mac — mandatory
 
