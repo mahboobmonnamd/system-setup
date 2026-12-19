@@ -41,7 +41,29 @@ def package_line(value):
     return f'{kind} "{name}"{options}'
 
 
-def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto'):
+def exclusions(data, tokens):
+    """Match reviewed module IDs or unambiguous top-level package names."""
+    modules, packages = set(), set()
+    known = {package for item in data["modules"].values()
+             for field in ("packages", "personal", "work") for package in item.get(field, [])}
+    for token in tokens:
+        if token in data["modules"]:
+            modules.add(token)
+            continue
+        if token in data["capabilities"]:
+            modules.update(data["capabilities"][token])
+            continue
+        if token == "fzf-git":
+            continue  # separately downloaded configuration helper
+        matches = {p for p in known if token in (p, package_identity(p)[1],
+                                                package_identity(p)[1].rsplit("/", 1)[-1])}
+        if len(matches) != 1:
+            raise ValueError(f"Unknown or ambiguous SKIP entry {token!r}; use a module, capability or exact brew:/cask:/tap: item from the plan.")
+        packages.update(matches)
+    return modules, packages
+
+
+def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto', skip=()):
     if machine not in ("personal", "work"):
         raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
     if not profiles:
@@ -92,18 +114,50 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
     for tool in (terminal, editor):
         if tool != "existing":
             modules.update(data["capabilities"][tool])
+    # Exclude after persona composition so a skip applies to every inherited
+    # source; Homebrew itself remains responsible for transitive dependencies.
+    skip_modules, skip_packages = exclusions(data, skip)
+    requested_runtimes = {r for name in modules for r in data["modules"][name].get("runtimes", [])}
+    requested_packages = {p for name in modules for field in ("packages", machine)
+                          for p in data["modules"][name].get(field, [])}
+    modules -= skip_modules
+    packages, runtimes, manual = set(), set(), set()
+    effective_modules = set()
+    for name in sorted(modules):
+        item = data["modules"][name]
+        requested = set(item.get("packages", []) + item.get(machine, []))
+        retained = requested - skip_packages
+        # A tap alone is not useful after its formula/cask was skipped.
+        if retained and all(p.startswith("tap:") for p in retained) and retained != requested:
+            retained.clear()
+        if requested and not retained:
+            continue
+        effective_modules.add(name)
+        packages.update(retained)
+        runtimes.update(item.get("runtimes", []))
+        manual.update(item.get("manual", []))
+    modules = effective_modules
+    for package in packages:
+        kind, name = package_identity(package)
+        parts = name.split("/")
+        if kind != "tap" and len(parts) == 3 and f"tap:{parts[0]}/{parts[1]}" in skip_packages:
+            raise ValueError(f"SKIP removes the tap required by {package}; omit that package/module as well.")
+    # Skipping a manager also excludes its runtime provisioning, even when
+    # another selected module still supplies tools such as uv.
+    for manager, managed in (("brew:mise", {"node", "go", "python"}), ("brew:rustup", {"rust"})):
+        if manager in skip_packages:
+            runtimes -= managed
+    if terminal == "seyal" and SEYAL not in packages:
+        terminal = "existing"
+    editor_package = {"neovim": "brew:neovim", "vscode": "cask:visual-studio-code"}.get(editor)
+    if editor_package and editor_package not in packages:
+        editor = "existing"
     blockers = []
     if machine == "work" and modules & APPROVAL_MODULES and not approved:
         blockers.append("Work policy: " + ", ".join(sorted(modules & APPROVAL_MODULES))
                         + " require employer approval; set WORK_APPROVED=1 only after approval.")
-    if machine == "personal" and {"containers", "container-client"} <= modules:
+    if "cask:orbstack" in packages and packages & {"brew:docker", "brew:docker-compose", "brew:docker-buildx"}:
         raise ValueError("Choose OrbStack or independent Docker clients, not both.")
-    packages, runtimes, manual = set(), set(), set()
-    for name in sorted(modules):
-        item = data["modules"][name]
-        packages.update(item.get("packages", []) + item.get(machine, []))
-        runtimes.update(item.get("runtimes", []))
-        manual.update(item.get("manual", []))
     # Refuse ambiguous short names from different taps for the same package kind.
     names = {}
     for package in sorted(packages):
@@ -118,6 +172,8 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         "machine": machine, "profiles": sorted(selected),
         "terminal": terminal, "editor": editor,
         "capabilities": sorted(set(capabilities)), "recommended": sorted(recommended), "modules": modules,
+        "skip": sorted(set(skip)), "skipped_runtimes": sorted(requested_runtimes - runtimes),
+        "skipped_packages": sorted(requested_packages - packages),
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
         "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
         "blockers": blockers,
@@ -206,7 +262,11 @@ def is_present(package, installed):
 
 def engine_conflicts(plan, installed):
     # Existing manual GUI installs count too; never replace/remove an engine.
-    if "containers" not in plan["modules"] and "container-client" not in plan["modules"]:
+    packages = set(plan["packages"])
+    planned_engine = ("orbstack" if "cask:orbstack" in packages else
+                      "colima" if "brew:colima" in packages else None)
+    clients = packages & {"brew:docker", "brew:docker-compose", "brew:docker-buildx"}
+    if not planned_engine and not clients:
         return []
     apps = {"orbstack": "OrbStack.app", "docker-desktop": "Docker.app",
             "rancher": "Rancher Desktop.app", "podman-desktop": "Podman Desktop.app"}
@@ -222,8 +282,8 @@ def engine_conflicts(plan, installed):
             if name == "docker" and package.startswith("brew:"):
                 continue  # CLI, not an engine.
             engines.add("docker-desktop" if name == "docker" else name)
-    if "containers" in plan["modules"]:
-        chosen = "orbstack" if plan["machine"] == "personal" else "colima"
+    if planned_engine:
+        chosen = planned_engine
         conflicts = engines - {chosen}
         if chosen == "orbstack" and chosen in manual_apps and not is_present("cask:orbstack", installed or set()):
             conflicts.add("manually installed OrbStack (not managed by Homebrew)")
@@ -233,9 +293,41 @@ def engine_conflicts(plan, installed):
         if conflicts:
             return ["Existing engine/client conflicts with " + chosen + ": " + ", ".join(sorted(conflicts))
                     + ". Resolve manually or omit containers; nothing will be removed."]
-    if "container-client" in plan["modules"] and "orbstack" in engines:
+    if clients and "orbstack" in engines:
         return ["OrbStack already supplies Docker CLI tools; omit container-client."]
     return []
+
+
+def dock_apps(plan):
+    """Logical app IDs for the opt-in Dock; the settings script checks paths."""
+    apps = [plan["terminal"]]
+    if "cask:visual-studio-code" in plan["packages"]:
+        apps.append("vscode")
+    if "ios" in plan["modules"]:
+        apps.append("ios")
+    if "cask:android-studio" in plan["packages"]:
+        apps.append("android")
+    return apps
+
+
+def configuration_commands(plan):
+    packages = set(plan["packages"])
+    if "shell" not in plan["modules"] or "brew:stow" not in packages:
+        return []
+    configs = ["zsh"]
+    if plan["editor"] == "neovim" and {"brew:neovim", "brew:git", "brew:git-delta", "brew:gitleaks"} <= packages:
+        configs.append("git")
+    if plan["editor"] == "neovim" and "brew:neovim" in packages:
+        configs.append("nvim")
+    for tool in ("starship", "atuin"):
+        if f"brew:{tool}" in packages:
+            configs.append(tool)
+    if {"brew:lazygit", "brew:git-delta"} <= packages:
+        configs.append("lazygit")
+    commands = [f"make stow PACKAGES='{' '.join(configs)}'"]
+    if "brew:fzf" in packages and "fzf-git" not in plan["skip"]:
+        commands.append("bash scripts/install_fzf_git.sh")
+    return commands
 
 
 def describe(plan, installed):
@@ -249,8 +341,13 @@ def describe(plan, installed):
         print("Preview only: installation requires native Apple Silicon macOS.")
     print("Workloads:", " ".join(plan["profiles"]))
     print("Terminal:", plan["terminal"], "| Editor:", plan["editor"])
-    print("Curated defaults:", " ".join(plan["recommended"]) or "(included in workload)")
+    print("Curated defaults before exclusions:", " ".join(plan["recommended"]) or "(included in workload)")
     print("Explicit capability overrides/additions:", " ".join(plan["capabilities"]) or "(none)")
+    print("Exclusions:", " ".join(plan["skip"]) or "(none)")
+    if plan["skip"]:
+        print("  Skips omit top-level requests only; already installed tools and Homebrew dependencies are not removed.")
+        if plan["skipped_packages"]:
+            print("  Omitted package requests:", ", ".join(plan["skipped_packages"]))
     if installed is None:
         print("Homebrew inventory unavailable (native ARM64 Mac/Homebrew required).")
     missing = []
@@ -260,21 +357,20 @@ def describe(plan, installed):
             missing.append(package)
         print(f"  {status:7} {package}")
     print("Selected runtime provisioning:", ", ".join(plan["runtimes"]) or "(none)")
+    if plan["skipped_runtimes"]:
+        print("  Runtime provisioning skipped:", ", ".join(plan["skipped_runtimes"]))
     if plan["runtimes"]:
         print("  Existing defaults preserved; missing defaults may be configured on explicit install.")
         print("  Package check is not a runtime or SDK smoke test; check project versions separately.")
     for item in plan["manual"]:
         print("  Manual:", item)
-    if "shell" in plan["modules"]:
+    commands = configuration_commands(plan)
+    if commands:
         print("  Recommended configuration (separate, review existing files first):")
-        if plan["editor"] == "neovim":
-            print("    make stow PACKAGES='zsh git nvim starship atuin lazygit'")
-        else:
-            print("    make stow PACKAGES='zsh starship atuin lazygit'")
-            print("    Git/editor configuration stays with your existing choices.")
-        print("    bash scripts/install_fzf_git.sh")
-        if "developer" in plan["profiles"]:
-            print("    make macos-plan; then make macos if the preview is suitable")
+        for command in commands:
+            print("   ", command)
+    if "developer" in plan["profiles"]:
+        print("  Review make macos-plan; then make macos if the preview is suitable.")
     print("  No dotfile linking, local Brewfile execution, package removal, service/VM startup or login.")
     if installed is not None:
         print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
@@ -293,6 +389,9 @@ def install(plan, installed):
     if BREW.is_file() and not os.access(BREW.parent.parent, os.W_OK):
         raise ValueError("Native Homebrew prefix is not writable by this account. "
                          "Use the authorized Homebrew-owning account; never sudo brew or change ownership automatically.")
+    if not plan["packages"]:
+        print("No packages selected; no bootstrap or installation needed.")
+        return
     # Existing pinned/checksummed installer; never call legacy full bootstrap.
     subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh"), "--prerequisites-only"],
                    check=True, cwd=ROOT)
@@ -316,7 +415,7 @@ def install(plan, installed):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("profiles", "plan", "install", "check-profile"))
+    parser.add_argument("action", choices=("profiles", "plan", "install", "check-profile", "dock-selection"))
     args = parser.parse_args()
     data = catalogue()
     if args.action == "profiles":
@@ -328,7 +427,9 @@ def main():
         print("Optional additions:", " ".join(sorted(data["capabilities"])))
         print("Default developer persona: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
         print("DEV_TERMINAL=auto|seyal|existing; DEV_EDITOR=auto|neovim|vscode|existing.")
-        print("Choose machine policy PROFILE=personal|work; PROFILES and CAPABILITIES are space separated.")
+        print("SKIP='atuin flutter' omits selected modules or top-level packages; never uninstalls.")
+        print("Module IDs:", " ".join(sorted(data["modules"])))
+        print("Choose machine policy PROFILE=personal|work; PROFILES, CAPABILITIES and SKIP are space separated.")
         return 0
     try:
         approved = os.environ.get("WORK_APPROVED", "0")
@@ -336,7 +437,13 @@ def main():
             raise ValueError("WORK_APPROVED must be 0 or 1.")
         plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "developer")),
                        words(os.environ.get("CAPABILITIES", "")), approved == "1",
-                       os.environ.get("DEV_TERMINAL", "auto"), os.environ.get("DEV_EDITOR", "auto"))
+                       os.environ.get("DEV_TERMINAL", "auto"), os.environ.get("DEV_EDITOR", "auto"),
+                       words(os.environ.get("SKIP", "")))
+        if args.action == "dock-selection":
+            if plan["blockers"]:
+                raise ValueError(" ".join(plan["blockers"]))
+            print(" ".join(dock_apps(plan)))
+            return 0
         if native_mac():
             plan["blockers"].extend(brew_config_blockers())
         installed = None if plan["blockers"] else brew_inventory()
@@ -344,7 +451,7 @@ def main():
         blocked = bool(plan["blockers"] or engine_conflicts(plan, installed))
         if args.action == "install":
             install(plan, installed)
-        elif blocked or args.action == "check-profile" and (installed is None or missing):
+        elif blocked or args.action == "check-profile" and plan["packages"] and (installed is None or missing):
             return 1
         return 0
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:

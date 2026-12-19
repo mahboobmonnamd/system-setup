@@ -13,10 +13,20 @@ PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
 PROFILES ?= developer
 CAPABILITIES ?=
+SKIP ?=
+MACOS_SKIP ?=
 DEV_TERMINAL ?= auto
 DEV_EDITOR ?= auto
 WORK_APPROVED ?= 0
-export PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED
+export PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP
+
+# Legacy install targets have independent Brewfiles. Refuse a skip they
+# cannot honor instead of silently installing the excluded tools.
+ifneq ($(strip $(SKIP)),)
+ifneq ($(filter bootstrap host brew sync shell-tools personal work vm dev utm dotfiles update add,$(MAKECMDGOALS)),)
+$(error SKIP is supported by plan/install/check-profile and curated Dock only; use the selective installer)
+endif
+endif
 
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos macos-plan touchid guide add check utm \
@@ -32,6 +42,7 @@ help:
 	@echo "make profiles    list curated developer personas and advanced overrides"
 	@echo "make plan        PROFILE=personal PROFILES=fullstack (read-only; no capabilities required)"
 	@echo "make install     same selection as plan; does not link dotfiles or start services"
+	@echo "                 SKIP='atuin flutter' (omit requests, no removal)"
 	@echo "                 DEV_TERMINAL=auto|seyal|existing DEV_EDITOR=auto|neovim|vscode|existing"
 	@echo "make check-profile  check selected Homebrew packages (read-only)"
 	@echo ""
@@ -57,6 +68,7 @@ help:
 	@echo "make guide        open the terminal muscle-memory HTML guide"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
 	@echo "make macos        back up and apply selected user preferences — run yourself"
+	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo "make obsidian-sync            back up the notes vault now"
 	@echo "make obsidian-sync-install    enable hourly vault backup"

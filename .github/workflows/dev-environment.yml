@@ -81,12 +81,16 @@ jobs:
           make install PROFILE=personal PROFILES=fullstack
           make check-profile PROFILE=personal PROFILES=fullstack
           make check-profile PROFILE=personal
+          make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+          make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
           export PATH="/opt/homebrew/bin:$PATH"
           mise exec -- node --version
           mise exec -- python --version
           "$(brew --prefix libpq)/bin/psql" --version
           make macos-plan PROFILE=personal
           make macos-plan MACOS_SETTINGS=basic PROFILE=work
+          make macos-plan PROFILE=personal PROFILES=mobile SKIP="ios android" CURATED_DOCK=1
+          make macos-plan MACOS_SKIP="dock text"
       - name: Install every profile
         run: |
           make bootstrap

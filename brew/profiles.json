@@ -40,7 +40,7 @@
     "azure": {"packages": ["cask:azure-cli"], "manual": ["Configure an approved Azure account independently if needed."]},
     "gcp": {"packages": ["cask:gcloud-cli"], "manual": ["Configure an approved Google Cloud account independently if needed."]},
     "developer-tools": {"packages": ["brew:stow", "brew:gh", "brew:git-delta", "brew:lazygit", "brew:gitleaks", "brew:fzf", "brew:fd", "brew:bat", "brew:eza", "brew:zoxide"]},
-    "shell": {"packages": ["brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab", "cask:font-jetbrains-mono-nerd-font"], "manual": ["Curated shell packages; use the configuration step shown in the plan to activate Zsh plugins, prompt, local history and Git shortcuts."]},
+    "shell": {"packages": ["brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab", "cask:font-jetbrains-mono-nerd-font"], "manual": ["Curated shell packages; review and link the relevant tracked configuration separately to activate plugins and shortcuts."]},
     "neovim": {"packages": ["brew:neovim"], "manual": ["Neovim configuration is a separate choice; no LazyVim configuration is linked."]},
     "vscode": {"packages": ["cask:visual-studio-code"]},
     "seyal": {"packages": ["tap:seyal-org/tap", "cask:seyal-org/tap/seyal"], "manual": ["Seyal uses the repository's trusted project cask; review the distribution and keep Gatekeeper enabled. Select DEV_TERMINAL=existing to keep your current terminal."]},

@@ -22,13 +22,18 @@ saving, notifications, battery or accessibility preferences.
 | Choice | Example for preview; repeat with `make macos` to apply |
 |---|---|
 | Basic Finder only | `MACOS_SETTINGS=basic make macos-plan` |
+| Preserve selected groups | `make macos-plan MACOS_SKIP="dock text"` |
 | Fast key repeat | `KEY_REPEAT=fast make macos-plan` |
 | Trackpad gestures | `TRACKPAD_GESTURES=1 make macos-plan` |
 | Curated Dock | `CURATED_DOCK=1 make macos-plan` |
 | Mobile Dock with VS Code | `make macos-plan PROFILES=mobile CAPABILITIES=ios DEV_EDITOR=vscode CURATED_DOCK=1` |
 | Screenshot folder | `SCREENSHOT_TARGET=file make macos-plan` |
 
-Existing preference domains are backed up privately before writes. A backup
+Skip groups are finder, text, keyboard, dock, trackpad and screenshots.
+The optional curated Dock honors the same profile and `SKIP` selection
+and only replaces pins when explicitly requested. Clipboard screenshot mode
+preserves the file-save location. Affected preference domains are backed up
+privately and checked for valid property lists before writes. A backup
 failure stops apply. Security settings, sharing, login items and application
 permissions remain manual; do not disable OS protections to improve performance.
 See the [curated preferences and recovery guide](../../reference/full/install/#curated-macos-preferences)

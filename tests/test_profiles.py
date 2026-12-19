@@ -16,8 +16,8 @@ spec.loader.exec_module(profiles)
 
 class ResolverTests(unittest.TestCase):
     def plan(self, selected="minimal", capabilities="", machine="personal", approved=False,
-             terminal="auto", editor="auto"):
-        return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved, terminal, editor)
+             terminal="auto", editor="auto", skip=""):
+        return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved, terminal, editor, skip.split())
 
     def test_minimal_has_no_gui_agents_or_runtimes(self):
         plan = self.plan()
@@ -146,6 +146,60 @@ class ResolverTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.plan(selected, capabilities, machine)
 
+    def test_skip_applies_after_composition_and_to_config_guidance(self):
+        plan = self.plan("fullstack systems mobile", skip="atuin starship python ios cask:android-studio")
+        self.assertEqual(plan["runtimes"], ["rust", "node"])
+        self.assertEqual(plan["skipped_runtimes"], ["python"])
+        self.assertTrue({"brew:mise", "brew:rustup", "cask:flutter"} <= set(plan["packages"]))
+        self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
+        self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
+        self.assertEqual(profiles.dock_apps(plan), ["seyal"])
+        self.assertEqual(profiles.configuration_commands(plan),
+                         ["make stow PACKAGES='zsh git nvim lazygit'", "bash scripts/install_fzf_git.sh"])
+
+    def test_skip_manager_excludes_managed_runtimes_and_retains_unrelated_tools(self):
+        plan = self.plan("fullstack systems", "go", skip="mise")
+        self.assertEqual(plan["runtimes"], ["rust"])
+        self.assertEqual(plan["skipped_runtimes"], ["go", "node"])
+        self.assertNotIn("brew:mise", plan["packages"])
+        self.assertEqual(self.plan("fullstack", skip="mise")["runtimes"], [])
+        self.assertIn("brew:uv", self.plan("fullstack", skip="mise")["packages"])
+        self.assertEqual(self.plan("systems", skip="rustup")["runtimes"], [])
+
+    def test_skip_respects_editor_terminal_and_config_dependencies(self):
+        plan = self.plan("developer", skip="neovim cask:seyal-org/tap/seyal fzf-git")
+        self.assertEqual((plan["terminal"], plan["editor"]), ("existing", "existing"))
+        self.assertNotIn("tap:seyal-org/tap", plan["packages"])
+        self.assertEqual(profiles.configuration_commands(plan), ["make stow PACKAGES='zsh starship atuin lazygit'"])
+        self.assertEqual(profiles.dock_apps(plan), ["existing"])
+        no_delta = self.plan("developer", skip="git-delta")
+        self.assertNotIn(" git ", profiles.configuration_commands(no_delta)[0])
+        self.assertNotIn("lazygit", profiles.configuration_commands(no_delta)[0])
+        self.assertEqual(profiles.configuration_commands(self.plan("developer", skip="stow")), [])
+        self.assertNotIn("bash scripts/install_fzf_git.sh", profiles.configuration_commands(self.plan("developer", skip="fzf")))
+
+    def test_skip_filters_sensitive_choices_without_bypassing_other_work_policy(self):
+        plan = self.plan("cloud", "lima ai", machine="work", skip="iac ai")
+        self.assertTrue(plan["blockers"])
+        self.assertIn("lima", plan["blockers"][0])
+        self.assertNotIn("iac", plan["blockers"][0])
+        self.assertNotIn("cask:codex", plan["packages"])
+        self.assertFalse(self.plan("cloud", "lima ai", machine="work", skip="iac ai lima")["blockers"])
+        with self.assertRaises(ValueError):
+            self.plan("developer", skip="tap:seyal-org/tap")
+        with self.assertRaises(ValueError):
+            self.plan("developer", skip="starrship")
+        self.assertFalse(self.plan("developer", skip="ios")["blockers"])
+
+    def test_skip_engine_uses_actual_remaining_clients(self):
+        with patch.object(Path, "exists", return_value=False):
+            plan = self.plan("minimal", "containers container-client", skip="orbstack")
+            self.assertNotIn("cask:orbstack", plan["packages"])
+            self.assertTrue(profiles.engine_conflicts(plan, {"cask:orbstack"}))
+            self.assertFalse(profiles.engine_conflicts(plan, {"brew:colima"}))
+            plan = self.plan("minimal", "containers", machine="work", approved=True, skip="colima")
+            self.assertTrue(profiles.engine_conflicts(plan, {"cask:orbstack"}))
+
     def test_existing_engine_is_blocked(self):
         with patch.object(Path, "exists", return_value=False):
             self.assertTrue(profiles.engine_conflicts(self.plan(capabilities="containers"), {"brew:colima"}))
@@ -237,6 +291,25 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(calls[0][-1], "--prerequisites-only")
         self.assertEqual(calls[-1][-2:], ["install", "go"])
 
+    def test_skip_is_applied_to_manifest_and_provisioning(self):
+        plan = profiles.resolve(profiles.catalogue(), "personal", ["fullstack"], [], skip=["mise", "atuin"])
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(args)
+            if args[1:3] == ["bundle", "install"]:
+                manifest = Path(args[-1].split("=", 1)[1]).read_text()
+                self.assertNotIn('brew "mise"', manifest)
+                self.assertNotIn('brew "atuin"', manifest)
+                self.assertIn('brew "uv"', manifest)
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch.object(profiles, "native_mac", return_value=True), patch.object(os, "geteuid", return_value=501), \
+                patch.object(profiles, "brew_inventory", return_value=set()), \
+                patch.object(profiles.subprocess, "run", side_effect=run):
+            profiles.install(plan, set())
+        self.assertEqual(len(calls), 2)
+
     def test_minimal_install_does_not_call_runtime_script(self):
         plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], [])
         with patch.object(profiles, "native_mac", return_value=True), patch.object(os, "geteuid", return_value=501), \
@@ -285,6 +358,17 @@ class ExecutionTests(unittest.TestCase):
             self.assertIn("brew:neovim", default.stdout)
             self.assertIn("make stow PACKAGES='zsh git nvim starship atuin lazygit'", default.stdout)
             self.assertIn("bash scripts/install_fzf_git.sh", default.stdout)
+            skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin mise"],
+                                     cwd=repo, env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(skipped.returncode, 0, skipped.stderr)
+            self.assertNotIn("unknown brew:atuin", skipped.stdout)
+            self.assertNotIn("unknown brew:mise", skipped.stdout)
+            self.assertIn("Omitted package requests: brew:atuin, brew:mise", skipped.stdout)
+            self.assertIn("Runtime provisioning skipped: node, python", skipped.stdout)
+            legacy = subprocess.run(["make", "-n", "dev", "SKIP=mise"], cwd=repo, env=env,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(legacy.returncode, 0)
+            self.assertIn("SKIP is supported by", legacy.stderr)
 
 
 if __name__ == "__main__":

@@ -87,7 +87,13 @@ make macos
 ```
 
 The plan prints the relevant dotfile command if you chose another editor.
-Terminal/editor and stack overrides are advanced options; the installer
+Terminal/editor and stack overrides are advanced options; for example
+`make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"` omits those
+requests. Repeat the same options for install/check and use the plan's
+filtered configuration command (not the broad default Stow list). Mise
+manages Node, Go and Python; Rustup manages Rust. Skipping mise or rustup
+also omits that manager's runtime provisioning. Homebrew may install
+dependencies, and skipping never removes existing tools. The installer
 never replaces existing settings or uninstalls software. AI, containers and
 virtualization remain opt-in; Xcode and account/SDK onboarding are manual.
 The specialized `PROFILES=minimal` is for utility/service hosts, not the
@@ -156,20 +162,28 @@ options with plan and apply:
 | Option | Effect |
 |---|---|
 | `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only; keep text input and Dock behavior |
+| `MACOS_SKIP="dock text"` | Preserve selected groups, overriding their defaults and explicit flags. Groups: finder, text, keyboard, dock, trackpad, screenshots |
 | `KEY_REPEAT=fast` | Fast repeat; disables press-and-hold accent entry, so opt in only if wanted |
 | `TRACKPAD_GESTURES=1` | Tap-to-click and three-finger drag; verify accessibility/gesture needs |
 | `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
 | `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true` | Explicit Dock geometry; otherwise preserve current choices |
 | `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
-| `SCREENSHOT_TARGET=file` or `clipboard` | Explicit destination; file fallback to ~/Screenshots; verify Screenshot Options |
-| `RELOAD_UI=1` | Reload Finder/Dock after changes; otherwise log out/in later if needed |
+| `SCREENSHOT_TARGET=file` or `clipboard` | Explicit destination; only file mode changes the folder to ~/Screenshots; clipboard preserves the file location; verify Screenshot Options |
+| `RELOAD_UI=1` | Reload only affected Finder/Dock after changes; otherwise log out/in later if needed |
 
 For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
 previews the mobile-oriented Dock with the selected installed editor and SDK app.
+The optional Dock uses the same profile resolver and honors `SKIP`; repeat
+your package selection when previewing it. It only pins installed known
+applications (Apple Terminal is the fallback for an existing terminal choice;
+manually pin another preferred terminal). Default Dock pins remain untouched.
 
 Before writes, the script exports affected preference domains into a private
 directory under `${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos` and records
-domains that did not exist. A failed backup prevents preference writes. Retain
+domains that did not exist. Backups must be valid property lists; a failed
+backup prevents preference writes. Only domains affected by the selected
+settings are backed up; if all groups are skipped, no settings backup or
+preference writes are needed. Retain
 this local backup (do not commit or share it); to recover, prefer changing only
 the affected settings in System Settings, or inspect and explicitly run
 `defaults import DOMAIN PATH_TO_BACKUP_PLIST` for a saved domain. Importing an

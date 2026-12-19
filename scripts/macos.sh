@@ -26,6 +26,11 @@ DEV_EDITOR=${DEV_EDITOR:-auto}
 PROFILE=${PROFILE:-personal}
 PROFILES=${PROFILES:-developer}
 CAPABILITIES=${CAPABILITIES:-}
+SKIP=${SKIP:-}
+MACOS_SKIP=${MACOS_SKIP:-}
+# Match the same space-separated selector convention as the package plan.
+MACOS_SKIP=${MACOS_SKIP//$'\t'/ }
+MACOS_SKIP=${MACOS_SKIP//$'\n'/ }
 
 invalid() { echo "Invalid setting: $1" >&2; exit 2; }
 case "$MACOS_SETTINGS" in developer|basic) ;; *) invalid MACOS_SETTINGS;; esac
@@ -45,6 +50,15 @@ for flag in "$CURATED_DOCK" "$HOT_CORNERS" "$TRACKPAD_GESTURES" "$RELOAD_UI"; do
   case "$flag" in 0|1) ;; *) invalid "boolean option (must be 0 or 1)";; esac
 done
 
+# Validate preference groups before even considering a backup or write.
+read -r -a skip_groups <<< "$MACOS_SKIP"
+if [[ -n ${skip_groups[0]:-} ]]; then
+  for group in "${skip_groups[@]}"; do
+    case "$group" in finder|text|keyboard|dock|trackpad|screenshots) ;; *) invalid "MACOS_SKIP=$group";; esac
+  done
+fi
+enabled() { [[ " $MACOS_SKIP " != *" $1 "* ]]; }
+
 if [[ $mode == apply ]]; then
   [[ "$(uname -s)" == Darwin && $EUID != 0 ]] || {
     echo "Apply only in the intended non-root macOS user session." >&2; exit 1;
@@ -59,24 +73,72 @@ run() {
   fi
 }
 
-# Back up the domains before changing any preferences, not after each change.
-domains=(NSGlobalDomain com.apple.finder)
-if [[ $MACOS_SETTINGS == developer || $DOCK_SIZE != preserve || $DOCK_POSITION != preserve ||
-      $DOCK_AUTOHIDE != preserve || $HOT_CORNERS == 1 || $CURATED_DOCK == 1 ]]; then
-  domains+=(com.apple.dock)
+# Curated Dock selection: use the same resolved packages and manual SDK choices
+# as the software plan, then consider only installed application paths.
+dock_paths=()
+select_first_app() {
+  local app
+  for app in "$@"; do
+    if [[ -d "$app" ]]; then dock_paths+=("$app"); return 0; fi
+  done
+  return 0
+}
+select_curated_dock() {
+  dock_paths=()
+  select_first_app "/System/Applications/Apps.app" "/System/Applications/Launchpad.app" "/Applications/Launchpad.app"
+  select_first_app "/Applications/Safari.app" "/System/Applications/Safari.app" \
+    "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
+  case " $dock_selection " in
+    *" seyal "*) select_first_app "/Applications/Seyal.app" "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app";;
+    *) select_first_app "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app";;
+  esac
+  if [[ " $dock_selection " == *" vscode "* ]]; then select_first_app "/Applications/Visual Studio Code.app"; fi
+  if [[ " $dock_selection " == *" ios "* ]]; then select_first_app "/Applications/Xcode.app"; fi
+  if [[ " $dock_selection " == *" android "* ]]; then select_first_app "/Applications/Android Studio.app"; fi
+}
+# End curated Dock selection
+
+# Compute the effective preference groups once. A skipped group overrides
+# both the recommended values and any explicit options in that group.
+finder=0; text_input=0; keyboard=0; repeat=0; dock=0; gestures=0; screenshot=0; pins=0
+if enabled finder; then finder=1; fi
+if [[ $MACOS_SETTINGS == developer ]] && enabled text; then text_input=1; fi
+if [[ $MACOS_SETTINGS == developer ]] && enabled keyboard; then keyboard=1; fi
+if [[ $KEY_REPEAT == fast ]] && enabled keyboard; then repeat=1; fi
+if enabled dock && [[ $MACOS_SETTINGS == developer || $DOCK_SIZE != preserve || $DOCK_POSITION != preserve ||
+                     $DOCK_AUTOHIDE != preserve || $HOT_CORNERS == 1 ]]; then
+  dock=1
 fi
-if [[ $TRACKPAD_GESTURES == 1 ]]; then
-  domains+=(com.apple.driver.AppleBluetoothMultitouch.trackpad com.apple.AppleMultitouchTrackpad)
+if [[ $TRACKPAD_GESTURES == 1 ]] && enabled trackpad; then gestures=1; fi
+if [[ $SCREENSHOT_TARGET != preserve ]] && enabled screenshots; then screenshot=1; fi
+if [[ $CURATED_DOCK == 1 ]] && enabled dock; then
+  # Validate all package selectors and compute the entire installed app list
+  # before touching any preferences. No inventory or package installation.
+  if [[ "$(uname -s)" == Darwin ]] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+    echo "Install Command Line Tools before previewing the curated Dock (Python is required)." >&2
+    exit 1
+  fi
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+  dock_selection=$(PROFILE="$PROFILE" PROFILES="$PROFILES" CAPABILITIES="$CAPABILITIES" SKIP="$SKIP" \
+    DEV_TERMINAL="$DEV_TERMINAL" DEV_EDITOR="$DEV_EDITOR" python3 -B "$script_dir/profiles.py" dock-selection)
+  select_curated_dock
+  if [[ -n ${dock_paths[0]:-} ]]; then pins=1; dock=1; fi
 fi
-if [[ $SCREENSHOT_TARGET != preserve ]]; then
-  domains+=(com.apple.screencapture)
-fi
+
+# Back up only the domains that can be changed by this invocation.
+domains=()
+if (( finder || text_input || keyboard || repeat || gestures )); then domains+=(NSGlobalDomain); fi
+if (( finder )); then domains+=(com.apple.finder); fi
+if (( dock )); then domains+=(com.apple.dock); fi
+if (( gestures )); then domains+=(com.apple.driver.AppleBluetoothMultitouch.trackpad com.apple.AppleMultitouchTrackpad); fi
+if (( screenshot )); then domains+=(com.apple.screencapture); fi
 
 # Backup helper: only a confirmed absent domain may be skipped.
 backup_domain() {
   local domain="$1" error_file="$backup/.read-error"
   if LC_ALL=C defaults read "$domain" >/dev/null 2>"$error_file"; then
-    if ! defaults export "$domain" "$backup/$domain.plist" || [[ ! -s "$backup/$domain.plist" ]]; then
+    if ! defaults export "$domain" "$backup/$domain.plist" || [[ ! -s "$backup/$domain.plist" ]] ||
+       ! plutil -lint "$backup/$domain.plist" >/dev/null; then
       echo "Could not back up $domain; no preference writes attempted." >&2
       return 1
     fi
@@ -92,8 +154,13 @@ backup_domain() {
 
 if [[ $mode == plan ]]; then
   echo "==> Preview ($MACOS_SETTINGS). No preferences, files, or services changed."
-  echo "  Back up these preference domains before apply: ${domains[*]}"
-else
+  echo "  Excluded preference groups: ${MACOS_SKIP:-none}"
+  if [[ -n ${domains[0]:-} ]]; then
+    echo "  Back up these preference domains before apply: ${domains[*]}"
+  else
+    echo "  No preference domains selected."
+  fi
+elif [[ -n ${domains[0]:-} ]]; then
   umask 077
   state="${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos"
   [[ $state == /* ]] || { echo "Settings backup location must be absolute." >&2; exit 1; }
@@ -102,32 +169,40 @@ else
   for domain in "${domains[@]}"; do backup_domain "$domain"; done
   echo "Previous preference domains saved privately to $backup"
   trap 'echo "Settings apply stopped; review partial changes and backup: $backup" >&2' ERR
+else
+  echo "No preference changes selected."
 fi
 
-echo "==> Common Finder preferences"
-run defaults write NSGlobalDomain AppleShowAllExtensions -bool true
-run defaults write com.apple.finder FXEnableExtensionChangeWarning -bool true
-run defaults write com.apple.finder ShowPathbar -bool true
-run defaults write com.apple.finder ShowStatusBar -bool true
+if (( finder )); then
+  echo "==> Common Finder preferences"
+  run defaults write NSGlobalDomain AppleShowAllExtensions -bool true
+  run defaults write com.apple.finder FXEnableExtensionChangeWarning -bool true
+  run defaults write com.apple.finder ShowPathbar -bool true
+  run defaults write com.apple.finder ShowStatusBar -bool true
+  if [[ $MACOS_SETTINGS == developer ]]; then
+    run defaults write com.apple.finder FXPreferredViewStyle -string Nlsv
+    run defaults write com.apple.finder _FXSortFoldersFirst -bool true
+    run defaults write com.apple.finder FXDefaultSearchScope -string SCcf
+  fi
+fi
 
-if [[ $MACOS_SETTINGS == developer ]]; then
+if (( text_input )); then
   echo "==> Developer text input (straight punctuation, no automatic code correction)"
   run defaults write NSGlobalDomain NSAutomaticCapitalizationEnabled -bool false
   run defaults write NSGlobalDomain NSAutomaticQuoteSubstitutionEnabled -bool false
   run defaults write NSGlobalDomain NSAutomaticDashSubstitutionEnabled -bool false
   run defaults write NSGlobalDomain NSAutomaticSpellingCorrectionEnabled -bool false
   run defaults write NSGlobalDomain NSAutomaticPeriodSubstitutionEnabled -bool false
-  run defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
-  echo "==> Developer Finder and desktop navigation"
-  run defaults write com.apple.finder FXPreferredViewStyle -string Nlsv
-  run defaults write com.apple.finder _FXSortFoldersFirst -bool true
-  run defaults write com.apple.finder FXDefaultSearchScope -string SCcf
+fi
+if (( keyboard )); then run defaults write NSGlobalDomain AppleKeyboardUIMode -int 3; fi
+if enabled dock && [[ $MACOS_SETTINGS == developer ]]; then
+  echo "==> Developer Dock and desktop navigation"
   run defaults write com.apple.dock show-recents -bool false
   run defaults write com.apple.dock mru-spaces -bool false
   run defaults write com.apple.dock show-process-indicators -bool true
 fi
 
-if [[ $KEY_REPEAT == fast ]]; then
+if (( repeat )); then
   # Explicit because disabling press-and-hold also disables accent entry.
   echo "==> Optional fast key repeat"
   run defaults write NSGlobalDomain ApplePressAndHoldEnabled -bool false
@@ -135,7 +210,7 @@ if [[ $KEY_REPEAT == fast ]]; then
   run defaults write NSGlobalDomain InitialKeyRepeat -int 15
 fi
 
-if [[ $TRACKPAD_GESTURES == 1 ]]; then
+if (( gestures )); then
   echo "==> Optional trackpad gestures"
   run defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad Clicking -bool true
   run defaults write NSGlobalDomain com.apple.mouse.tapBehavior -int 1
@@ -143,78 +218,40 @@ if [[ $TRACKPAD_GESTURES == 1 ]]; then
   run defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad TrackpadThreeFingerDrag -bool true
 fi
 
-if [[ $DOCK_SIZE != preserve ]]; then run defaults write com.apple.dock tilesize -int "$DOCK_SIZE"; fi
-if [[ $DOCK_POSITION != preserve ]]; then run defaults write com.apple.dock orientation -string "$DOCK_POSITION"; fi
-if [[ $DOCK_AUTOHIDE != preserve ]]; then run defaults write com.apple.dock autohide -bool "$DOCK_AUTOHIDE"; fi
+if enabled dock && [[ $DOCK_SIZE != preserve ]]; then run defaults write com.apple.dock tilesize -int "$DOCK_SIZE"; fi
+if enabled dock && [[ $DOCK_POSITION != preserve ]]; then run defaults write com.apple.dock orientation -string "$DOCK_POSITION"; fi
+if enabled dock && [[ $DOCK_AUTOHIDE != preserve ]]; then run defaults write com.apple.dock autohide -bool "$DOCK_AUTOHIDE"; fi
 
-# Curated Dock selection: installed apps only, explicit persona/editor choices.
-dock_paths=()
-select_first_app() {
-  local app
-  for app in "$@"; do
-    if [[ -d "$app" ]]; then dock_paths+=("$app"); return 0; fi
-  done
-  return 0
-}
-select_curated_dock() {
-  dock_paths=()
-  select_first_app "/System/Applications/Apps.app" "/System/Applications/Launchpad.app" "/Applications/Launchpad.app"
-  select_first_app "/Applications/Safari.app" "/System/Applications/Safari.app" \
-    "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
-  if [[ $DEV_TERMINAL == seyal || ( $DEV_TERMINAL == auto && $PROFILE != work && $PROFILES != minimal ) ]]; then
-    select_first_app "/Applications/Seyal.app" "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app"
-  else
-    select_first_app "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app"
-  fi
-  if [[ $DEV_EDITOR == vscode || " $CAPABILITIES " == *" vscode "* ]]; then
-    select_first_app "/Applications/Visual Studio Code.app"
-  fi
-  if [[ " $PROFILES " == *" mobile "* ]]; then
-    # Default mobile persona recommends both native SDKs and Flutter.
-    # Explicit selections of platforms replace those recommendations.
-    if [[ " $CAPABILITIES " != *" ios "* && " $CAPABILITIES " != *" android "* &&
-          " $CAPABILITIES " != *" flutter "* ]]; then
-      select_first_app "/Applications/Xcode.app"
-      select_first_app "/Applications/Android Studio.app"
-    else
-      if [[ " $CAPABILITIES " == *" ios "* ]]; then select_first_app "/Applications/Xcode.app"; fi
-      if [[ " $CAPABILITIES " == *" android "* ]]; then select_first_app "/Applications/Android Studio.app"; fi
-    fi
-  fi
-}
-# End curated Dock selection
-
-if [[ $CURATED_DOCK == 1 ]]; then
+if (( pins )); then
   echo "==> Optional curated Dock (replaces pinned apps; previous Dock backed up)"
-  select_curated_dock
-  if [[ -n ${dock_paths[0]:-} ]]; then
-    run defaults write com.apple.dock persistent-apps -array
-    for app in "${dock_paths[@]}"; do
-      run defaults write com.apple.dock persistent-apps -array-add \
-        "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${app}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
-    done
-  else
-    echo "  No known app paths present; preserve existing pins. On macOS, preview again after installing."
-  fi
+  tiles=()
+  for app in "${dock_paths[@]}"; do
+    tiles+=("<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${app}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>")
+  done
+  # Replace once, rather than clearing then appending one tile at a time.
+  run defaults write com.apple.dock persistent-apps -array "${tiles[@]}"
+elif [[ $CURATED_DOCK == 1 ]] && enabled dock; then
+  echo "  No known app paths present; preserve existing pins. On macOS, preview again after installing."
 fi
-if [[ $HOT_CORNERS == 1 ]]; then
+if enabled dock && [[ $HOT_CORNERS == 1 ]]; then
   # Shift + bottom-right shows desktop. Other hot corners are untouched.
   run defaults write com.apple.dock wvous-br-corner -int 4
   run defaults write com.apple.dock wvous-br-modifier -int 131072
 fi
 
-if [[ $SCREENSHOT_TARGET != preserve ]]; then
+if (( screenshot )); then
   echo "==> Optional screenshot destination: $SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
-  run mkdir -p "${HOME}/Screenshots"
-  run defaults write com.apple.screencapture location -string "${HOME}/Screenshots"
+  if [[ $SCREENSHOT_TARGET == file ]]; then
+    run mkdir -p "${HOME}/Screenshots"
+    run defaults write com.apple.screencapture location -string "${HOME}/Screenshots"
+  fi
   run defaults write com.apple.screencapture target -string "$SCREENSHOT_TARGET"
   run defaults write com.apple.screencapture target-screenshot -string "$SCREENSHOT_TARGET"
 fi
 
 if [[ $RELOAD_UI == 1 ]]; then
-  if [[ $mode == plan ]]; then echo "  Reload the current user's Finder and Dock after changes."
-  else killall Finder Dock 2>/dev/null || true
-  fi
+  if (( finder )); then run killall Finder || true; fi
+  if (( dock )); then run killall Dock || true; fi
 fi
 
 echo "==> Preserved by default: appearance, accent entry/repeat speed, accessibility gestures,"

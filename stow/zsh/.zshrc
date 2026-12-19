@@ -56,7 +56,12 @@ else
 fi
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'   # case-insensitive
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"  # colored entries
-zstyle ':completion:*' menu no                            # fzf-tab owns the menu
+if [[ $OSTYPE == darwin* ]] && { (( ! $+commands[fzf] )) ||
+    [[ ! -r "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh" ]]; }; then
+  zstyle ':completion:*' menu select                       # native completion without fzf-tab
+else
+  zstyle ':completion:*' menu no                           # fzf-tab owns the menu
+fi
 if [[ $OSTYPE == darwin* ]]; then
   zstyle ':completion:*:descriptions' format '[%d]'
   zstyle ':completion:*:git-switch:*' sort false

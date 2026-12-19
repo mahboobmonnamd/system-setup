@@ -35,6 +35,10 @@ Advanced overrides are optional: `PROFILES=backend CAPABILITIES=go` replaces
 Python; `PROFILES=mobile CAPABILITIES=ios` replaces the broad mobile stack;
 `PROFILES=cloud CAPABILITIES=gcp` replaces AWS. You can combine personas.
 `DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep your existing choices.
+Skip exceptions with `SKIP="atuin libpq"` on plan/install/check; this
+omits top-level requests, never uninstalls. Follow the filtered configuration
+command displayed by the plan. Mise manages Node, Go and Python; Rustup
+manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a
 special utility/service-host option.
 See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles).

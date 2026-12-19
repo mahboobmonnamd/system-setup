@@ -239,6 +239,46 @@ approval. Personal container choice is OrbStack, not Colima. Seyal uses the
 same explicitly trusted project cask as legacy bootstrap; review its source
 and keep system Gatekeeper enabled.
 
+### Skip exceptions to the curated toolset
+
+For example, a full-stack developer who already uses another history tool
+and does not need PostgreSQL clients:
+
+```sh
+make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+make install PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+```
+
+- `SKIP` accepts space-separated reviewed module or capability IDs (e.g.
+  `python`, `ios`, `iac`, `ai`) and unambiguous package names
+  (`atuin`, `android-studio`) or exact plan identities (`brew:uv`,
+  `cask:android-studio`). Module IDs take precedence; use exact package
+  identities for package-only omission. `make profiles` lists module IDs.
+  Known but unselected entries are no-ops; unknown/ambiguous entries fail
+  before install. Exclusions win over inherited and explicit selections.
+- Mise remains the runtime manager for Node, Go and Python; Rustup for Rust.
+  Skip a language to omit that language and its module. A shared manager stays
+  if another selected language needs it. `SKIP=mise` omits mise and all
+  selected mise-managed runtime provisioning; `SKIP=rustup` omits Rust
+  provisioning. A skipped manager will not be invoked even if installed.
+- Follow the plan's filtered Stow command, not the broad `make stow` default:
+  excluded Neovim/delta/Git/secret guard dependencies prevent recommending the
+  related Git config; skipping delta also omits the delta-dependent LazyGit
+  configuration. `SKIP=fzf-git` omits that explicit helper step.
+  Skipping packages does not deactivate existing plugins, change configuration
+  or remove any software.
+- This filters top-level requests only; Homebrew may still install a skipped
+  package as a dependency. Command Line Tools/Homebrew prerequisites are not
+  package selections. Legacy targets (`make dev`, `make personal`,
+  `make work`, `make dotfiles`, etc.) retain their independent workflows
+  and reject a nonempty `SKIP` rather than silently ignoring it. Use the
+  selective plan/install/check targets.
+- For optional curated Dock pinning, repeat the same selectors with
+  `make macos-plan CURATED_DOCK=1 ...`. Use `MACOS_SKIP="dock text"`
+  with macOS preview/apply to preserve preference groups independently.
+  See [macOS preferences](../README.md#curated-macos-preferences).
+
 ### Specialized utility or service host (optional)
 
 `PROFILES=minimal` is intentionally not a developer persona; it uses the

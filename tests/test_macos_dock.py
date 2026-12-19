@@ -49,9 +49,36 @@ class SettingsPlanTests(unittest.TestCase):
                     "wvous-br-corner -int 4", "screencapture target -string file"):
             self.assertIn(key, r.stdout)
 
+    def test_skip_settings_groups_overrides_even_opt_in_and_narrows_backups(self):
+        r = self.plan(MACOS_SKIP="dock text keyboard trackpad screenshots", CURATED_DOCK="1",
+                      TRACKPAD_GESTURES="1", KEY_REPEAT="fast", SCREENSHOT_TARGET="file", RELOAD_UI="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Back up these preference domains before apply: NSGlobalDomain com.apple.finder", r.stdout)
+        for key in ("defaults write com.apple.dock", "NSAutomatic", "AppleKeyboardUIMode",
+                    "ApplePressAndHoldEnabled", "TrackpadThreeFingerDrag", "screencapture", "killall Dock"):
+            self.assertNotIn(key, r.stdout)
+        self.assertIn("killall Finder", r.stdout)
+        r = self.plan(MACOS_SKIP="finder text keyboard dock")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("No preference domains selected", r.stdout)
+        self.assertNotIn("defaults write", r.stdout)
+
+    def test_clipboard_does_not_change_file_destination(self):
+        r = self.plan(SCREENSHOT_TARGET="clipboard")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("screencapture target -string clipboard", r.stdout)
+        self.assertNotIn("screencapture location", r.stdout)
+        self.assertNotIn("mkdir -p", r.stdout)
+
+    def test_invalid_dock_selection_fails_before_preference_changes(self):
+        r = self.plan(CURATED_DOCK="1", SKIP="typo")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Unknown or ambiguous SKIP", r.stderr)
+        self.assertNotIn("defaults write", r.stdout)
+
     def test_invalid_options_fail_before_plan_or_apply(self):
         for option in ({"DOCK_SIZE": "008"}, {"DOCK_SIZE": "999"}, {"RELOAD_UI": "yes"},
-                       {"MACOS_SETTINGS": "unknown"}, {"SCREENSHOT_TARGET": "bad"}):
+                       {"MACOS_SETTINGS": "unknown"}, {"SCREENSHOT_TARGET": "bad"}, {"MACOS_SKIP": "typo"}):
             with self.subTest(option=option):
                 r = self.plan(**option)
                 self.assertNotEqual(r.returncode, 0)
@@ -70,12 +97,16 @@ class CuratedDockTests(unittest.TestCase):
                 (root / path.lstrip("/")).mkdir(parents=True)
             block = block.replace('"/System/', f'"{root}/System/')
             block = block.replace('"/Applications/', f'"{root}/Applications/')
+            env = {"HOME": temp, "PATH": "/usr/bin:/bin", "PROFILE": "personal",
+                   "PROFILES": "developer", "CAPABILITIES": "", "DEV_TERMINAL": "auto", "DEV_EDITOR": "auto",
+                   **options}
+            selected = subprocess.run(
+                ["python3", "-B", str(ROOT / "scripts/profiles.py"), "dock-selection"],
+                env=env, capture_output=True, text=True, check=True).stdout.strip()
             result = subprocess.run(
                 ["bash", "-c", "set -euo pipefail\n" + block +
                  '\nselect_curated_dock\nif [[ -n ${dock_paths[0]:-} ]]; then printf "%s\\n" "${dock_paths[@]}"; fi'],
-                env={"HOME": temp, "PATH": "/usr/bin:/bin", "PROFILE": "personal",
-                     "PROFILES": "developer", "CAPABILITIES": "", "DEV_TERMINAL": "auto", "DEV_EDITOR": "auto",
-                     **options}, capture_output=True, text=True, check=True)
+                env={**env, "dock_selection": selected}, capture_output=True, text=True, check=True)
             return result.stdout.replace(temp, "").splitlines()
 
     def test_default_persona_pins_terminal_and_browser_not_personal_services(self):
@@ -95,6 +126,9 @@ class CuratedDockTests(unittest.TestCase):
         self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="ios"), paths[:2])
         self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="android"), [paths[0], paths[2]])
         self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="flutter"), paths[:1])
+        self.assertEqual(self.select(paths, PROFILES="mobile", SKIP="ios android"), paths[:1])
+        self.assertEqual(self.select(paths, CAPABILITIES="android"), [paths[0], paths[2]])
+        self.assertEqual(self.select(paths, PROFILES="mobile", SKIP="seyal"), paths[1:])
         self.assertEqual(self.select(paths), paths[:1])
 
     def test_no_app_paths_selects_nothing(self):
@@ -109,6 +143,9 @@ class BackupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             fake = r'''
+plutil() {
+  [[ $BEHAVIOR != invalid-plist ]]
+}
 defaults() {
   case "$1" in
     read)
@@ -138,7 +175,7 @@ defaults() {
         self.assertEqual(files["absent-domains.txt"], "fixture\n")
 
     def test_backup_failure_cannot_proceed_to_mutation(self):
-        for case in ("denied", "export-failure"):
+        for case in ("denied", "export-failure", "invalid-plist"):
             result, _ = self.backup(case)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("backup complete", result.stdout)
