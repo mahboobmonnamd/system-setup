@@ -62,15 +62,15 @@
 <section>
 <h2 id="selectors">Git selectors</h2>
 <table class="bind-table"><thead><tr><th>Keys</th><th>Picker</th><th>Type first</th></tr></thead><tbody>
-<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>b</kbd></td><td>Branches</td><td><code>git switch</code> + Space<br><small>Select a local branch (remote branches are also listed).</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>b</kbd></td><td>Branches</td><td><code>git switch</code> + Space<br><small>Select a local branch; Alt+A lists remotes too.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>h</kbd></td><td>Commit hashes</td><td><code>git show</code> + Space<br><small>Inspect a commit.</small></td></tr>
-<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>f</kbd></td><td>Changed files</td><td><code>git diff --</code> + Space<br><small>Insert changed file paths.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>f</kbd></td><td>Files</td><td><code>git diff --</code> + Space<br><small>Pick tracked, changed or untracked files.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>w</kbd></td><td>Worktrees</td><td><code>cd</code> + Space<br><small>Jump to a Git worktree.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>s</kbd></td><td>Stashes</td><td><code>git stash show -p</code> + Space<br><small>Inspect a stash without applying it.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>t</kbd></td><td>Tags</td><td><code>git show</code> + Space<br><small>Inspect a tagged revision.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>r</kbd></td><td>Remotes</td><td><code>git fetch</code> + Space<br><small>Fetch a selected remote.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>l</kbd></td><td>Reflogs</td><td><code>git show</code> + Space<br><small>Inspect a recent recorded commit.</small></td></tr>
-<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>e</kbd></td><td>All refs</td><td><code>git log</code> + Space<br><small>Browse refs (branches, tags and other refs).</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>e</kbd></td><td>All refs</td><td><code>git log</code> + Space<br><small>Browse refs; Alt+A adds remote refs.</small></td></tr>
 <tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>?</kbd></td><td>Help</td><td>Show the available shortcuts.</td></tr>
 </tbody></table>
 <p>Ctrl+G also accepts Ctrl+letter (except ?).</p>
@@ -83,6 +83,11 @@
 <tr data-bind-row><td><kbd>Alt+E</kbd></td><td>Open selected files in your editor (file picker).</td></tr>
 <tr data-bind-row><td><kbd>Ctrl+O</kbd></td><td>Open in browser where the picker supports it.</td></tr>
 <tr data-bind-row><td><kbd>Esc</kbd></td><td>Cancel the picker.</td></tr>
+<tr data-bind-row><td><kbd>Alt+A</kbd></td><td>Branches / hashes / refs: show all, including remote refs where relevant.</td></tr>
+<tr data-bind-row><td><kbd>Alt+Enter</kbd></td><td>Branches / refs: accept without remote prefix (use for remote branch to switch locally).</td></tr>
+<tr data-bind-row><td><kbd>Alt+H</kbd></td><td>Branches: list that branch's commits.</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+D</kbd> / <kbd>Alt+F</kbd></td><td>Hashes: inspect diff / list files.</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+S</kbd> / <kbd>Alt+R</kbd></td><td>Hashes: toggle sort / raw selection; Ctrl+S may be intercepted by terminal flow control.</td></tr>
 </tbody></table>
 <p><strong>Caution:</strong> Ctrl+X in the stash or worktree picker drops the selected stash or removes the worktree immediately. It is not a selection shortcut. Use plain s after Ctrl+G to avoid terminal flow-control conflicts with Ctrl+S.</p>
 </section>

@@ -29,7 +29,7 @@ It starts with a progressive path and points to each tool's built-in help.
 | `k` / `kcc` / `kgp` | kubecolor kubectl / current-context / get pods |
 | `tldr <cmd>` | community cheatsheet for any command |
 | `reload` | apply shell config edits |
-| `Ctrl-G b / h / f` | fzf-pick git branches / hashes / changed files into the command line (Mac) |
+| `Ctrl-G b / h / f` | fzf-pick git branches / hashes / tracked, changed or untracked files into the command line (Mac) |
 | `git switch` + space, then Ctrl-G b | choose a branch; Enter inserts it, Enter again runs the command |
 | `gpr` / `gundo` | create PR with gh / soft-undo last commit(s) |
 | `obs` / `odaily` / `ocd` / `obsync` | open vault / today’s note / jump to vault / backup vault |

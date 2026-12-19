@@ -952,7 +952,7 @@ esac
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
         self.assertEqual([line for line in manifest if line.startswith(('tap ', 'brew ', 'cask '))],
-                         ['tap "seyal-org/tap"', 'cask "seyal"'])
+                         ['tap "seyal-org/tap"', 'cask "seyal-org/tap/seyal", trusted: true'])
         self.assertNotIn("lock-my-keyboard", "\\n".join(manifest))
         self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"',
                       (ROOT / "brew/Brewfile.personal").read_text())
@@ -1117,16 +1117,15 @@ esac
         self.assertEqual(receive(data).returncode, 0)
         self.assertFalse(path.exists())
 
-    def test_relay_clipboard_reads_raw_png_and_allows_text_only_sentinel(self):
+    def test_explicit_clipboard_import_reads_png_and_rejects_missing_image(self):
         data = devctl.PNG_HEADER + b"synthetic"
         import base64
         with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
                 [], 0, base64.b64encode(data), b"")) as run:
-            self.assertEqual(devctl.clipboard_png(match_materialized=True), data)
-            self.assertIn("dataForType($.NSPasteboardTypePNG)", run.call_args.args[0][-1])
-            self.assertIn("if (true)", run.call_args.args[0][-1])
-            run.return_value.stdout = b"NO_IMAGE\n"
-            self.assertIsNone(devctl.clipboard_png(match_materialized=True))
+            self.assertEqual(devctl.clipboard_png(), data)
+            self.assertIn("NSBitmapImageFileTypePNG", run.call_args.args[0][-1])
+            self.assertIn("changeCount", run.call_args.args[0][-1])
+            run.return_value.returncode = 1
             with self.assertRaises(devctl.HostError):
                 devctl.clipboard_png()
 

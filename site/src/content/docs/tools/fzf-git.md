@@ -12,15 +12,15 @@ Print this page with Cmd+P, or open the compact offline sheet via `make guide` o
 
 | After Ctrl+G | Picker | Try typing first |
 |---|---|---|
-| `b` | Branches | `git switch` + space — Select a local branch (remote branches are also listed). |
+| `b` | Branches | `git switch` + space — Select a local branch; Alt+A lists remote branches too. |
 | `h` | Commit hashes | `git show` + space — Inspect a commit. |
-| `f` | Changed files | `git diff --` + space — Insert changed file paths. |
+| `f` | Files | `git diff --` + space — Pick tracked, changed or untracked files. |
 | `w` | Worktrees | `cd` + space — Jump to a Git worktree. |
 | `s` | Stashes | `git stash show -p` + space — Inspect a stash without applying it. |
 | `t` | Tags | `git show` + space — Inspect a tagged revision. |
 | `r` | Remotes | `git fetch` + space — Fetch a selected remote. |
 | `l` | Reflogs | `git show` + space — Inspect a recent recorded commit. |
-| `e` | All refs | `git log` + space — Browse refs (branches, tags and other refs). |
+| `e` | All refs | `git log` + space — Browse refs; Alt+A adds remote refs. |
 | `?` | Help | Show the available shortcuts. |
 
 The letter may also be pressed with Ctrl held (except ?).
@@ -35,6 +35,11 @@ The letter may also be pressed with Ctrl held (except ?).
 | Alt+E | Open selected files in your editor (file picker). |
 | Ctrl+O | Open in browser where the picker supports it. |
 | Esc | Cancel the picker. |
+| Alt+A | Branches / hashes / refs: show all, including remote refs where relevant. |
+| Alt+Enter | Branches / refs: accept without remote prefix (use for a remote branch to switch locally). |
+| Alt+H | Branches: list that branch's commits. |
+| Ctrl+D / Alt+F | Hashes: inspect diff / list files. |
+| Ctrl+S / Alt+R | Hashes: toggle sort / raw selection; Ctrl+S may be intercepted by terminal flow control. |
 
 **Caution:** Ctrl+X in the stash or worktree picker drops the selected stash or removes the worktree immediately. It is not a selection shortcut. Use plain s after Ctrl+G to avoid terminal flow-control conflicts with Ctrl+S.
 

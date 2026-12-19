@@ -61,6 +61,8 @@ On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](h
 
 ## 2. Install Mac tools and settings
 
+The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
+
 Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
 
 ```sh

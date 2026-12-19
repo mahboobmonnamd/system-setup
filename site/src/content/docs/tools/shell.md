@@ -48,7 +48,7 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 | `Ctrl`+`P` / `Ctrl`+`N` | Same prefix-aware history backward / forward                    |
 | `Ctrl`+`G` then `Ctrl`+`B` | Insert git branch (fzf-git)                                     |
 | `Ctrl`+`G` then `Ctrl`+`H` | Insert commit hash                                              |
-| `Ctrl`+`G` then `Ctrl`+`F` | Insert changed file path                                        |
+| `Ctrl`+`G` then `Ctrl`+`F` | Insert tracked / changed / untracked file path                                        |
 | `Ctrl`+`G` then `s` | Insert stash                                                    |
 | `gst` / `gco` / `glog` | status / checkout / pretty log                                  |
 | `git switch` + space, then `Ctrl`+`G` `b` | Pick a branch, Enter to insert, Enter to run |

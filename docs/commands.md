@@ -58,7 +58,7 @@ When a running guest has pending updates or you are unsure of its readiness, **d
 | File manager | `y` | Linux / optional Mac | [yazi](guide/yazi.html) |
 | Neovim | `nvim` | Shell | [Neovim](guide/nvim.html) |
 
-[All terminal cheat sheets](guide/) · [Git identities](guide/git.html) · [Terminal clipboard](operating-guide.html#terminal-clipboard)
+[All terminal cheat sheets](guide/) · [Git identities](guide/git.html) · [Terminal clipboard](operating-guide.html#clipboard-and-image-import)
 
 ## Install, update & backup
 

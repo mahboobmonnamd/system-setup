@@ -81,7 +81,7 @@ class CapabilityTests(unittest.TestCase):
                       (ROOT / "scripts/devctl").read_text())
         self.assertIn('"$assets/agent-capabilities.sh" /usr/local/bin/agent-capabilities',
                       (ROOT / "vm/provision.sh").read_text())
-        self.assertNotIn("agent-capabilities", (ROOT / "scripts/host_config.sh").read_text())
+        self.assertFalse((ROOT / "scripts/host_config.sh").exists())
 
 
 if __name__ == "__main__":

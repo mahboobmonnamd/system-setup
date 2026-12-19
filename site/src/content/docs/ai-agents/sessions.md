@@ -31,4 +31,4 @@ Review the [complete sign-in, remote-control and disable instructions](../../ref
 
 To send a screenshot, run `devctl paste-image` to explicitly import the Mac clipboard image and provide the printed guest path to the agent. Automatic terminal clipboard relay is not configured.
 
-See the [screenshot transfer and fallback procedure](../../reference/full/install/#paste-mac-screenshots-into-linux-agents), [Herdr shortcuts](../../tools/herdr/) and [clipboard qualification](../../reference/full/workflow-qualification/#clipboard-isolation).
+See the [screenshot transfer and fallback procedure](../../reference/full/install/#import-a-mac-screenshot-into-linux), [Herdr shortcuts](../../tools/herdr/) and [clipboard qualification](../../reference/full/workflow-qualification/#clipboard-isolation).

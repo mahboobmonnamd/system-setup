@@ -23,6 +23,8 @@ Wait for completion. Confirm `xcode-select -p` and `git --version`. On macOS 26+
 
 ## 2. Install the common tools
 
+The host Brewfile trusts only the named Seyal cask from its third-party tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. This does not disable Gatekeeper.
+
 Use a fresh checkout, or reuse an existing one after inspecting local changes. Confirm the commit is the reviewed revision before running its scripts. Run each step successfully before proceeding; stop if any command fails. For private repositories, authenticate with a scoped credential or register an SSH key first. Never embed a token in a clone URL.
 
 ```sh
