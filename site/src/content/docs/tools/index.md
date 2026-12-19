@@ -16,6 +16,8 @@ A learning path for the host terminal, shell and tools. Seyal is the macOS termi
 
    History `Ctrl`+`R` (atuin) · files `Ctrl`+`T` / directories `Alt`+`C` (fzf) · `z name` · `tldr command`.
 
+   Learn the dedicated [fzf-git shortcut sheet](./fzf-git/) and print it for daily practice.
+
 3. **[Herdr in Lima](./herdr/)**
 
    Enter the guest with `devctl shell` or `devctl reconnect`, then start Herdr there. Press `Ctrl-b ?` for help.
@@ -26,7 +28,7 @@ A learning path for the host terminal, shell and tools. Seyal is the macOS termi
 
 5. **[TUIs, as needed](./lazygit/)**
 
-   Add lazygit, yazi, k9s and lazydocker only when a task calls for them.
+   Use lazygit, k9s and lazydocker when a task calls for them; Yazi is in Lima and optional on macOS.
 
 ## Cheat sheet
 

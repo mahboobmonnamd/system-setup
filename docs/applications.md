@@ -76,9 +76,9 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
-`direnv`, `mise` and similar shell hooks now activate only when the tool is present.
+`mise` and similar shell hooks activate only when the tool is present. On macOS, install `direnv` for projects that require .envrc, and Yazi only if you want a file manager. Zsh plugins come from Homebrew; fzf-git.sh is pinned and checksum-verified during `make shell-tools`. No Zinit is needed. Lima provisioning is unchanged.
 
-Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
+Restored in `make dev` after review: mise, uv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
 
 ## Terminal and editor shortcuts
 

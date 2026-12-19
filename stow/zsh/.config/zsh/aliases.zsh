@@ -53,7 +53,8 @@ fi
 alias gst='git status -sb'
 alias gco='git checkout'
 alias glog="git log --graph --pretty=format:'%C(red)%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit"
-alias gplr='git pull --rebase'
+# Git already configures pull.rebase on the Mac. Keep the guest shortcut.
+[[ $OSTYPE == darwin* ]] || alias gplr='git pull --rebase'
 alias gprune='git remote prune origin'
 alias gbr='git branch --sort=-committerdate'
 alias gcontrib='git shortlog -sn'
@@ -61,9 +62,20 @@ alias gcontrib='git shortlog -sn'
 # --- Kubernetes ------------------------------------------------------------
 # `k` = kubecolor (colored kubectl wrapper, same args). Plain kubectl stays
 # untouched for scripts/pasted commands.
-alias k='kubecolor'
-compdef kubecolor=kubectl 2>/dev/null
-compdef k=kubectl 2>/dev/null
+if [[ $OSTYPE == darwin* ]]; then
+  if (( $+commands[kubecolor] )); then
+    alias k='kubecolor'
+    compdef kubecolor=kubectl 2>/dev/null
+    compdef k=kubectl 2>/dev/null
+  elif (( $+commands[kubectl] )); then
+    alias k='kubectl'
+    compdef k=kubectl 2>/dev/null
+  fi
+else
+  alias k='kubecolor'
+  compdef kubecolor=kubectl 2>/dev/null
+  compdef k=kubectl 2>/dev/null
+fi
 
 # Config / context (who am I talking to?)
 alias kcc='k config current-context'                         # current context name
@@ -92,8 +104,8 @@ alias kex='k exec -it'
 alias reload='exec zsh'                       # apply config edits
 alias zshconfig='$EDITOR ~/.zshrc'
 alias aliasconfig='$EDITOR ~/.config/zsh/aliases.zsh'
-alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
-# Extra git helpers (gco-fzf, gbd-fzf, gpr, gundo, gstats) live in functions.zsh
+[[ $OSTYPE == darwin* ]] || alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
+# Extra git helpers live in functions.zsh; fzf-git provides Mac Git pickers.
 
 # Isolated guest shortcuts (run from the host terminal).
 if [[ $OSTYPE == darwin* ]]; then

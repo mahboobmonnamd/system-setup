@@ -34,7 +34,6 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 | `Ctrl`+`/` | Toggle fzf preview pane                                         |
 | `Tab` | fzf-tab completion picker                                       |
 | `→` | Accept autosuggestion (grey text)                               |
-| `Esc` `Esc` | Prepend `sudo` to current/previous command                      |
 | `Ctrl`+`A` / `Ctrl`+`E` | Start / end of line                                             |
 | `ll` / `la` / `lt` | eza long / all / tree                                           |
 | `..` / `...` / `....` | Up one / two / three directories                                |
@@ -42,7 +41,7 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 | `hr` / `hrr` / `hksv` | Herdr attach (fzf if many) / reload config / stop server        |
 | `json` / `yaml` | Pretty-print with jq / yq                                       |
 | `mkcd dir` | mkdir -p + cd                                                   |
-| `kill_port 3000` | Kill process on a port                                          |
+| `kill_port 3000` | Stop a TCP listener (Mac: TERM by default; `kill_port -9 3000` to force)                                          |
 | `reload` | `exec zsh` — apply config edits                                 |
 | `Ctrl`+`X` `Ctrl`+`E` | Edit current line in `$EDITOR`                                  |
 | `↑` / `↓` | Prefix-aware history (only cycles matching prefix)              |
@@ -50,11 +49,11 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 | `Ctrl`+`G` then `Ctrl`+`B` | Insert git branch (fzf-git)                                     |
 | `Ctrl`+`G` then `Ctrl`+`H` | Insert commit hash                                              |
 | `Ctrl`+`G` then `Ctrl`+`F` | Insert changed file path                                        |
-| `Ctrl`+`G` then `Ctrl`+`S` | Insert stash                                                    |
+| `Ctrl`+`G` then `s` | Insert stash                                                    |
 | `gst` / `gco` / `glog` | status / checkout / pretty log                                  |
-| `gco-fzf` / `gbd-fzf` | Checkout / delete branches via fzf                              |
+| `git switch` + space, then `Ctrl`+`G` `b` | Pick a branch, Enter to insert, Enter to run |
 | `gpr` / `gundo` | Create PR (gh) / soft-undo commit(s)                            |
-| `lg` / `lzd` / `y` / `k` | lazygit / lazydocker / yazi / kubecolor                         |
+| `lg` / `lzd` / `y` / `k` | lazygit / lazydocker / yazi (optional Mac) / kubectl (colored when available)                         |
 | `kcc` / `kgctx` / `kuc` / `kns` | kubectl current-context / list / use-context / set ns           |
 | `kgp` / `kgpa` / `kl` / `klf` | get pods / all-ns / logs / follow                               |
 
@@ -74,7 +73,7 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 
 4.  **Checkout without remembering the branch**
 
-    `gco-fzf` → fuzzy pick → Enter.
+    `git switch` + space → Ctrl+G b → fuzzy pick → Enter to insert → review → Enter to run. With `git checkout`, Tab may suggest files because checkout can also restore paths. Use `git switch` + Tab when choosing a branch. See the [printable fzf-git sheet](../fzf-git/). The fzf-git selectors are installed on Mac; the old `gco-fzf` / `gbd-fzf` helpers remain in the guest only.
 
 ## Reach for this instead
 
@@ -82,12 +81,14 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 - history \| grep … → Ctrl-R
 - ls -la → ll
 - find . -name → fd / Ctrl-T
-- git checkout \<branch\> → gco-fzf
+- git switch + space → Ctrl+G b
 
 ## Drills
 
 - Jump to this repo with `z system-setup` (or a shorter fragment). No tab-completing a long path.
 - Find any past `brew` or `make` command with `Ctrl`+`R` and re-run it. Type 2–3 distinctive chars, not the whole line.
 - From anywhere, insert a nested file path into `bat ` using only `Ctrl`+`T`. Preview should show bat on the right.
+
+Mac plugins are installed with `make shell-tools`, then sourced locally; no Zinit. Linux retains its existing provisioning.
 
 Config: `stow/zsh/.config/zsh/{aliases,exports,functions,fzf,plugins}.zsh` · local: `env.local.zsh`

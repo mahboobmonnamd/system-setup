@@ -32,7 +32,7 @@ help:
 	@echo ""
 	@echo "Optional host setup"
 	@echo "make dotfiles     install shell tools and link dotfiles"
-	@echo "make shell-tools  only the shell tools in brew/Brewfile.shell"
+	@echo "make shell-tools  install shell tools and the pinned fzf-git script"
 	@echo "make personal     applications for the personal Mac (includes OrbStack)"
 	@echo "make work         applications for a company laptop (Colima once approved, no OrbStack)"
 	@echo "make add          install + record: make add NAME=ripgrep [TO=shell] [CASK=1]"
@@ -58,6 +58,7 @@ update:
 
 shell-tools:
 	brew bundle --file=brew/Brewfile.shell
+	bash scripts/install_fzf_git.sh
 	@if [ -f brew/Brewfile.local ]; then brew bundle --file=brew/Brewfile.local; fi
 
 personal:

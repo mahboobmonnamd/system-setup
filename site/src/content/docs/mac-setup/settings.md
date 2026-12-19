@@ -8,7 +8,6 @@ sidebar:
 **Runs on:** Mac, in the setup checkout.
 
 ```sh
-make host-config
 make dotfiles
 make macos
 ```

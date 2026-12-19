@@ -4,7 +4,26 @@
 mkcd() { mkdir -p "$@" && cd "$_"; }
 
 # kill whatever listens on a port:  kill_port 3000
-kill_port() { lsof -ti:"$@" | xargs kill -9; }
+if [[ $OSTYPE == darwin* ]]; then
+  kill_port() {
+    local signal=TERM found
+    local -a pids
+    if [[ ${1-} == -9 ]]; then signal=KILL; shift; fi
+    if (( $# != 1 )) || [[ $1 != <1-65535> ]]; then
+      print -u2 'Usage: kill_port [-9] PORT'
+      return 2
+    fi
+    found=$(lsof -nP -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null) || {
+      print -u2 "No visible TCP listener on port $1."
+      return 1
+    }
+    [[ -n $found ]] || return 1
+    pids=("${(@f)found}")
+    kill -s "$signal" -- "${pids[@]}"
+  }
+else
+  kill_port() { lsof -ti:"$@" | xargs kill -9; }
+fi
 
 # Edit machine-local env overrides (gitignored)
 envconfig() {
@@ -27,6 +46,8 @@ gstats() {
     }'
 }
 
+# Guest retains its existing Git helpers; Mac uses fzf-git and Lazygit.
+if [[ $OSTYPE != darwin* ]]; then
 # Interactive multi-branch delete (fzf)
 gbd-fzf() {
   local branches
@@ -44,6 +65,8 @@ gco-fzf() {
   [[ -n "$branch" ]] && git checkout "$(echo "$branch" | sed 's/^[* ]*//')"
 }
 
+fi
+
 # Soft-undo last N commits (keep changes staged)
 gundo() {
   local n=${1:-1}
@@ -60,7 +83,8 @@ gpr() {
   fi
 }
 
-# yazi file manager: exit with `q` and your shell cd's to where you browsed
+# Yazi remains a guest tool; the Mac helper is available if installed separately.
+if [[ $OSTYPE != darwin* ]] || (( $+commands[yazi] )); then
 y() {
   local tmp cwd
   tmp="$(mktemp -t yazi-cwd.XXXXXX)"
@@ -70,6 +94,7 @@ y() {
   fi
   rm -f -- "$tmp"
 }
+fi
 
 if [[ $OSTYPE != darwin* ]]; then
 # Herdr attach with optional session picker.

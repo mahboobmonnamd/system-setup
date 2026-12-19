@@ -1,0 +1,36 @@
+# macOS prompt: shell identity is computed once in .zshrc.
+add_newline = true
+command_timeout = 500
+format = """[────────────────────](#777b8c)
+${env_var.SYSTEM_SETUP_PROMPT_ROOT}${env_var.SYSTEM_SETUP_PROMPT_SSH}${env_var.SYSTEM_SETUP_PROMPT_MAC}$directory$git_branch$git_status$cmd_duration
+$character"""
+
+[env_var.SYSTEM_SETUP_PROMPT_ROOT]
+format = "[$env_value](bold #a51d36) "
+
+[env_var.SYSTEM_SETUP_PROMPT_SSH]
+format = "[$env_value](bold #825400) "
+
+[env_var.SYSTEM_SETUP_PROMPT_MAC]
+format = "[$env_value](bold #174ea6) "
+
+[character]
+success_symbol = "[❯](bold #216e39)"
+error_symbol = "[❯](bold #a51d36)"
+
+[directory]
+style = "bold #174ea6"
+format = "[$path]($style)[$read_only]($read_only_style) "
+truncation_length = 0
+truncate_to_repo = false
+
+[git_branch]
+format = "on [$symbol$branch]($style) "
+style = "bold #7839a0"
+
+[git_status]
+style = "bold #a51d36"
+
+[cmd_duration]
+min_time = 500
+format = "took [$duration](#825400) "

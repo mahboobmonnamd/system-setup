@@ -12,7 +12,7 @@ The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
 · local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for Seyal, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
+Separate pages for shell, [fzf-git (printable)](docs/guide/fzf-git.html), guest Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
 It starts with a progressive path and points to each tool's built-in help.
 
 | Command | What |
@@ -25,15 +25,16 @@ It starts with a progressive path and points to each tool's built-in help.
 | `ll` / `la` / `lt` | rich file listing / all / tree (eza) |
 | `lg` | lazygit — full git TUI |
 | `lzd` | lazydocker |
-| `y` | yazi file manager (exits into the browsed dir) |
+| `y` | yazi file manager (Lima; optional Mac via `brew install yazi`) |
 | `k` / `kcc` / `kgp` | kubecolor kubectl / current-context / get pods |
 | `tldr <cmd>` | community cheatsheet for any command |
 | `reload` | apply shell config edits |
-| `Ctrl-G Ctrl-B / -H / -F` | fzf-pick git branches / hashes / changed files into the command line |
-| `gco-fzf` / `gbd-fzf` | checkout / delete branches via fzf |
+| `Ctrl-G b / h / f` | fzf-pick git branches / hashes / changed files into the command line (Mac) |
+| `git switch` + space, then Ctrl-G b | choose a branch; Enter inserts it, Enter again runs the command |
 | `gpr` / `gundo` | create PR with gh / soft-undo last commit(s) |
-| `Esc Esc` | prepend sudo to the current/previous command |
 | `obs` / `odaily` / `ocd` / `obsync` | open vault / today’s note / jump to vault / backup vault |
+
+On macOS, `make shell-tools` installs Homebrew-managed shell plugins and a checksum-pinned [fzf-git.sh](https://github.com/junegunn/fzf-git.sh/tree/57ef995e245923ae05721e876c42100a1896ad6c) (MIT) script. Plugins and fzf-git are sourced locally; no plugin manager or plugin downloads at shell startup. Starship is retained; the Mac prompt avoids repeated host identity subprocesses. `make dotfiles` also links the configuration. Lima's existing package and shell setup is unchanged.
 
 The shell also *trains* you: type a command that has an alias and
 `you-should-use` prints the shorter form until it sticks.

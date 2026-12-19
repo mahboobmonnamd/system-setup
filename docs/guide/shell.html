@@ -19,7 +19,7 @@
       </ul>
       <p class="nav-label">Core</p>
       <ul>
-        <li><a href="cmux.html" data-page="cmux">cmux</a></li>
+        <li><a href="fzf-git.html" data-page="fzf-git">fzf-git</a></li>
         <li><a href="shell.html" data-page="shell">Shell</a></li>
         <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
         <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
@@ -47,7 +47,7 @@
           <p class="lede">Jump, search history, pick files — without typing full paths or scrolling <code>history</code>.</p>
           <div class="launch">
             <span class="launch-label">Where</span>
-            <code>zsh</code> (cmux / any terminal)
+            <code>zsh</code> (Seyal / any terminal)
           </div>
         </header>
 
@@ -95,7 +95,6 @@
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>/</kbd></td><td>Toggle fzf preview pane</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Tab</kbd></td><td>fzf-tab completion picker</td></tr>
               <tr data-bind-row><td class="keys"><kbd>→</kbd></td><td>Accept autosuggestion (grey text)</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Esc</kbd> <kbd>Esc</kbd></td><td>Prepend <code>sudo</code> to current/previous command</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>A</kbd> / <kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Start / end of line</td></tr>
               <tr data-bind-row><td class="keys"><code>ll</code> / <code>la</code> / <code>lt</code></td><td>eza long / all / tree</td></tr>
               <tr data-bind-row><td class="keys"><code>..</code> / <code>...</code> / <code>....</code></td><td>Up one / two / three directories</td></tr>
@@ -103,7 +102,7 @@
               <tr data-bind-row><td class="keys"><code>hr</code> / <code>hrr</code> / <code>hksv</code></td><td>Herdr attach (fzf if many) / reload config / stop server</td></tr>
               <tr data-bind-row><td class="keys"><code>json</code> / <code>yaml</code></td><td>Pretty-print with jq / yq</td></tr>
               <tr data-bind-row><td class="keys"><code>mkcd dir</code></td><td>mkdir -p + cd</td></tr>
-              <tr data-bind-row><td class="keys"><code>kill_port 3000</code></td><td>Kill process on a port</td></tr>
+              <tr data-bind-row><td class="keys"><code>kill_port 3000</code></td><td>Stop a TCP listener (Mac: TERM by default; <code>kill_port -9 3000</code> to force)</td></tr>
               <tr data-bind-row><td class="keys"><code>reload</code></td><td><code>exec zsh</code> — apply config edits</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>X</kbd> <kbd>Ctrl</kbd>+<kbd>E</kbd></td><td>Edit current line in <code>$EDITOR</code></td></tr>
               <tr data-bind-row><td class="keys"><kbd>↑</kbd> / <kbd>↓</kbd></td><td>Prefix-aware history (only cycles matching prefix)</td></tr>
@@ -111,11 +110,11 @@
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>G</kbd> then <kbd>Ctrl</kbd>+<kbd>B</kbd></td><td>Insert git branch (fzf-git)</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>G</kbd> then <kbd>Ctrl</kbd>+<kbd>H</kbd></td><td>Insert commit hash</td></tr>
               <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>G</kbd> then <kbd>Ctrl</kbd>+<kbd>F</kbd></td><td>Insert changed file path</td></tr>
-              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>G</kbd> then <kbd>Ctrl</kbd>+<kbd>S</kbd></td><td>Insert stash</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>G</kbd> then <kbd>s</kbd></td><td>Insert stash</td></tr>
               <tr data-bind-row><td class="keys"><code>gst</code> / <code>gco</code> / <code>glog</code></td><td>status / checkout / pretty log</td></tr>
-              <tr data-bind-row><td class="keys"><code>gco-fzf</code> / <code>gbd-fzf</code></td><td>Checkout / delete branches via fzf</td></tr>
+              <tr data-bind-row><td class="keys"><code>git switch</code> + Space, <kbd>Ctrl+G</kbd> <kbd>b</kbd></td><td>Choose a branch; Enter inserts it, Enter again runs the command</td></tr>
               <tr data-bind-row><td class="keys"><code>gpr</code> / <code>gundo</code></td><td>Create PR (gh) / soft-undo commit(s)</td></tr>
-              <tr data-bind-row><td class="keys"><code>lg</code> / <code>lzd</code> / <code>y</code> / <code>k</code></td><td>lazygit / lazydocker / yazi / kubecolor</td></tr>
+              <tr data-bind-row><td class="keys"><code>lg</code> / <code>lzd</code> / <code>y</code> / <code>k</code></td><td>lazygit / lazydocker / yazi (optional Mac) / kubectl (colored when available)</td></tr>
               <tr data-bind-row><td class="keys"><code>kcc</code> / <code>kgctx</code> / <code>kuc</code> / <code>kns</code></td><td>kubectl current-context / list / use-context / set ns</td></tr>
               <tr data-bind-row><td class="keys"><code>kgp</code> / <code>kgpa</code> / <code>kl</code> / <code>klf</code></td><td>get pods / all-ns / logs / follow</td></tr>
             </tbody>
@@ -139,7 +138,7 @@
             </li>
             <li>
               <strong>Checkout without remembering the branch</strong>
-              <p class="steps"><code>gco-fzf</code> → fuzzy pick → Enter.</p>
+              <p class="steps"><code>git switch</code> + Space → Ctrl+G b → pick → Enter to insert → review → Enter to run. Use <code>git switch</code> + Tab for branch completion; <code>git checkout</code> can also complete paths. See the <a href="fzf-git.html">printable fzf-git sheet</a>. The fzf-git selectors are installed on Mac; the old gco-fzf / gbd-fzf helpers remain in the guest only.</p>
             </li>
           </ol>
         </section>
@@ -151,7 +150,7 @@
             <li><span class="old">history | grep …</span><span class="arrow">→</span><span class="new">Ctrl-R</span></li>
             <li><span class="old">ls -la</span><span class="arrow">→</span><span class="new">ll</span></li>
             <li><span class="old">find . -name</span><span class="arrow">→</span><span class="new">fd / Ctrl-T</span></li>
-            <li><span class="old">git checkout &lt;branch&gt;</span><span class="arrow">→</span><span class="new">gco-fzf</span></li>
+            <li><span class="old">git checkout &lt;branch&gt;</span><span class="arrow">→</span><span class="new">git switch + Space → Ctrl+G b</span></li>
           </ul>
         </section>
 

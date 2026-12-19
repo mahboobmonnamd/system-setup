@@ -951,7 +951,7 @@ esac
                                         capture_output=True, text=True)
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
-        self.assertEqual([line for line in manifest if line.startswith(('brew ', 'cask '))],
+        self.assertEqual([line for line in manifest if line.startswith(('tap ', 'brew ', 'cask '))],
                          ['tap "seyal-org/tap"', 'cask "seyal"'])
         self.assertNotIn("lock-my-keyboard", "\\n".join(manifest))
         self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"',

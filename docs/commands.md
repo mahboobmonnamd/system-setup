@@ -52,8 +52,10 @@ When a running guest has pending updates or you are unsure of its readiness, **d
 |---|---|---|---|
 | Search shell history | Ctrl+R | Shell | [Shell](guide/shell.html) |
 | Search files | Ctrl+T | Shell | [Shell](guide/shell.html) |
+| Stop a TCP listener | `kill_port 3000` (or `kill_port -9 3000` to force on Mac) | Shell | [Shell](guide/shell.html) |
 | Git TUI | `lg` | Shell | [lazygit](guide/lazygit.html) |
-| File manager | `y` | Shell | [yazi](guide/yazi.html) |
+| Pick Git objects | Ctrl+G then b/h/f/etc. | Mac shell | [fzf-git printable sheet](guide/fzf-git.html) |
+| File manager | `y` | Linux / optional Mac | [yazi](guide/yazi.html) |
 | Neovim | `nvim` | Shell | [Neovim](guide/nvim.html) |
 
 [All terminal cheat sheets](guide/) · [Git identities](guide/git.html) · [Terminal clipboard](operating-guide.html#terminal-clipboard)

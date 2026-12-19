@@ -14,7 +14,9 @@ export VISUAL="${VISUAL:-$EDITOR}"
 export BAT_THEME="${BAT_THEME:-GitHub}"
 
 # LS_COLORS for completion lists / eza / fd (vivid when available)
-if command -v vivid >/dev/null 2>&1; then
+if [[ $OSTYPE == darwin* && -n ${LS_COLORS-} ]]; then
+  : # Reuse the inherited palette rather than generating it per shell.
+elif command -v vivid >/dev/null 2>&1; then
   export LS_COLORS="$(vivid generate catppuccin-latte)"
 else
   # Fallback LS_COLORS tuned for light backgrounds
@@ -50,8 +52,25 @@ fi
 # libpq client tools (psql) when installed via brew
 [[ -n "$HOMEBREW_PREFIX" && -d "$HOMEBREW_PREFIX/opt/libpq/bin" ]] && export PATH="$PATH:$HOMEBREW_PREFIX/opt/libpq/bin"
 
-# Go binaries (mise or system go)
-if command -v go >/dev/null 2>&1; then
+# Go binaries: avoid spawning Go at Mac shell startup, including for custom
+# go env -w settings. Environment variables take precedence over GOENV.
+if [[ $OSTYPE == darwin* ]]; then
+  _setup_goenv="${GOENV:-$HOME/Library/Application Support/go/env}"
+  _setup_gopath=${GOPATH-}
+  _setup_gobin=${GOBIN-}
+  if [[ $_setup_goenv != off && -r $_setup_goenv ]]; then
+    while IFS= read -r _setup_line || [[ -n $_setup_line ]]; do
+      case $_setup_line in
+        GOPATH=*) [[ -n $_setup_gopath ]] || _setup_gopath=${_setup_line#GOPATH=} ;;
+        GOBIN=*) [[ -n $_setup_gobin ]] || _setup_gobin=${_setup_line#GOBIN=} ;;
+      esac
+    done < "$_setup_goenv"
+  fi
+  _setup_gopath=${_setup_gopath:-$HOME/go}
+  _setup_gobin=${_setup_gobin:-${_setup_gopath%%:*}/bin}
+  [[ ! -d $_setup_gobin ]] || path+=("$_setup_gobin")
+  unset _setup_goenv _setup_gopath _setup_gobin _setup_line
+elif command -v go >/dev/null 2>&1; then
   _gopath="$(go env GOPATH 2>/dev/null)"
   [[ -n "$_gopath" && -d "$_gopath/bin" ]] && export PATH="$PATH:$_gopath/bin"
   unset _gopath

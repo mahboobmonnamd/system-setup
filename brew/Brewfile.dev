@@ -13,7 +13,7 @@ brew "rustup"         # respects rust-toolchain.toml; no separate Homebrew rust
 brew "cmake"          # native dependency builds
 brew "pkgconf"        # pkg-config for native libraries
 brew "uv"             # python packages and tools
-brew "direnv"         # per-project environment from .envrc (hook only if installed)
+# direnv is optional for projects that use .envrc; mise handles runtime/environment configuration.
 
 # --- Quality: also what this repository's own checks use --------------------
 brew "shellcheck"

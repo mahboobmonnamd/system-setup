@@ -32,7 +32,6 @@ cd ~/system-setup
 git rev-parse HEAD
 make bootstrap
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make host-config
 make dotfiles
 make dev
 ```

@@ -1,28 +1,210 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Herdr in Lima</title>
-  <style>
-    body { max-width: 52rem; margin: 3rem auto; padding: 0 1rem; font: 1rem/1.6 system-ui, sans-serif; color: #252525; }
-    code, kbd { background: #f1f2f4; padding: .12rem .3rem; border-radius: .2rem; }
-    h1, h2 { line-height: 1.2; }
-  </style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Herdr — muscle memory</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/guide.css" />
 </head>
-<body>
-  <p><a href="index.html">Terminal workflow</a></p>
-  <h1>Herdr in the Lima guest</h1>
-  <p>Herdr is installed and configured in Linux by <code>vm/provision.sh</code>. It is not installed on macOS.</p>
-  <pre><code>./scripts/devctl shell
-herdr --session work</code></pre>
-  <h2>Useful keys</h2>
-  <ul>
-    <li><kbd>Ctrl-b</kbd> then <kbd>?</kbd>: list key bindings</li>
-    <li><kbd>Ctrl-b</kbd> then <kbd>v</kbd> or <kbd>-</kbd>: split</li>
-    <li><kbd>Ctrl-b</kbd> then <kbd>h</kbd>, <kbd>j</kbd>, <kbd>k</kbd>, or <kbd>l</kbd>: focus a pane</li>
-    <li><kbd>Ctrl-b</kbd> then <kbd>q</kbd>: detach without stopping the session</li>
-  </ul>
-  <p>To attach to an existing session from macOS, use <code>./scripts/devctl reconnect --herdr-browser</code>. It only attaches to a running guest.</p>
+<body data-page="herdr">
+  <div class="layout">
+    <nav class="nav" aria-label="Guide">
+      <a class="nav-brand" href="index.html">system-setup<span>muscle-memory guide</span></a>
+      <p class="nav-label">Get started</p><ul><li><a href="../install.html">Installation</a></li><li><a href="../index.html#global-search">← Search docs &amp; commands</a></li></ul>
+      <ul>
+        <li><a href="index.html" data-page="index">Hub</a></li>
+      </ul>
+      <p class="nav-label">Core</p>
+      <ul>
+        <li><a href="fzf-git.html" data-page="fzf-git">fzf-git</a></li>
+        <li><a href="shell.html" data-page="shell">Shell</a></li>
+        <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
+        <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
+      </ul>
+      <p class="nav-label">TUIs</p>
+      <ul>
+        <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
+        <li><a href="yazi.html" data-page="yazi">yazi</a></li>
+        <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
+      </ul>
+      <p class="nav-label">References</p>
+      <ul>
+        <li><a href="git.html" data-page="git">Git identities</a></li>
+        <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+    </nav>
+
+    <main class="main">
+      <button type="button" class="mobile-nav-toggle" aria-label="Open navigation">Menu</button>
+      <div class="content">
+        <header class="page-header">
+          <p class="eyebrow">Core</p>
+          <h1>Herdr</h1>
+          <p class="lede">The multiplexer: panes, tabs, workspaces, detach, and agent state. It uses its default keys. Press the prefix <kbd>Ctrl</kbd>+<kbd>b</kbd>, release, then the next key. Terminal keys are in Seyal's help.</p>
+          <div class="launch">
+            <span class="launch-label">Launch</span>
+            Enter Lima with <code>devctl shell</code>; then <code>hr</code> or <code>hn name</code>
+          </div>
+          <p class="tip">Use Herdr copy mode in Lima. Clipboard transfer to macOS depends on the terminal's clipboard policy; do not copy sensitive guest output to the host.</p>
+        </header>
+
+        <section>
+          <h2 id="built-in-help">Built-in help</h2>
+          <div class="toolbar">
+            <input type="search" data-bind-filter placeholder="Filter this page…" aria-label="Filter keybinds" />
+          </div>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys / command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>?</kbd></td><td>Every binding, inside Herdr</td></tr>
+              <tr data-bind-row><td class="keys"><code>herdr --default-config</code></td><td>Every setting and default key, with comments</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>s</kbd></td><td>Settings</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2 id="start-with-these-5">Start with these 5</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>?</kbd></td><td>Help</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>v</kbd></td><td>Split right</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>-</kbd></td><td>Split down</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>h</kbd> / <kbd>j</kbd> / <kbd>k</kbd> / <kbd>l</kbd></td><td>Focus pane left / down / up / right</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>q</kbd></td><td>Detach (panes keep running)</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2 id="next">Next</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>c</kbd></td><td>New tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>n</kbd> / <kbd>p</kbd></td><td>Next / previous tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>1</kbd> … <kbd>9</kbd></td><td>Switch to tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>T</kbd></td><td>Rename tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>X</kbd></td><td>Close tab</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>x</kbd></td><td>Close pane</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>z</kbd></td><td>Zoom pane</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Tab</kbd></td><td>Cycle panes</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>r</kbd></td><td>Resize mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>w</kbd></td><td>Workspace picker</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>g</kbd></td><td>Goto</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>N</kbd></td><td>New workspace</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>W</kbd></td><td>Rename workspace</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>D</kbd></td><td>Close workspace (not the Herdr session)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>b</kbd></td><td>Toggle sidebar</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>o</kbd></td><td>Jump to the pane behind a notification</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>[</kbd></td><td>Copy mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>e</kbd></td><td>Edit scrollback</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>R</kbd></td><td>Reload config</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>t</kbd></td><td>Scratch terminal popup (the one custom binding)</td></tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section>
+          <h2 id="copy-text">Copy text</h2>
+          <p class="tip">Dragging with the mouse selects; use copy mode to copy explicitly (<code>copy_on_select = false</code>).</p>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Keys</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>[</kbd></td><td>Enter copy mode</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>h</kbd> / <kbd>j</kbd> / <kbd>k</kbd> / <kbd>l</kbd></td><td>Move (also <kbd>w</kbd>/<kbd>b</kbd>/<kbd>e</kbd>)</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>/</kbd> or <kbd>?</kbd></td><td>Search forward / back, then <kbd>n</kbd>/<kbd>N</kbd></td></tr>
+              <tr data-bind-row><td class="keys"><kbd>v</kbd></td><td>Start selection</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>y</kbd></td><td>Copy selection</td></tr>
+              <tr data-bind-row><td class="keys"><kbd>q</kbd> or <kbd>Esc</kbd></td><td>Leave (Esc first clears a selection or search)</td></tr>
+            </tbody>
+          </table>
+          <p class="tip">Inside copy mode, <kbd>Ctrl</kbd>+<kbd>b</kbd> is still the prefix, not page up; use <kbd>PageUp</kbd> or <kbd>Ctrl</kbd>+<kbd>u</kbd>.</p>
+        </section>
+
+        <section>
+          <h2 id="sessions-mac-shell">Sessions (Lima Linux shell)</h2>
+          <table class="bind-table">
+            <thead>
+              <tr><th>Command</th><th>Action</th></tr>
+            </thead>
+            <tbody>
+              <tr data-bind-row><td class="keys"><code>hr</code></td><td>Attach the sole running session, or select with fzf when there are several</td></tr>
+              <tr data-bind-row><td class="keys"><code>hn name</code></td><td>Create or attach a named session</td></tr>
+              <tr data-bind-row><td class="keys"><code>ha name</code></td><td>Attach a named session</td></tr>
+              <tr data-bind-row><td class="keys"><code>hl</code></td><td>List sessions</td></tr>
+              <tr data-bind-row><td class="keys"><code>hk name</code></td><td>Stop a session (its panes quit)</td></tr>
+              <tr data-bind-row><td class="keys"><code>hkd name</code></td><td>Delete session state</td></tr>
+              <tr data-bind-row><td class="keys"><code>hksv</code></td><td>Stop the Herdr server (all panes)</td></tr>
+              <tr data-bind-row><td class="keys"><code>hrr</code></td><td>Reload config</td></tr>
+              <tr data-bind-row><td class="keys"><code>herdrconf</code></td><td>Edit Herdr config</td></tr>
+            </tbody>
+          </table>
+          <p class="tip">The picker only attaches running sessions. Stop separately with <code>hk NAME</code>; this ends the session’s panes. Run these commands inside the guest only.</p>
+        </section>
+
+        <section>
+          <h2 id="common-flows">Common flows</h2>
+          <ol class="flows">
+            <li>
+              <strong>Start the agent day</strong>
+              <p class="steps">Seyal tab → <code>./scripts/devctl shell</code> → <code>herdr</code> inside the guest → run agents in panes as described in the <a href="../isolated-development.html">isolated development guide</a> → detach with <kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>q</kbd>.</p>
+            </li>
+            <li>
+              <strong>Rejoin a running guest session</strong>
+              <p class="steps"><code>devctl reconnect</code> on the Mac, then <code>hr</code> inside Linux.</p>
+            </li>
+            <li>
+              <strong>Follow a notification</strong>
+              <p class="steps"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>o</kbd> inside Herdr to jump to the notification target. The sidebar also shows blocked agents.</p>
+            </li>
+            <li>
+              <strong>After editing config</strong>
+              <p class="steps"><kbd>Ctrl</kbd>+<kbd>b</kbd> <kbd>Shift</kbd>+<kbd>R</kbd> (or <code>hrr</code> inside Lima).</p>
+            </li>
+          </ol>
+        </section>
+
+        <section>
+          <h2 id="reach-for-this-instead">Reach for this instead</h2>
+          <ul class="instead">
+            <li><span class="old">Extra host multiplexer for agents</span><span class="arrow">→</span><span class="new">Herdr in the guest</span></li>
+            <li><span class="old">Quit the terminal and lose your shells</span><span class="arrow">→</span><span class="new">Ctrl-b q, reopen, reattach</span></li>
+            <li><span class="old">Ctrl-b Shift+D thinking it stops Herdr</span><span class="arrow">→</span><span class="new">hk name / hksv (Shift+D only closes a workspace)</span></li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 id="drills">Drills</h2>
+          <ul class="drills">
+            <li>Open help, split right and down, visit every pane, zoom one and unzoom. <span class="hint"><kbd>?</kbd>, <kbd>v</kbd>, <kbd>-</kbd>, <kbd>h j k l</kbd>, <kbd>z</kbd>, all after the prefix.</span></li>
+            <li>Inside the guest: detach, then <code>hr</code>. <span class="hint">Panes are still there.</span></li>
+            <li>Copy one word of harmless output using copy mode only. <span class="hint"><kbd>[</kbd>, move, <kbd>v</kbd>, <kbd>y</kbd>.</span></li>
+          </ul>
+        </section>
+
+          <p class="tip"><strong>Agent newline:</strong> if <kbd>Shift</kbd>+<kbd>Enter</kbd> submits instead of adding a line, use <kbd>Ctrl</kbd>+<kbd>J</kbd> (or <code>\</code> then Enter). Do not add a <code>shift+enter=text:\n</code> remap to the terminal config; it breaks Herdr’s keyboard passthrough.</p>
+
+        <p class="config-ptr">
+          Config: <code>stow/herdr/.config/herdr/config.toml</code> · aliases: <code>stow/zsh/.config/zsh/aliases.zsh</code>
+        </p>
+      </div>
+    </main>
+  </div>
+  <script src="assets/guide.js"></script>
 </body>
 </html>
+
