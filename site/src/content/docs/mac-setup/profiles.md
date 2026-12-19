@@ -25,3 +25,9 @@ make check PROFILE=personal
 Use `PROFILE=work` for a company laptop. Machine-specific additions belong in the untracked local Brewfile.
 
 See the [complete application inventory and licensing decisions](../../reference/full/applications/) and [dotfiles reference](../../reference/full/dotfiles/).
+
+## Proposed development workload profiles
+
+Personal/work is a machine policy, not a profession. Composable workload
+profiles and optional capabilities are under design; current commands are
+unchanged. See the [development profiles proposal](../../reference/full/development-modes/#proposed-composable-development-profiles).

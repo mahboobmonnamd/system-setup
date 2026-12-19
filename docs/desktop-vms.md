@@ -85,3 +85,103 @@ After updates and guest driver checks, shut down the guest normally. Select the 
 See [UTM snapshots](https://docs.getutm.app/advanced/snapshots/) for backend/OS support (QEMU on macOS; Apple backend requires macOS 27+).
 
 Use the UTM GUI to create, edit, start, shut down, snapshot and restore. `utmctl list` is a read-only inventory; use `utmctl --help` for the installed version's lifecycle commands. No ISO downloads, unattended installations, licence acceptance, graphics changes, destructive restores, VM imports or starts are scripted by this repository. VM bundles, images and test artifacts stay outside the checkout. These profiles have not yet been live-qualified on an Apple Silicon Mac; complete the checklist before relying on them.
+
+## Qualification proposal: privileged automated testing
+
+**Status: proposed, not qualified.** Keep the manual-only operating mode above until
+the applicable gates below pass on the actual Mac. The goal is to let an agent
+administer its disposable guest (including installing services and testing OS
+permissions) without giving it authority over the Mac, the managed Lima guest,
+containers, or other machines. This is not a sandbox for hostile malware.
+
+Use UTM first, not a second VM manager. It covers macOS via Apple Virtualization
+and Linux/Windows ARM64 via QEMU. Keep the existing Lima guest for ordinary
+contained Linux development; do not grant its agent root or change its contract.
+A desktop VM is a separate trust domain. Do not connect it to the host's
+OrbStack engine or Kubernetes cluster, even temporarily.
+
+### Required workloads
+
+| Workload | Qualification environment | Remaining release requirement |
+|---|---|---|
+| macOS native GUI/terminal, permissions, install/update/uninstall, SSH fixtures | Clean macOS UTM guest, including Accessibility and Screen Recording where required | Native Apple Silicon hardware for GPU, input latency, battery and performance conclusions |
+| Backend, root-required services, container/Kubernetes and network integration tests | Disposable Linux UTM guest; self-contained synthetic services and test credentials | Native target-architecture/load tests for release performance |
+| Web | Existing Lima for headless builds/tests; graphical Linux/Windows/macOS guests for actual browser UI including Safari on macOS | Supported browser/OS matrix; real devices for mobile browser behavior |
+| iOS / iPadOS | macOS UTM guest with supported Xcode and Simulator, if qualified | Test device(s) for hardware, sensors, camera, push, signing and performance |
+| Android | Build, lint and unit tests in an appropriate guest; test device or approved device service for instrumentation | Real device coverage; hardware-accelerated Android Emulator inside another VM is not supported |
+| Windows/Linux graphical compatibility | ARM64 QEMU guests, only when needed | Actual target architecture and graphics API for release assertions |
+
+Apple documents [Xcode CLI tools](https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference)
+and Google explicitly documents [Android Emulator acceleration restrictions](https://developer.android.com/studio/run/emulator-acceleration).
+Nested virtualization support alone does not qualify an emulator. For iOS, use
+`xcodebuild` and `xcrun simctl` in the clean guest: install the supported SDK/runtime,
+boot a simulator, build and run a sample, execute a UI test, capture a screenshot,
+exercise permissions, and restore the baseline. A device list alone is not a pass.
+Record the rendering backend and any unavailable capability. Use test-only identities
+and signing material; never attach a personal phone or copy production keys to an
+agent guest. Increase the macOS guest disk (start with 120–150 GiB virtual capacity
+for Xcode) and RAM only as host capacity permits. This is a sizing suggestion,
+not a required allocation or a benchmark.
+
+### Security and lifecycle acceptance gates
+
+A privileged guest can change its own firewall, DNS and routes. The restriction
+must therefore be enforced **outside** that guest, with a supported host/network
+control whose scope is the particular VM and whose failure is closed. Do not
+change the Mac's normal networking globally, weaken host security, or share
+private host services. Review the actual backend and host version:
+[Apple backend networking](https://docs.getutm.app/settings-apple/devices/network/)
+and [QEMU networking](https://docs.getutm.app/settings-qemu/devices/network/network/)
+have different controls; Shared Network is not a security boundary. A QEMU
+host-isolation setting alone does not establish denial of every LAN route.
+
+Use controlled dummy endpoints, not probes of real household/company resources.
+Install/update known-good guest software before the test, then detach any import
+media and remove integration features. The controller and evidence store remain
+outside the test guest; a guest's own log is not proof of its isolation.
+
+| Gate | Required evidence (each used backend/OS combination) |
+|---|---|
+| P01 — Clean identity and data | Verify official media and versions; no mounts, writable shares, shared clipboard, USB forwarding, host sockets, SSH agent, host credentials, saved browser sessions or production signing keys. Use unique synthetic canaries and show they are not visible from the guest. |
+| P02 — Offline boundary | Disable the virtual network device; guest cannot reach a controlled host/LAN or external endpoint. Reboot/restore and repeat. Offline is a valid limited mode, not proof of online isolation. |
+| P03 — Online boundary | Document the specific external deny/allow policy. From an administrator/root test session deny access to controlled endpoints representing host addresses and gateway services (including forwarded loopback), LAN/private ranges, VPN, other VMs, link-local/metadata and management networks over IPv4 and IPv6. Also deny unsolicited inbound connections. Check DNS, direct IP and route changes. Verify denial with external logs while the guest's own firewall is relaxed and its routes/DNS are changed in the disposable fixture; restore afterwards. |
+| P04 — Required egress | With the same P03 policy, demonstrate the selected AI service and required public dependency registries work; deny a separate controlled unapproved public destination. Fail closed for unknown destinations, DNS failures, IPv6, host reboot, VPN/network changes or absent enforcement. Use dedicated least-privilege test/service credentials and a budget; allowed HTTPS destinations can still receive guest data. No secrets or private source beyond what the authorized service may receive. |
+| P05 — Guest privilege | Demonstrate administrator/root can install a sample app/service, change guest settings, exercise permissions and uninstall it without changing the host, Lima or other VM policies. Re-run P01–P04 as applicable. |
+| P06 — Repeatability | Two clean create/clone, run, collect, shutdown, restore/delete cycles; test interrupted run, failed boot and failed reset. Verify the baseline and other VMs remain unchanged; no automatic destructive action on unrecognized IDs. Verify clean boots and no retained test credential or app. |
+| P07 — Automation | Qualify the installed UTM version's documented CLI/scripting for inventory, exact VM identity, start/stop, guest readiness, controlled command/UI test execution, timeout, artifact collection and reset. Use an explicit run target with no host credentials, no host admin prompt available to the agent, and a reviewed controller outside the guest. Record unsupported actions as manual steps rather than bypass security. |
+| P08 — Graphics, mobile and resources | Run the workload-specific tests above, including the GPU checks. Measure clean boot/reset time, actual backend/API, responsiveness, host memory pressure and disk growth; preserve host usability. Compare representative performance on reviewed native builds separately. Do not call software rendering or virtual benchmarks native performance. |
+
+For online privileged use, P01–P07 must pass (including online security and
+network-change/restart evidence); P08 must pass for each claimed workload. An
+offline run must meet the relevant gates with the network disconnected, and cannot
+qualify online agents. Do not test unknown/malicious code, expose real endpoints,
+or disable host protections to make a gate pass. If evidence is missing, keep
+the existing human-operated/offline limitations. Re-qualify following changes to
+UTM, host/guest OS, backend, network/VPN, integration or automation settings.
+
+### Automation and decision record
+
+[UTM scripting](https://docs.getutm.app/scripting/scripting/) and
+[reference](https://docs.getutm.app/scripting/reference/) describe supported CLI
+and AppleScript operations. Check the installed version, rather than assuming
+feature parity across backends. Use a powered-off clone when a snapshot or
+[disposable session](https://docs.getutm.app/advanced/disposable/) is unsupported;
+Apple Virtualization snapshot/disposable support requires a sufficiently new host
+as documented by UTM. A clone/reset may still preserve external resources; verify P06.
+
+Record one row per gate and workload: date, exact host/guest/UTM/driver versions,
+backend, settings/policy revision, VM ID, resources, synthetic fixtures, expected
+and observed outcomes, evidence path, pass/fail/blocked, and limitations. Store
+redacted results outside the checkout; never include credentials. No live
+qualification results are claimed by this proposal.
+
+Adopt no new VM manager now. If UTM passes the required gates, it remains the
+only desktop VM tool. If a required **macOS/Linux** online isolation or automation
+gate fails after checking supported controls, evaluate [Tart](https://github.com/openai/tart)
+against that same gate set, including its [host-side softnet filter](https://github.com/openai/softnet),
+licence, host privileges, resource/clone behavior and maintenance effort. Do not assume
+its default rules deny the gateway or arbitrary public egress. Tart is not a Windows
+substitute; a required Windows failure needs a separately approved environment.
+Do not install both speculatively. If neither qualifies, use a suitably isolated
+remote environment instead. No privileged agent provisioning, VM automation,
+or guest/host security changes are enabled by this document.
