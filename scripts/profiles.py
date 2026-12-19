@@ -108,12 +108,58 @@ def native_mac():
 
 
 def brew_env():
-    return {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
+    # Bundle's inherited cleanup/skip options can remove packages or silently
+    # omit a requested dependency. Never forward any inherited Bundle settings.
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("HOMEBREW_BUNDLE_")}
+    return {**env, "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
             "HOMEBREW_NO_INSTALL_CLEANUP": "1", "HOMEBREW_BUNDLE_NO_UPGRADE": "1"}
 
 
+def brew_config_paths():
+    # Homebrew's bin/brew reloads these files AFTER reading the process
+    # environment. Inspect, do not source or rewrite them.
+    if os.environ.get("XDG_CONFIG_HOME"):
+        user = Path(os.environ["XDG_CONFIG_HOME"]) / "homebrew"
+    elif os.environ.get("HOMEBREW_XDG_CONFIG_HOME"):
+        user = Path(os.environ["HOMEBREW_XDG_CONFIG_HOME"]) / "homebrew"
+    else:
+        user = Path.home() / ".homebrew"
+    if not user.is_absolute():
+        raise ValueError("Homebrew configuration home must be an absolute path for selective setup.")
+    return [Path("/etc/homebrew/brew.env"), BREW.parent.parent / "etc/homebrew/brew.env",
+            user / "brew.env"]
+
+
+def brew_config_blockers():
+    blockers = []
+    for path in brew_config_paths():
+        if not path.exists():
+            continue
+        if not path.is_file():
+            blockers.append(f"Cannot safely inspect Homebrew configuration: {path}")
+            continue
+        try:
+            lines = path.read_text().splitlines()
+        except (OSError, UnicodeError):
+            blockers.append(f"Cannot safely inspect Homebrew configuration: {path}")
+            continue
+        for line in lines:
+            key, sep, value = line.strip().partition("=")
+            if not sep:
+                continue
+            # Be conservative: older Homebrew may regard any nonempty boolean
+            # value as enabled. Config may also redirect the next config file.
+            if (key.startswith("HOMEBREW_BUNDLE_") and key != "HOMEBREW_BUNDLE_NO_UPGRADE" and value
+                    or key == "HOMEBREW_XDG_CONFIG_HOME" and value
+                    or key in {"HOMEBREW_NO_AUTO_UPDATE", "HOMEBREW_NO_INSTALL_CLEANUP",
+                               "HOMEBREW_NO_ANALYTICS"} and value.lower() not in {"1", "true", "yes", "on"}):
+                blockers.append(f"Review {key} in {path} before selective setup. Configuration was not changed.")
+    return blockers
+
+
 def brew_inventory():
-    """Read installed entries only, no brew info, update, bundle or cleanup."""
+    """Query installed inventory without requesting update, install or cleanup."""
     if not native_mac() or not BREW.is_file():
         return None
     installed = set()
@@ -197,6 +243,8 @@ def describe(plan, installed):
     for item in plan["manual"]:
         print("  Manual:", item)
     print("  No dotfile linking, local Brewfile execution, package removal, service/VM startup or login.")
+    if installed is not None:
+        print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
     for conflict in plan["blockers"] + engine_conflicts(plan, installed):
         print("  BLOCKED:", conflict)
     return missing
@@ -205,11 +253,19 @@ def describe(plan, installed):
 def install(plan, installed):
     if not native_mac() or os.geteuid() == 0:
         raise ValueError("Installation requires a non-root native Apple Silicon macOS shell.")
-    if plan["blockers"] or engine_conflicts(plan, installed):
-        raise ValueError("Resolve the reported policy, platform or engine blocker before installation.")
+    config_blockers = brew_config_blockers()
+    if plan["blockers"] or config_blockers or engine_conflicts(plan, installed):
+        raise ValueError("Resolve the reported policy, configuration or engine blocker before installation. "
+                         + " ".join(config_blockers))
+    if BREW.is_file() and not os.access(BREW.parent.parent, os.W_OK):
+        raise ValueError("Native Homebrew prefix is not writable by this account. "
+                         "Use the authorized Homebrew-owning account; never sudo brew or change ownership automatically.")
     # Existing pinned/checksummed installer; never call legacy full bootstrap.
     subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh"), "--prerequisites-only"],
                    check=True, cwd=ROOT)
+    config_blockers = brew_config_blockers()
+    if config_blockers:
+        raise ValueError("Homebrew configuration blocker after prerequisites: " + " ".join(config_blockers))
     actual = brew_inventory()
     if actual is None or engine_conflicts(plan, actual):
         raise ValueError("Inventory unavailable or engine conflict after prerequisites; nothing else installed.")
@@ -242,7 +298,9 @@ def main():
             raise ValueError("WORK_APPROVED must be 0 or 1.")
         plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "minimal")),
                        words(os.environ.get("CAPABILITIES", "")), approved == "1")
-        installed = brew_inventory()
+        if native_mac():
+            plan["blockers"].extend(brew_config_blockers())
+        installed = None if plan["blockers"] else brew_inventory()
         missing = describe(plan, installed)
         blocked = bool(plan["blockers"] or engine_conflicts(plan, installed))
         if args.action == "install":

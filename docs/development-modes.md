@@ -143,7 +143,10 @@ approval on behalf of an employer.
 ### Lightweight Mac or service host
 
 Start with Apple Silicon Command Line Tools (`xcode-select --install`) and
-clone the repository as the intended non-root account. In the checkout:
+clone the repository as the intended non-root account. On multi-user Macs,
+install through the authorized account that owns the native Homebrew prefix;
+other accounts can use its installed tools according to local policy. Do not
+run Homebrew as root or automatically change prefix ownership. In the checkout:
 
 ```sh
 make profiles
@@ -193,7 +196,8 @@ source and keep system Gatekeeper enabled.
 
 - `make profiles` lists the reviewed catalogue (`brew/profiles.json`).
   `make plan` only resolves choices and queries local installed inventory;
-  it neither bootstraps Homebrew nor downloads packages. It works as a static
+  it neither bootstraps Homebrew nor requests package downloads, upgrades or writes.
+  Homebrew inventory commands may maintain their own metadata caches. It works as a static
   preview off Mac, but reports inventory unavailable. Before Homebrew is installed,
   inventory is unknown. Invalid selectors and policy/conflict blockers stop
   installation. No automatic profile detection or saved personal selection.

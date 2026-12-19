@@ -112,6 +112,29 @@ class ResolverTests(unittest.TestCase):
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_inherited_bundle_cleanup_and_skip_are_not_forwarded(self):
+        with patch.dict(os.environ, {"HOMEBREW_BUNDLE_INSTALL_CLEANUP": "1",
+                                      "HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP": "1",
+                                      "HOMEBREW_BUNDLE_BREW_SKIP": "git",
+                                      "HOMEBREW_BUNDLE_CASK_SKIP": "orbstack",
+                                      "HOMEBREW_BUNDLE_FILE": "/tmp/other"}, clear=False):
+            env = profiles.brew_env()
+            self.assertEqual({k: v for k, v in env.items() if k.startswith("HOMEBREW_BUNDLE_")},
+                             {"HOMEBREW_BUNDLE_NO_UPGRADE": "1"})
+            self.assertEqual(os.environ["HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP"], "1")
+
+    def test_config_file_cleanup_blocks_before_mutation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "brew.env"
+            config.write_text("HOMEBREW_BUNDLE_FORCE_INSTALL_CLEANUP=1\nHOMEBREW_BUNDLE_BREW_SKIP=git\n")
+            plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], [])
+            with patch.object(profiles, "brew_config_paths", return_value=[config]), \
+                    patch.object(profiles, "native_mac", return_value=True), patch.object(os, "geteuid", return_value=501), \
+                    patch.object(profiles.subprocess, "run") as run, self.assertRaises(ValueError):
+                profiles.install(plan, set())
+            run.assert_not_called()
+            self.assertIn("FORCE_INSTALL_CLEANUP=1", config.read_text())
+
     def test_inventory_uses_only_read_calls(self):
         result = subprocess.CompletedProcess([], 0, "git\n", "")
         with patch.object(profiles, "native_mac", return_value=True), patch.object(Path, "is_file", return_value=True), \
@@ -167,7 +190,11 @@ class ExecutionTests(unittest.TestCase):
             (repo / "scripts").mkdir(parents=True)
             (repo / "brew").mkdir()
             shutil.copy(ROOT / "Makefile", repo / "Makefile")
-            shutil.copy(ROOT / "scripts/profiles.py", repo / "scripts/profiles.py")
+            source = (ROOT / "scripts/profiles.py").read_text()
+            # Static preview fixture; never invoke the runner's real Homebrew.
+            source = source.replace('return platform.system() == "Darwin" and platform.machine() == "arm64"',
+                                    "return False")
+            (repo / "scripts/profiles.py").write_text(source)
             shutil.copy(ROOT / "brew/profiles.json", repo / "brew/profiles.json")
             local = repo / "brew/Brewfile.local"
             local.write_text('raise "local manifest must not run"\n')
