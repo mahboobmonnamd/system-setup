@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fzf-git — printable shortcut sheet</title>
+<link rel="stylesheet" href="assets/guide.css">
+<style>
+@page { size: A4; margin: 12mm; }
+.print-action { padding: .4rem .8rem; cursor: pointer; font: inherit; }
+@media print {
+  body { color: #222; background: white; font-size: 10pt; line-height: 1.3; }
+  .nav, .mobile-nav-toggle, .print-action, .toolbar { display: none !important; }
+  .layout, .main, .content { display: block; max-width: none; width: auto; padding: 0; margin: 0; }
+  h1 { font-size: 20pt; margin: 0 0 6pt; }
+  h2 { font-size: 13pt; margin: 10pt 0 4pt; }
+  p { margin: 4pt 0; }
+  .bind-table { margin: 4pt 0; border-collapse: collapse; }
+  .bind-table td, .bind-table th { padding: 3pt 5pt; border-bottom: 1px solid #aaa; background: white; color: #222; font-size: 9.5pt; }
+  kbd, code { background: white; color: #222; box-shadow: none; }
+  section, tr { break-inside: avoid; }
+  small { font-size: 9pt; }
+}
+</style>
+</head>
+<body data-page="fzf-git">
+<div class="layout">
+<nav class="nav" aria-label="Guide">
+      <a class="nav-brand" href="index.html">system-setup<span>muscle-memory guide</span></a>
+      <p class="nav-label">Get started</p><ul><li><a href="../install.html">Installation</a></li><li><a href="../index.html#global-search">← Search docs &amp; commands</a></li></ul>
+      <ul>
+        <li><a href="index.html" data-page="index">Hub</a></li>
+      </ul>
+      <p class="nav-label">Core</p>
+      <ul>
+        <li><a href="fzf-git.html" data-page="fzf-git">fzf-git</a></li>
+        <li><a href="shell.html" data-page="shell">Shell</a></li>
+        <li><a href="herdr.html" data-page="herdr">Herdr</a></li>
+        <li><a href="nvim.html" data-page="nvim">Neovim</a></li>
+      </ul>
+      <p class="nav-label">TUIs</p>
+      <ul>
+        <li><a href="lazygit.html" data-page="lazygit">lazygit</a></li>
+        <li><a href="yazi.html" data-page="yazi">yazi</a></li>
+        <li><a href="k9s.html" data-page="k9s">k9s</a></li>
+        <li><a href="lazydocker.html" data-page="lazydocker">lazydocker</a></li>
+      </ul>
+      <p class="nav-label">References</p>
+      <ul>
+        <li><a href="git.html" data-page="git">Git identities</a></li>
+        <li><a href="obsidian.html" data-page="obsidian">Obsidian</a></li>
+      </ul>
+    </nav>
+<main class="main">
+<button type="button" class="mobile-nav-toggle" aria-label="Open navigation">Menu</button>
+<div class="content">
+<header class="page-header">
+<h1>fzf-git shortcut sheet</h1>
+<p>On macOS, inside a Git repository, type a command followed by a space. Press Ctrl+G, release it, then press the letter below. Search and preview, press Enter to insert the selection, review the command, then press Enter again to run it.</p>
+<button class="print-action" type="button" onclick="window.print()">Print / Save PDF</button>
+</header>
+<section>
+<h2 id="selectors">Git selectors</h2>
+<table class="bind-table"><thead><tr><th>Keys</th><th>Picker</th><th>Type first</th></tr></thead><tbody>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>b</kbd></td><td>Branches</td><td><code>git switch</code> + Space<br><small>Select a local branch; Alt+A lists remotes too.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>h</kbd></td><td>Commit hashes</td><td><code>git show</code> + Space<br><small>Inspect a commit.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>f</kbd></td><td>Files</td><td><code>git diff --</code> + Space<br><small>Pick tracked, changed or untracked files.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>w</kbd></td><td>Worktrees</td><td><code>cd</code> + Space<br><small>Jump to a Git worktree.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>s</kbd></td><td>Stashes</td><td><code>git stash show -p</code> + Space<br><small>Inspect a stash without applying it.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>t</kbd></td><td>Tags</td><td><code>git show</code> + Space<br><small>Inspect a tagged revision.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>r</kbd></td><td>Remotes</td><td><code>git fetch</code> + Space<br><small>Fetch a selected remote.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>l</kbd></td><td>Reflogs</td><td><code>git show</code> + Space<br><small>Inspect a recent recorded commit.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>e</kbd></td><td>All refs</td><td><code>git log</code> + Space<br><small>Browse refs; Alt+A adds remote refs.</small></td></tr>
+<tr data-bind-row><td><kbd>Ctrl+G</kbd> <kbd>?</kbd></td><td>Help</td><td>Show the available shortcuts.</td></tr>
+</tbody></table>
+<p>Ctrl+G also accepts Ctrl+letter (except ?).</p>
+</section>
+<section>
+<h2 id="picker">Inside the picker</h2>
+<table class="bind-table"><tbody><tr data-bind-row><td><kbd>Type / ↑ / ↓</kbd></td><td>Filter / move selection.</td></tr>
+<tr data-bind-row><td><kbd>Tab / Shift+Tab</kbd></td><td>Mark multiple items where applicable (use a command that accepts them).</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+/</kbd></td><td>Cycle the preview layout.</td></tr>
+<tr data-bind-row><td><kbd>Alt+E</kbd></td><td>Open selected files in your editor (file picker).</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+O</kbd></td><td>Open in browser where the picker supports it.</td></tr>
+<tr data-bind-row><td><kbd>Esc</kbd></td><td>Cancel the picker.</td></tr>
+<tr data-bind-row><td><kbd>Alt+A</kbd></td><td>Branches / hashes / refs: show all, including remote refs where relevant.</td></tr>
+<tr data-bind-row><td><kbd>Alt+Enter</kbd></td><td>Branches / refs: accept without remote prefix (use for remote branch to switch locally).</td></tr>
+<tr data-bind-row><td><kbd>Alt+H</kbd></td><td>Branches: list that branch's commits.</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+D</kbd> / <kbd>Alt+F</kbd></td><td>Hashes: inspect diff / list files.</td></tr>
+<tr data-bind-row><td><kbd>Ctrl+S</kbd> / <kbd>Alt+R</kbd></td><td>Hashes: toggle sort / raw selection; Ctrl+S may be intercepted by terminal flow control.</td></tr>
+</tbody></table>
+<p><strong>Caution:</strong> Ctrl+X in the stash or worktree picker drops the selected stash or removes the worktree immediately. It is not a selection shortcut. Use plain s after Ctrl+G to avoid terminal flow-control conflicts with Ctrl+S.</p>
+</section>
+<section>
+<h2 id="completion">Completion or selector?</h2>
+<p>Tab uses Zsh completion (options, paths and branches depending on the command); git checkout can legitimately offer files. Prefer git switch followed by Tab for branch-only completion. fzf-git is an explicit selector: Ctrl+G b always opens the Git branch picker.</p>
+<p><a href="shell.html">Shell guide</a> · <a href="https://github.com/junegunn/fzf-git.sh/tree/57ef995e245923ae05721e876c42100a1896ad6c">Pinned upstream fzf-git.sh (MIT)</a></p>
+</section>
+</div>
+</main></div>
+<script src="assets/guide.js"></script>
+</body>
+</html>

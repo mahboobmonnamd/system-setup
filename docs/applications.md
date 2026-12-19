@@ -6,7 +6,7 @@ Default rule: the Mac is a full development machine for the person. Autonomous a
 
 | Manifest | Personal Mac | Company laptop | Contents |
 |---|---|---|---|
-| `Brewfile.host` | `make bootstrap` | `make bootstrap` | herdr, cmux |
+| `Brewfile.host` | `make bootstrap` | `make bootstrap` | Seyal terminal |
 | `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
 | `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
 | `Brewfile.utm` | `make utm`, on demand | explicit IT approval only | UTM desktop OS testing |
@@ -24,8 +24,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Software | Business use | Condition | Company laptop | Source |
 |---|---|---|---|---|
 | Lima | Free | Apache-2.0 | `make vm`, only if VMs are allowed | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
-| Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | host bundle | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
-| cmux | Free app | GPL-3.0-or-later; its server directories are BUSL-1.1 and need a commercial licence to self-host | host bundle | [licence](https://github.com/manaflow-ai/cmux/blob/main/LICENSE), [terms](https://cmux.com/terms-of-service) |
+| Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | Lima guest only | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
 | `Brewfile.dev` CLI tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
 | Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as `make vm` | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
@@ -58,7 +57,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 
 | Entries | Reason | If needed again |
 |---|---|---|
-| antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code, Codex, cmux and Herdr. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
+| antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code and Codex. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
 | claude-code, codex (host CLIs) | Commented out in the personal and work manifests; the guest has pinned copies. | Uncomment after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, installed by `make personal`. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
 | android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
@@ -68,22 +67,22 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | rancher | An Electron app with k3s, heavier than Colima for the same Docker engine | Colima, or `kind` for a cluster |
 | docker, docker-compose, docker-buildx in `make dev` | OrbStack bundles its own copies; with them a personal Mac had two of each | Listed beside Colima in `Brewfile.work` |
 | krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
-| ghostty | cmux embeds libghostty and reads the same settings file. The app's global quick-terminal key is not carried over | `brew install --cask ghostty`, or add it to `Brewfile.local` |
+| ghostty | Optional standalone terminal; not part of the managed setup | Install separately only if you choose to use it |
 | claudecode.nvim (LazyVim extra) | It cannot reach the agent in the guest, and in host mode its editor tools run outside the agent's command sandbox | `:LazyExtras`, `ai.claudecode`, in sandboxed host mode |
-| vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Its Herdr keys need a plugin, and Herdr's settings are shared with the guest, which has none, so the keys would be dead there and withheld from guest programs; on the Mac they take clear-screen and kill-line from every non-Vim pane | `Ctrl-b h/j/k/l` |
+| vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Herdr runs only in the guest and uses its default navigation keys | `Ctrl-b h/j/k/l` |
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
 | tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
 | google-chrome, google-drive, discord, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
 | slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
 
-`direnv`, `mise` and similar shell hooks now activate only when the tool is present.
+`mise` and similar shell hooks activate only when the tool is present. On macOS, install `direnv` for projects that require .envrc, and Yazi only if you want a file manager. Zsh plugins come from Homebrew; fzf-git.sh is pinned and checksum-verified during `make shell-tools`. No Zinit is needed. Lima provisioning is unchanged.
 
-Restored in `make dev` after review: mise, uv, direnv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
+Restored in `make dev` after review: mise, uv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
 
 ## Terminal and editor shortcuts
 
-Shortcuts are the tools' defaults, so built-in help and upstream documentation match the machine. The earlier tmux-style Herdr keys, cmux overrides (repeats of its defaults, plus unbinding of `Ctrl+N`/`Ctrl+P`, which cmux claims only while its palette is open, and of `Cmd+[`/`Cmd+]`, which now move through cmux's focus history) and the Neovim `jk` and `<Space>w` mappings are gone; `<Space>w` hid LazyVim's window menu. The one addition is Herdr's scratch terminal on `Ctrl-b t`. Resizing moved from `prefix+H/J/K/L` to resize mode (`Ctrl-b r`). Opt-in tmux now uses its default `Ctrl-b` prefix.
+Shortcuts are the tools' defaults, so built-in help and upstream documentation match the machine. The earlier tmux-style Herdr keys, Herdr key remaps and the Neovim `jk` and `<Space>w` mappings are gone; `<Space>w` hid LazyVim's window menu. The one addition is Herdr's scratch terminal on `Ctrl-b t`. Resizing moved from `prefix+H/J/K/L` to resize mode (`Ctrl-b r`). Opt-in tmux now uses its default `Ctrl-b` prefix.
 
 ## Knowledge management
 
