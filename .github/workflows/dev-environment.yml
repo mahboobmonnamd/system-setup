@@ -68,16 +68,23 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-      - name: Plan minimal and install/check the general developer persona twice
+      - name: Plan minimal and install/check the curated fullstack persona twice
         run: |
           make profiles
           make plan PROFILE=personal PROFILES=minimal
           make install PROFILE=personal PROFILES=minimal
           make check-profile PROFILE=personal PROFILES=minimal
-          make plan PROFILE=personal
-          make install PROFILE=personal
-          make install PROFILE=personal
+          # Fullstack includes the developer foundation and its recommended
+          # language/database tools; no individual capability choices required.
+          make plan PROFILE=personal PROFILES=fullstack
+          make install PROFILE=personal PROFILES=fullstack
+          make install PROFILE=personal PROFILES=fullstack
+          make check-profile PROFILE=personal PROFILES=fullstack
           make check-profile PROFILE=personal
+          export PATH="/opt/homebrew/bin:$PATH"
+          mise exec -- node --version
+          mise exec -- python --version
+          "$(brew --prefix libpq)/bin/psql" --version
           make macos-plan PROFILE=personal
           make macos-plan MACOS_SETTINGS=basic PROFILE=work
       - name: Install every profile

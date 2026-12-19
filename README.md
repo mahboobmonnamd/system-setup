@@ -66,18 +66,30 @@ repository and installing Apple Silicon Command Line Tools, run:
 
 ```sh
 make profiles
-make plan PROFILE=personal
-make install PROFILE=personal
-make check-profile PROFILE=personal
+make plan PROFILE=personal PROFILES=fullstack
+make install PROFILE=personal PROFILES=fullstack
+make check-profile PROFILE=personal PROFILES=fullstack
+```
+
+Choose a persona and personal/work policy; the persona already includes its
+recommended tools. No separate selections are required. The example installs
+a frontend and backend toolchain (Node, Python, HTTP and PostgreSQL clients),
+Seyal, Neovim and the curated Zsh tools. Omit `PROFILES` for the general
+developer baseline. Backend, mobile, systems, cloud, DevOps and data are also
+ready-made bundles. After reviewing the plan and existing configuration,
+activate the recommended settings in a new account:
+
+```sh
+make stow
+bash scripts/install_fzf_git.sh
 make macos-plan
 make macos
 ```
 
-This defaults to Seyal, Neovim and daily development CLI tools. Choose work or
-personal machine policy separately, then a frontend, backend, full-stack,
-mobile, systems, cloud, DevOps or data persona for the corresponding toolchain.
-Use `DEV_TERMINAL=existing` or `DEV_EDITOR=vscode` / `existing` to retain or
-choose preferred tools. AI, containers and virtualization remain opt-in.
+The plan prints the relevant dotfile command if you chose another editor.
+Terminal/editor and stack overrides are advanced options; the installer
+never replaces existing settings or uninstalls software. AI, containers and
+virtualization remain opt-in; Xcode and account/SDK onboarding are manual.
 The specialized `PROFILES=minimal` is for utility/service hosts, not the
 normal workstation default. See [selective profiles and examples](docs/development-modes.md#selective-development-profiles).
 The complete legacy setup remains available below.

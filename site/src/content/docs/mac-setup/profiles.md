@@ -6,19 +6,37 @@ sidebar:
 ---
 
 Personal/work determines machine policy. Choose a developer persona
-independently. The default personal setup includes Seyal, Neovim and daily CLI
-tools; work defaults to the existing terminal. Choose specialized workloads,
-a preferred editor/terminal, and optional AI and virtualization capabilities.
+independently. Each developer persona is a ready-made recommendation, not
+a list of tools for users to choose. The foundation includes Seyal on personal
+Macs (existing terminal on work Macs), Neovim and the curated Zsh toolset.
+
+| Persona | Recommended stack in addition to the foundation |
+|---|---|
+| developer | Terminal, editor, Git and Zsh foundation |
+| web | Node, project-managed frontend/testing tools |
+| backend | Python, uv, HTTP and PostgreSQL clients |
+| fullstack | Node and Python, HTTP and PostgreSQL clients |
+| mobile | Android Studio, Flutter, manual Xcode setup |
+| systems | Rust, C/C++, cmake, profiling |
+| cloud | IaC, AWS CLI, YAML |
+| devops | Kubernetes, Helm, shell and YAML tools |
+| data | Python, uv, DuckDB |
 
 ```sh
 make profiles
-make plan PROFILE=personal
-make install PROFILE=personal
+make plan PROFILE=personal PROFILES=fullstack
+make install PROFILE=personal PROFILES=fullstack
+make check-profile PROFILE=personal PROFILES=fullstack
 ```
 
-Use `PROFILES=web DEV_EDITOR=vscode`, `PROFILES=backend CAPABILITIES=go`
-or combine personas. `DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep
-your existing choices. `PROFILES=minimal` is a special utility/service-host option.
+Review the plan's curated configuration commands for Zsh, Git, Neovim and
+macOS preferences before applying them. No per-tool selection is needed.
+Advanced overrides are optional: `PROFILES=backend CAPABILITIES=go` replaces
+Python; `PROFILES=mobile CAPABILITIES=ios` replaces the broad mobile stack;
+`PROFILES=cloud CAPABILITIES=gcp` replaces AWS. You can combine personas.
+`DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep your existing choices.
+AI, containers and virtualization are optional. `PROFILES=minimal` is a
+special utility/service-host option.
 See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles).
 The legacy application bundles below remain available.
 

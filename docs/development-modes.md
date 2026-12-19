@@ -114,19 +114,21 @@ the broad legacy installers or link their configuration.
 
 | Persona | Additional default tools or decisions |
 |---|---|
-| `developer` (default) | Terminal, editor, Git/GitHub, fuzzy search, diff/navigation and secret-scanning CLI tools |
+| `developer` (default) | Terminal, editor, Git/GitHub, fuzzy search, diff/navigation, prompt, history, completion and secret-scanning tools |
 | `web` — frontend developer | Node through mise; project-managed TypeScript and browser tooling |
-| `backend` — backend developer | API tools; explicitly select at least one language: node, go, rust, python |
-| `fullstack` — full-stack developer | Web + backend (Node by default); databases and containers are selectable |
-| `mobile` — mobile developer | Select ios, android and/or flutter; only chosen SDKs |
+| `backend` — backend developer | Python through mise, uv, HTTP client, just, PostgreSQL client |
+| `fullstack` — full-stack developer | Web and backend: Node, Python, HTTP and PostgreSQL clients |
+| `mobile` — mobile developer | Android Studio, Flutter and manual Xcode/Simulator setup |
 | `systems` — systems engineer | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
-| `cloud` — cloud architect | OpenTofu on personal Macs, approved Terraform on work Macs; select provider CLIs |
-| `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML tool |
+| `cloud` — cloud architect | OpenTofu on personal Macs, approved Terraform on work Macs; AWS CLI and YAML tools |
+| `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML and shell quality tools |
 | `data` — data engineer | Python through mise, uv, DuckDB; notebook packages per project |
 
 Every developer persona inherits the general developer foundation: Apple Silicon
 prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
-fd, bat, eza, zoxide, Stow; a terminal and editor. Seyal is the recommended
+fd, bat, eza, zoxide, Stow; the tuned Zsh completion, autosuggestions, alias
+reminders, highlighting, fzf-tab, Starship, Atuin and JetBrains Mono Nerd Font;
+a terminal and editor. Seyal is the recommended
 personal terminal, Neovim the default editor. Work Macs default to their existing
 terminal so the third-party trusted cask is not silently approved. Existing
 tools remain a valid choice:
@@ -137,19 +139,35 @@ tools remain a valid choice:
 | `DEV_EDITOR` | `auto` (Neovim), `neovim`, `vscode`, `existing` |
 
 These choices select software, not system-wide default application handlers.
-Switching selection does not remove previous software. Shell prompt/history,
-additional plugins and Nerd Font are optional via `CAPABILITIES=shell`.
-Review the configuration before linking it; install the pinned fzf-git helper
-separately with `bash scripts/install_fzf_git.sh` if wanted.
+Switching selection does not remove previous software. Configuration is
+reviewed and linked separately, with a recommended command printed by the
+plan. No personal configuration is overwritten during package installation.
 
 Combinations deduplicate packages and runtime requests; fullstack expands web
-and backend rather than repeating their lists. Optional capabilities are shown
-by `make profiles`: language modules, mobile platforms, database and cloud
-clients, shell customization, additional editors, Seyal, backup utilities, AI
-CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
-container engine, VM or cluster. The Android capability deliberately selects
-Android Studio; iOS uses manual Xcode installation; Flutter does not imply
-either SDK. See official Homebrew entries for
+and backend rather than repeating their lists. Each persona is useful without
+choosing any additional capability. Advanced users can replace a recommended
+group with their own explicit selection:
+
+| Group | Default | Override with `CAPABILITIES` |
+|---|---|---|
+| Backend language | Python | `node`, `go`, `rust`, `python` |
+| Mobile platforms | iOS, Android, Flutter | `ios`, `android`, `flutter` |
+| Cloud provider | AWS | `aws`, `azure`, `gcp` |
+
+Only an explicit selection in the corresponding group replaces its default;
+other capabilities add tools. Composed personas retain their required tools
+(for example, fullstack still includes Node when the backend uses Go).
+Python and AWS are recommendations, not claims that they fit every project.
+Mobile SDKs require significant disk space; choose a single platform only
+when that is your actual workload. iOS uses manual Xcode installation, and
+Flutter needs the relevant native SDK for mobile builds. PostgreSQL tools
+come from Homebrew's keg-only [libpq](https://formulae.brew.sh/formula/libpq);
+the curated Zsh config adds its bin directory, otherwise use
+`"$(brew --prefix libpq)/bin/psql" --version`. No database server is started.
+
+Other optional capabilities include database analytics clients, backup utilities,
+AI CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
+container engine, VM or cluster. See official Homebrew entries for
 [Android Studio](https://formulae.brew.sh/cask/android-studio),
 [Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
 [AWS CLI](https://formulae.brew.sh/formula/awscli), [Azure CLI](https://formulae.brew.sh/cask/azure-cli)
@@ -169,22 +187,45 @@ make profiles
 make plan PROFILE=personal
 make install PROFILE=personal
 make check-profile PROFILE=personal
+```
+
+The default `PROFILES=developer` gives a useful daily terminal/editor setup.
+Select a persona when you need specialized tools; its recommended stack is
+automatic. Repeat the same selection when checking or installing. On a fresh
+account, after reviewing the planned configuration, use the recommended
+commands with the default editor:
+
+```sh
+make stow
+bash scripts/install_fzf_git.sh
 make macos-plan
 make macos
 ```
 
-The default `PROFILES=developer` gives a useful daily terminal/editor setup.
-Select a persona when you need language or specialized tools. Repeat the same
-terminal, editor, profile and capability choices when checking or installing.
+These activate the tracked Zsh configuration, local history, prompt, Git and
+Neovim settings, pinned fzf-git shortcuts, and curated macOS preferences.
+On an established account, review existing files and resolve conflicts before
+linking; use the plan's exact Stow package list with an alternate editor.
+The macOS preview and settings apply remain explicit, because they modify
+personal preferences. Review Neovim's configuration before launching it;
+LazyVim bootstraps its plugins separately.
 
 ### Developer persona examples
 
 ```sh
-make plan PROFILE=personal PROFILES=web DEV_EDITOR=vscode
+# Default recommendations: no individual tools to pick.
+make plan PROFILE=personal PROFILES=web
+make plan PROFILE=personal PROFILES=backend
+make plan PROFILE=personal PROFILES=fullstack
+make plan PROFILE=personal PROFILES=mobile
+make plan PROFILE=personal PROFILES="systems cloud"
+make plan PROFILE=work PROFILES=devops
+
+# Advanced exceptions, not required for normal setup.
 make plan PROFILE=personal PROFILES=backend CAPABILITIES=go
-make plan PROFILE=personal PROFILES=fullstack CAPABILITIES="python databases containers"
-make plan PROFILE=personal PROFILES="systems cloud" CAPABILITIES="go lima"
 make plan PROFILE=personal PROFILES=mobile CAPABILITIES="ios flutter"
+make plan PROFILE=personal PROFILES=cloud CAPABILITIES=gcp
+make plan PROFILE=personal PROFILES=fullstack CAPABILITIES=containers
 make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
 ```
 

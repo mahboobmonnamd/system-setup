@@ -170,8 +170,16 @@ select_curated_dock() {
     select_first_app "/Applications/Visual Studio Code.app"
   fi
   if [[ " $PROFILES " == *" mobile "* ]]; then
-    if [[ " $CAPABILITIES " == *" ios "* ]]; then select_first_app "/Applications/Xcode.app"; fi
-    if [[ " $CAPABILITIES " == *" android "* ]]; then select_first_app "/Applications/Android Studio.app"; fi
+    # Default mobile persona recommends both native SDKs and Flutter.
+    # Explicit selections of platforms replace those recommendations.
+    if [[ " $CAPABILITIES " != *" ios "* && " $CAPABILITIES " != *" android "* &&
+          " $CAPABILITIES " != *" flutter "* ]]; then
+      select_first_app "/Applications/Xcode.app"
+      select_first_app "/Applications/Android Studio.app"
+    else
+      if [[ " $CAPABILITIES " == *" ios "* ]]; then select_first_app "/Applications/Xcode.app"; fi
+      if [[ " $CAPABILITIES " == *" android "* ]]; then select_first_app "/Applications/Android Studio.app"; fi
+    fi
   fi
 }
 # End curated Dock selection

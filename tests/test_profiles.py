@@ -26,14 +26,15 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(plan["blockers"], [])
 
     def test_developer_personas_inherit_terminal_editor_and_daily_tools(self):
-        for selected, caps in (("developer", ""), ("web", ""), ("backend", "go"),
-                               ("fullstack", ""), ("mobile", "ios"), ("systems", ""),
-                               ("cloud", ""), ("devops", ""), ("data", "")):
-            plan = self.plan(selected, caps)
+        for selected in ("developer", "web", "backend", "fullstack", "mobile",
+                         "systems", "cloud", "devops", "data"):
+            plan = self.plan(selected)
             self.assertIn("developer", plan["profiles"])
             self.assertIn(profiles.SEYAL, plan["packages"])
             self.assertIn("brew:neovim", plan["packages"])
-            self.assertIn("brew:fzf", plan["packages"])
+            for package in ("brew:fzf", "brew:fzf-tab", "brew:zsh-you-should-use",
+                            "brew:zsh-syntax-highlighting", "brew:starship", "brew:atuin"):
+                self.assertIn(package, plan["packages"])
             self.assertNotIn("cask:orbstack", plan["packages"])
             self.assertNotIn("brew:lima", plan["packages"])
             self.assertNotIn("cask:codex", plan["packages"])
@@ -46,7 +47,8 @@ class ResolverTests(unittest.TestCase):
         self.assertNotIn("brew:neovim", plan["packages"])
         self.assertIn("cask:visual-studio-code", plan["packages"])
         existing = self.plan("developer", terminal="existing", editor="existing")
-        self.assertFalse(any(p.startswith("cask:") for p in existing["packages"]))
+        self.assertEqual([p for p in existing["packages"] if p.startswith("cask:")],
+                         ["cask:font-jetbrains-mono-nerd-font"])
         self.assertNotIn("brew:neovim", existing["packages"])
 
     def test_work_default_keeps_approved_existing_terminal(self):
@@ -58,9 +60,29 @@ class ResolverTests(unittest.TestCase):
         self.assertTrue(self.plan("developer", machine="work", terminal="seyal")["blockers"])
         self.assertFalse(self.plan("developer", machine="work", terminal="seyal", approved=True)["blockers"])
 
-    def test_backend_requires_runtime_choice_without_guessing(self):
-        self.assertTrue(self.plan("backend")["blockers"])
-        self.assertFalse(self.plan("fullstack")["blockers"])
+    def test_backend_and_fullstack_have_complete_recommended_defaults(self):
+        backend = self.plan("backend")
+        self.assertFalse(backend["blockers"])
+        self.assertEqual(backend["runtimes"], ["python"])
+        self.assertTrue({"brew:uv", "brew:xh", "brew:libpq"} <= set(backend["packages"]))
+        fullstack = self.plan("fullstack")
+        self.assertEqual(fullstack["runtimes"], ["node", "python"])
+        self.assertIn("brew:libpq", fullstack["packages"])
+        self.assertFalse(fullstack["blockers"])
+        self.assertEqual(self.plan("fullstack", "go")["runtimes"], ["node", "go"])
+        self.assertEqual(self.plan("backend data", "go")["runtimes"], ["go", "python"])
+        # Unrelated add-ons do not disable recommended language choices.
+        self.assertEqual(self.plan("backend", "lima")["runtimes"], ["python"])
+
+    def test_cloud_provider_recommendation_and_explicit_override(self):
+        self.assertIn("brew:awscli", self.plan("cloud")["packages"])
+        explicit = self.plan("cloud", "azure gcp")
+        self.assertNotIn("brew:awscli", explicit["packages"])
+        self.assertTrue({"cask:azure-cli", "cask:gcloud-cli", "brew:opentofu", "brew:yq"} <= set(explicit["packages"]))
+
+    def test_devops_has_shell_quality_tools(self):
+        self.assertTrue({"brew:kubernetes-cli", "brew:helm", "brew:yq", "brew:shellcheck", "brew:shfmt"}
+                        <= set(self.plan("devops")["packages"]))
 
     def test_composition_and_order_are_deterministic(self):
         first = self.plan("systems fullstack data", "node go rust")
@@ -81,12 +103,17 @@ class ResolverTests(unittest.TestCase):
     def test_all_catalogue_profiles_and_capabilities_resolve(self):
         data = profiles.catalogue()
         for name in data["profiles"]:
-            self.assertFalse(self.plan(name, {"mobile": "ios", "backend": "go"}.get(name, ""))["blockers"])
+            self.assertFalse(self.plan(name)["blockers"], name)
         for name in data["capabilities"]:
             self.plan(capabilities=name)
 
-    def test_mobile_requires_deliberate_platform(self):
-        self.assertTrue(self.plan("mobile")["blockers"])
+    def test_mobile_recommends_complete_platform_stack_but_allows_override(self):
+        default = self.plan("mobile")
+        self.assertFalse(default["blockers"])
+        self.assertTrue({"ios", "android", "flutter"} <= default["modules"])
+        self.assertTrue({"cask:flutter", "cask:android-studio"} <= set(default["packages"]))
+        self.assertTrue(any("Xcode" in step for step in default["manual"]))
+        self.assertEqual(self.plan("mobile", "lima")["recommended"], default["recommended"])
         ios = self.plan("mobile", "ios")
         self.assertFalse(ios["blockers"])
         self.assertNotIn("cask:android-studio", ios["packages"])
@@ -95,6 +122,7 @@ class ResolverTests(unittest.TestCase):
         android = self.plan("mobile", "android")
         self.assertIn("cask:android-studio", android["packages"])
         self.assertNotIn("cask:flutter", android["packages"])
+        self.assertEqual(self.plan("mobile", "flutter")["modules"] & {"ios", "android", "flutter"}, {"flutter"})
 
     def test_work_policy_separates_sensitive_choices(self):
         plan = self.plan("cloud", "containers lima ai", machine="work")
@@ -255,6 +283,8 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(default.returncode, 0, default.stderr)
             self.assertIn(profiles.SEYAL, default.stdout)
             self.assertIn("brew:neovim", default.stdout)
+            self.assertIn("make stow PACKAGES='zsh git nvim starship atuin lazygit'", default.stdout)
+            self.assertIn("bash scripts/install_fzf_git.sh", default.stdout)
 
 
 if __name__ == "__main__":

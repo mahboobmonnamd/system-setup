@@ -90,8 +90,11 @@ class CuratedDockTests(unittest.TestCase):
 
     def test_mobile_dock_only_includes_selected_installed_sdk_apps(self):
         paths = ["/Applications/Seyal.app", "/Applications/Xcode.app", "/Applications/Android Studio.app"]
+        self.assertEqual(self.select(paths, PROFILES="mobile"), paths)
+        self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="lima"), paths)
         self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="ios"), paths[:2])
         self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="android"), [paths[0], paths[2]])
+        self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="flutter"), paths[:1])
         self.assertEqual(self.select(paths), paths[:1])
 
     def test_no_app_paths_selects_nothing(self):

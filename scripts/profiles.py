@@ -72,7 +72,15 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
 
     for name in profiles:
         expand(name, set())
-    for capability in capabilities:
+    # A persona is a complete recommendation, not an empty checklist.
+    # Explicit choices from a persona's alternative group replace that group's
+    # recommendations; all other capabilities remain additive.
+    recommended = set()
+    for name in selected:
+        entry = data["profiles"][name]
+        if not set(capabilities) & set(entry.get("alternatives", [])):
+            recommended.update(entry.get("recommended", []))
+    for capability in recommended | set(capabilities):
         modules.update(data["capabilities"][capability])
     # A developer persona has a terminal/editor baseline. Existing tools are
     # a valid choice; a corporate Mac is never implicitly opted into a trusted
@@ -106,14 +114,10 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         names[key] = name
     if runtimes - set(RUNTIME_ORDER):
         raise ValueError("Unknown runtime in catalogue.")
-    if "mobile" in selected and not modules & {"ios", "android", "flutter"}:
-        blockers.append("Mobile needs CAPABILITIES=ios, android and/or flutter (space separated).")
-    if "backend" in selected and not runtimes:
-        blockers.append("Backend needs CAPABILITIES=node, go, rust and/or python (space separated).")
     return {
         "machine": machine, "profiles": sorted(selected),
         "terminal": terminal, "editor": editor,
-        "capabilities": sorted(set(capabilities)), "modules": modules,
+        "capabilities": sorted(set(capabilities)), "recommended": sorted(recommended), "modules": modules,
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
         "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
         "blockers": blockers,
@@ -245,7 +249,8 @@ def describe(plan, installed):
         print("Preview only: installation requires native Apple Silicon macOS.")
     print("Workloads:", " ".join(plan["profiles"]))
     print("Terminal:", plan["terminal"], "| Editor:", plan["editor"])
-    print("Capabilities:", " ".join(plan["capabilities"]) or "(none)")
+    print("Curated defaults:", " ".join(plan["recommended"]) or "(included in workload)")
+    print("Explicit capability overrides/additions:", " ".join(plan["capabilities"]) or "(none)")
     if installed is None:
         print("Homebrew inventory unavailable (native ARM64 Mac/Homebrew required).")
     missing = []
@@ -260,6 +265,16 @@ def describe(plan, installed):
         print("  Package check is not a runtime or SDK smoke test; check project versions separately.")
     for item in plan["manual"]:
         print("  Manual:", item)
+    if "shell" in plan["modules"]:
+        print("  Recommended configuration (separate, review existing files first):")
+        if plan["editor"] == "neovim":
+            print("    make stow PACKAGES='zsh git nvim starship atuin lazygit'")
+        else:
+            print("    make stow PACKAGES='zsh starship atuin lazygit'")
+            print("    Git/editor configuration stays with your existing choices.")
+        print("    bash scripts/install_fzf_git.sh")
+        if "developer" in plan["profiles"]:
+            print("    make macos-plan; then make macos if the preview is suitable")
     print("  No dotfile linking, local Brewfile execution, package removal, service/VM startup or login.")
     if installed is not None:
         print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
@@ -307,7 +322,10 @@ def main():
     if args.action == "profiles":
         for name, info in data["profiles"].items():
             print(f"{name:12} {info['description']}")
-        print("Capabilities:", " ".join(sorted(data["capabilities"])))
+        print("Each persona includes a recommended bundle; no capability selection is required.")
+        print("Advanced overrides: backend language (node/go/rust/python), mobile platform")
+        print("(ios/android/flutter), cloud provider (aws/azure/gcp) replace those defaults.")
+        print("Optional additions:", " ".join(sorted(data["capabilities"])))
         print("Default developer persona: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
         print("DEV_TERMINAL=auto|seyal|existing; DEV_EDITOR=auto|neovim|vscode|existing.")
         print("Choose machine policy PROFILE=personal|work; PROFILES and CAPABILITIES are space separated.")
