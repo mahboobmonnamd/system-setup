@@ -30,7 +30,9 @@ CAPABILITIES=${CAPABILITIES:-}
 invalid() { echo "Invalid setting: $1" >&2; exit 2; }
 case "$MACOS_SETTINGS" in developer|basic) ;; *) invalid MACOS_SETTINGS;; esac
 if [[ $DOCK_SIZE != preserve ]]; then
-  [[ $DOCK_SIZE =~ ^[1-9][0-9]{1,2}$ ]] && (( DOCK_SIZE >= 16 && DOCK_SIZE <= 128 )) || invalid DOCK_SIZE
+  if ! [[ $DOCK_SIZE =~ ^[1-9][0-9]{1,2}$ ]] || (( DOCK_SIZE < 16 || DOCK_SIZE > 128 )); then
+    invalid DOCK_SIZE
+  fi
 fi
 case "$DOCK_POSITION" in preserve|bottom|left|right) ;; *) invalid DOCK_POSITION;; esac
 case "$DOCK_AUTOHIDE" in preserve|true|false) ;; *) invalid DOCK_AUTOHIDE;; esac
