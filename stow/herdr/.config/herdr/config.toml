@@ -1,9 +1,7 @@
-# Herdr — agent multiplexer. Shared by the Mac and the guest.
+# Herdr agent multiplexer configuration, installed in the Lima Linux guest.
 # Keys are Herdr's defaults: prefix Ctrl-b, then ? for the built-in help.
 # All settings: herdr --default-config · https://herdr.dev/docs/configuration/
-#
-# Clipboard: Herdr on the Mac writes the Mac clipboard for any pane without
-# asking. Do not enter the guest, ssh or run an agent from a Herdr pane on the Mac.
+# This configuration is provisioned in the guest; Herdr is not installed on macOS.
 
 onboarding = false
 
