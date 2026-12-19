@@ -5,20 +5,22 @@ sidebar:
   order: 2
 ---
 
-Personal/work determines machine policy. Use selective profiles when you do not
-need the whole development environment. The legacy application bundles below
-remain available.
+Personal/work determines machine policy. Choose a developer persona
+independently. The default personal setup includes Seyal, Neovim and daily CLI
+tools; work defaults to the existing terminal. Choose specialized workloads,
+a preferred editor/terminal, and optional AI and virtualization capabilities.
 
 ```sh
 make profiles
-make plan PROFILE=personal PROFILES=minimal
-make install PROFILE=personal PROFILES=minimal
+make plan PROFILE=personal
+make install PROFILE=personal
 ```
 
-Add `CAPABILITIES=containers` only when you need a new container engine.
-See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles)
-for mobile, web, backend, full stack, systems, cloud, DevOps and data examples,
-work approvals, runtime choices and manual setup.
+Use `PROFILES=web DEV_EDITOR=vscode`, `PROFILES=backend CAPABILITIES=go`
+or combine personas. `DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep
+your existing choices. `PROFILES=minimal` is a special utility/service-host option.
+See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles).
+The legacy application bundles below remain available.
 
 | Profile | Command | Includes |
 |---|---|---|

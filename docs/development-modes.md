@@ -107,40 +107,56 @@ The legacy dev bundle still leaves out host coding agents (commented lines only)
 
 ## Selective development profiles
 
-Choose a workload independently of machine policy and optional capabilities.
+Start from the developer persona, not the hardware or an inventory of apps.
 The original targets (`bootstrap`, `dotfiles`, `dev`, `personal`, `work`,
 `vm`, `utm`, and `check`) remain available. The new path does not invoke
 the broad legacy installers or link their configuration.
 
-| Profile | What is selected by default |
+| Persona | Additional default tools or decisions |
 |---|---|
-| `minimal` | Apple Silicon prerequisites, Git, jq, ripgrep; macOS Zsh |
-| `web` | Node through mise, project-managed TypeScript and browser tooling |
-| `backend` | API tools; select only your language(s) |
-| `fullstack` | Web + backend; databases and containers choices remain optional |
-| `mobile` | Select at least one of ios, android, flutter |
-| `systems` | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
-| `cloud` | OpenTofu on personal Macs, approved Terraform on work Macs |
-| `devops` | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML tool |
-| `data` | Python through mise, uv, DuckDB; notebook packages per project |
+| `developer` (default) | Terminal, editor, Git/GitHub, fuzzy search, diff/navigation and secret-scanning CLI tools |
+| `web` — frontend developer | Node through mise; project-managed TypeScript and browser tooling |
+| `backend` — backend developer | API tools; explicitly select at least one language: node, go, rust, python |
+| `fullstack` — full-stack developer | Web + backend (Node by default); databases and containers are selectable |
+| `mobile` — mobile developer | Select ios, android and/or flutter; only chosen SDKs |
+| `systems` — systems engineer | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
+| `cloud` — cloud architect | OpenTofu on personal Macs, approved Terraform on work Macs; select provider CLIs |
+| `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML tool |
+| `data` — data engineer | Python through mise, uv, DuckDB; notebook packages per project |
 
-Every selection includes minimal. Combinations deduplicate packages and runtime
-requests; fullstack expands web and backend rather than repeating their lists.
-Optional capabilities are shown by `make profiles`: language modules
-(`node go rust python`), mobile platforms (`ios android flutter`), database
-and cloud clients (`databases aws azure gcp`), shell tools, editors, Seyal,
-backup utilities, AI CLI agents, containers, Lima and UTM. No profile implicitly
-installs an IDE, VM manager, GUI terminal, AI agent or local cluster.
-The Android capability deliberately selects Android Studio; iOS uses manual
-Xcode installation; Flutter does not imply either SDK. See official Homebrew
-entries for [Android Studio](https://formulae.brew.sh/cask/android-studio),
+Every developer persona inherits the general developer foundation: Apple Silicon
+prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
+fd, bat, eza, zoxide, Stow; a terminal and editor. Seyal is the recommended
+personal terminal, Neovim the default editor. Work Macs default to their existing
+terminal so the third-party trusted cask is not silently approved. Existing
+tools remain a valid choice:
+
+| Choice | Options |
+|---|---|
+| `DEV_TERMINAL` | `auto` (personal Seyal, work existing), `seyal`, `existing` |
+| `DEV_EDITOR` | `auto` (Neovim), `neovim`, `vscode`, `existing` |
+
+These choices select software, not system-wide default application handlers.
+Switching selection does not remove previous software. Shell prompt/history,
+additional plugins and Nerd Font are optional via `CAPABILITIES=shell`.
+Review the configuration before linking it; install the pinned fzf-git helper
+separately with `bash scripts/install_fzf_git.sh` if wanted.
+
+Combinations deduplicate packages and runtime requests; fullstack expands web
+and backend rather than repeating their lists. Optional capabilities are shown
+by `make profiles`: language modules, mobile platforms, database and cloud
+clients, shell customization, additional editors, Seyal, backup utilities, AI
+CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
+container engine, VM or cluster. The Android capability deliberately selects
+Android Studio; iOS uses manual Xcode installation; Flutter does not imply
+either SDK. See official Homebrew entries for
+[Android Studio](https://formulae.brew.sh/cask/android-studio),
 [Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
 [AWS CLI](https://formulae.brew.sh/formula/awscli), [Azure CLI](https://formulae.brew.sh/cask/azure-cli)
 and [Google Cloud CLI](https://formulae.brew.sh/cask/gcloud-cli). Confirm vendor
-terms and employer approval before installing any work tooling; this is not
-approval on behalf of an employer.
+terms and employer approval before installing any work tooling.
 
-### Lightweight Mac or service host
+### General developer onboarding
 
 Start with Apple Silicon Command Line Tools (`xcode-select --install`) and
 clone the repository as the intended non-root account. On multi-user Macs,
@@ -150,34 +166,24 @@ run Homebrew as root or automatically change prefix ownership. In the checkout:
 
 ```sh
 make profiles
-make plan PROFILE=personal PROFILES=minimal
-make install PROFILE=personal PROFILES=minimal
-make check-profile PROFILE=personal PROFILES=minimal
+make plan PROFILE=personal
+make install PROFILE=personal
+make check-profile PROFILE=personal
+make macos-plan
+make macos
 ```
 
-For a Mac that needs a container engine but not desktop development:
+The default `PROFILES=developer` gives a useful daily terminal/editor setup.
+Select a persona when you need language or specialized tools. Repeat the same
+terminal, editor, profile and capability choices when checking or installing.
+
+### Developer persona examples
 
 ```sh
-make plan PROFILE=personal PROFILES=minimal CAPABILITIES=containers
-make install PROFILE=personal PROFILES=minimal CAPABILITIES=containers
-make check-profile PROFILE=personal PROFILES=minimal CAPABILITIES=containers
-```
-
-This selects OrbStack in addition to the three minimal top-level formulae.
-Homebrew may install dependencies. Starting the engine, creating containers,
-configuring accounts, backups and home services are separate operations; no
-service needs to be part of a development profile. Check the OrbStack licence
-for the intended use. To use an already installed manual or other engine,
-omit the containers capability; resolve incompatible engine/client selections
-yourself instead of installing another engine. Use `container-client` for a
-remote context where no existing OrbStack conflicts.
-
-### Developer examples
-
-```sh
-make plan PROFILE=personal PROFILES="web backend" CAPABILITIES="python databases"
-make install PROFILE=personal PROFILES="web backend" CAPABILITIES="python databases"
-make plan PROFILE=personal PROFILES="systems cloud" CAPABILITIES="go seyal lima"
+make plan PROFILE=personal PROFILES=web DEV_EDITOR=vscode
+make plan PROFILE=personal PROFILES=backend CAPABILITIES=go
+make plan PROFILE=personal PROFILES=fullstack CAPABILITIES="python databases containers"
+make plan PROFILE=personal PROFILES="systems cloud" CAPABILITIES="go lima"
 make plan PROFILE=personal PROFILES=mobile CAPABILITIES="ios flutter"
 make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
 ```
@@ -185,12 +191,32 @@ make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
 For the last example, review IT policy first. Only after approval may you
 repeat the selection with `WORK_APPROVED=1` and explicitly install. The work
 container engine is Colima with Docker clients; launching Colima, linking
-Compose/Buildx plugins, credentials and contexts are manual. Work VM,
-host agent, Seyal and infrastructure-as-code capabilities require the same
-explicit acknowledgement. Do not treat a command flag as employer approval.
-Personal container choice is OrbStack, not Colima. The optional Seyal selection
-uses the same explicitly trusted project cask as legacy bootstrap; review its
-source and keep system Gatekeeper enabled.
+Compose/Buildx plugins, credentials and contexts are manual. Work VM, host
+agent, explicitly selected Seyal and infrastructure-as-code capabilities require
+the same explicit acknowledgement. Do not treat a command flag as employer
+approval. Personal container choice is OrbStack, not Colima. Seyal uses the
+same explicitly trusted project cask as legacy bootstrap; review its source
+and keep system Gatekeeper enabled.
+
+### Specialized utility or service host (optional)
+
+`PROFILES=minimal` is intentionally not a developer persona; it uses the
+existing macOS terminal/editor and installs only Git, jq and ripgrep plus
+prerequisites. Do not mix it with developer personas. Optional tooling is still
+selectable; for example a service host requiring a container engine:
+
+```sh
+make plan PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make install PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make check-profile PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+```
+
+This selects OrbStack as well. Homebrew may install dependencies. Engine activation,
+accounts, backups and service configuration are separate; check the OrbStack
+licence. To use an existing manual or other engine, omit the containers capability;
+resolve incompatible engine/client selections yourself instead of installing
+another engine. Use `container-client` for a remote context where no existing
+OrbStack conflicts. GUI preference changes are not needed on service hosts.
 
 ### Behavior and limitations
 
@@ -203,10 +229,11 @@ source and keep system Gatekeeper enabled.
   installation. No automatic profile detection or saved personal selection.
 - Repeat the same explicit selection for `make install`. It uses the existing
   pinned Homebrew prerequisite bootstrap without its Seyal installation,
-  a temporary deduplicated Brewfile, and
+  a temporary deduplicated Brewfile (including the selected terminal/editor), and
   [Homebrew Bundle's no-upgrade mode](https://docs.brew.sh/Brew-Bundle-and-Brewfile).
-  No package cleanup, forced upgrade, or uninstall is requested; Homebrew may
-  still need dependencies, and casks have their own installer behavior.
+  No package cleanup, forced upgrade, or uninstall is requested. Inherited Bundle cleanup/skip flags
+  are not forwarded; conflicting Homebrew configuration-file options block setup
+  without editing them. Homebrew may still need dependencies, and casks have their own installer behavior.
   Runtime installation invokes the existing mise/Rustup logic only for selected
   languages. Missing runtime defaults are explicitly created without replacing
   existing defaults. Continue to use project version files and reviewed projects.
@@ -221,7 +248,9 @@ source and keep system Gatekeeper enabled.
   `make add` or reviewed local manifests separately. Review dotfiles and their
   dependencies before explicitly linking them with `make stow PACKAGES="..."`;
   the existing Git config expects delta and Neovim, so do not link it on a
-  minimal machine unless those dependencies are present.
+  minimal machine or an alternate-editor setup unless those dependencies are present.
+  Curated macOS user preferences are a separate explicit step; start with
+  `make macos-plan` and see [the settings guide](../README.md#curated-macos-preferences).
 - Installing `ai`, `claude` or `codex` on the host does not enable broad
   permissions or apply security settings. Prefer the managed Lima guest where
   possible; see [sandboxed host agents](#sandboxed-host-agents). The optional

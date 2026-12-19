@@ -1,18 +1,69 @@
-"""Exercise the curated Dock block with fake app bundles and defaults."""
+"""Preference preview, backup preflight, and persona Dock selection fixtures."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-
 ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts/macos.sh"
+
+
+class SettingsPlanTests(unittest.TestCase):
+    def plan(self, **options):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            env = {"HOME": tmp, "PATH": "/usr/bin:/bin", **options}
+            result = subprocess.run(["bash", str(SCRIPT), "--plan"], env=env,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(list(home.iterdir()), [], "Preview must never write settings or files.")
+            return result
+
+    def test_developer_preview_enables_known_productivity_preferences(self):
+        r = self.plan()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for item in ("AppleShowAllExtensions -bool true", "FXEnableExtensionChangeWarning -bool true",
+                     "ShowPathbar -bool true", "NSAutomaticQuoteSubstitutionEnabled -bool false",
+                     "NSAutomaticDashSubstitutionEnabled -bool false", "mru-spaces -bool false",
+                     "show-recents -bool false"):
+            self.assertIn(item, r.stdout)
+        for key in ("AppleInterfaceStyle", "ApplePressAndHoldEnabled", "persistent-apps -array",
+                    "AppleReduceDesktopTinting", "NSDocumentSaveNewDocumentsToCloud", "disableHotPlug",
+                    "defaults write com.apple.screencapture", "killall", "osascript", "chflags"):
+            self.assertNotIn(key, r.stdout)
+        self.assertIn("No security, network, login, account or privacy controls are changed", r.stdout)
+
+    def test_basic_keeps_text_input_and_dock_preferences(self):
+        r = self.plan(MACOS_SETTINGS="basic")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("AppleShowAllExtensions -bool true", r.stdout)
+        self.assertNotIn("NSAutomaticQuoteSubstitutionEnabled", r.stdout)
+        self.assertNotIn("defaults write com.apple.dock", r.stdout)
+
+    def test_explicit_preferences_show_only_when_requested(self):
+        r = self.plan(KEY_REPEAT="fast", TRACKPAD_GESTURES="1", SCREENSHOT_TARGET="file",
+                      DOCK_SIZE="48", DOCK_POSITION="left", DOCK_AUTOHIDE="true", HOT_CORNERS="1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for key in ("ApplePressAndHoldEnabled -bool false", "TrackpadThreeFingerDrag -bool true",
+                    "tilesize -int 48", "orientation -string left", "autohide -bool true",
+                    "wvous-br-corner -int 4", "screencapture target -string file"):
+            self.assertIn(key, r.stdout)
+
+    def test_invalid_options_fail_before_plan_or_apply(self):
+        for option in ({"DOCK_SIZE": "008"}, {"DOCK_SIZE": "999"}, {"RELOAD_UI": "yes"},
+                       {"MACOS_SETTINGS": "unknown"}, {"SCREENSHOT_TARGET": "bad"}):
+            with self.subTest(option=option):
+                r = self.plan(**option)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn("Invalid setting", r.stderr)
+                self.assertNotIn("defaults write", r.stdout)
 
 
 class CuratedDockTests(unittest.TestCase):
-    def run_dock(self, paths, enabled=True):
-        script = (ROOT / "scripts/macos.sh").read_text()
-        block = script.split("# Opt-in: replace pinned applications", 1)[1]
-        block = block[block.index("if [["):block.index("# Opt-in: Shift")]
+    def select(self, paths, **options):
+        source = SCRIPT.read_text()
+        block = source.split("# Curated Dock selection:", 1)[1].split("# End curated Dock selection", 1)[0]
+        block = block[block.index("dock_paths=()"):]
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for path in paths:
@@ -20,46 +71,76 @@ class CuratedDockTests(unittest.TestCase):
             block = block.replace('"/System/', f'"{root}/System/')
             block = block.replace('"/Applications/', f'"{root}/Applications/')
             result = subprocess.run(
-                ["bash", "-c", "set -euo pipefail\n"
-                 "defaults() { printf '%s\\n' \"$*\" >> \"$HOME/calls\"; }\n"
-                 + block],
-                env={"HOME": temp, "PATH": "/usr/bin:/bin",
-                     "CURATED_DOCK": "1" if enabled else "0"},
-                capture_output=True, text=True, check=True,
-            )
-            del result
-            log = root / "calls"
-            return log.read_text().replace(temp, "") if log.exists() else ""
+                ["bash", "-c", "set -euo pipefail\n" + block +
+                 '\nselect_curated_dock\nif [[ -n ${dock_paths[0]:-} ]]; then printf "%s\\n" "${dock_paths[@]}"; fi'],
+                env={"HOME": temp, "PATH": "/usr/bin:/bin", "PROFILE": "personal",
+                     "PROFILES": "developer", "CAPABILITIES": "", "DEV_TERMINAL": "auto", "DEV_EDITOR": "auto",
+                     **options}, capture_output=True, text=True, check=True)
+            return result.stdout.replace(temp, "").splitlines()
 
-    def test_curated_dock_keeps_requested_apps_without_duplicates(self):
-        paths = [
-            "/System/Applications/Apps.app",
-            "/System/Applications/Launchpad.app",
-            "/Applications/Safari.app",
-            "/System/Applications/Safari.app",
-            "/Applications/Seyal.app",
-            "/Applications/Brave Browser.app",
-            "/Applications/Obsidian.app",
-            "/Applications/Bitwarden.app",
-            "/Applications/OrbStack.app",
-            "/System/Applications/System Settings.app",
-        ]
-        log = self.run_dock(paths)
-        self.assertIn("export com.apple.dock", log)
-        self.assertIn("persistent-apps -array\n", log)
-        self.assertEqual(log.count("persistent-apps -array-add"), 5)
-        for path in (paths[0], paths[2], *paths[4:7]):
-            self.assertIn(path, log)
-        for path in (paths[1], paths[3], *paths[7:]):
-            self.assertNotIn(path, log)
+    def test_default_persona_pins_terminal_and_browser_not_personal_services(self):
+        paths = ["/System/Applications/Apps.app", "/System/Applications/Launchpad.app",
+                 "/Applications/Safari.app", "/System/Applications/Safari.app", "/Applications/Seyal.app",
+                 "/System/Applications/Utilities/Terminal.app", "/Applications/Visual Studio Code.app",
+                 "/Applications/Brave Browser.app", "/Applications/Obsidian.app", "/Applications/OrbStack.app",
+                 "/System/Applications/System Settings.app"]
+        self.assertEqual(self.select(paths), [paths[0], paths[2], paths[4]])
+        self.assertEqual(self.select(paths, PROFILE="work", DEV_EDITOR="vscode"),
+                         [paths[0], paths[2], paths[5], paths[6]])
 
-    def test_fallbacks_and_opt_in(self):
-        paths = [
-            "/System/Applications/Launchpad.app",
-            "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app",
-        ]
-        log = self.run_dock(paths)
-        self.assertEqual(log.count("persistent-apps -array-add"), 2)
-        for path in paths:
-            self.assertIn(path, log)
-        self.assertEqual(self.run_dock(paths, enabled=False), "")
+    def test_mobile_dock_only_includes_selected_installed_sdk_apps(self):
+        paths = ["/Applications/Seyal.app", "/Applications/Xcode.app", "/Applications/Android Studio.app"]
+        self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="ios"), paths[:2])
+        self.assertEqual(self.select(paths, PROFILES="mobile", CAPABILITIES="android"), [paths[0], paths[2]])
+        self.assertEqual(self.select(paths), paths[:1])
+
+    def test_no_app_paths_selects_nothing(self):
+        self.assertEqual(self.select([]), [])
+
+
+class BackupTests(unittest.TestCase):
+    def backup(self, behavior):
+        source = SCRIPT.read_text()
+        block = source.split("# Backup helper:", 1)[1].split("# End backup helper", 1)[0]
+        block = block[block.index("backup_domain()"):]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake = r'''
+defaults() {
+  case "$1" in
+    read)
+      case "$BEHAVIOR" in
+        absent) echo "Domain fixture does not exist" >&2; return 1;;
+        denied) echo "permission denied" >&2; return 1;;
+      esac;;
+    export)
+      if [[ $BEHAVIOR == export-failure ]]; then return 1; fi
+      printf 'fixture backup' > "$3";;
+    *) return 99;;
+  esac
+}
+'''
+            result = subprocess.run(["bash", "-c", "set -euo pipefail\nbackup=$HOME\n" + fake + block +
+                                     "\nbackup_domain fixture\nprintf 'backup complete'"],
+                                    env={"HOME": tmp, "PATH": "/usr/bin:/bin", "BEHAVIOR": behavior},
+                                    capture_output=True, text=True)
+            return result, {p.name: p.read_text() for p in root.iterdir()}
+
+    def test_domain_backed_up_or_confirmed_absent(self):
+        result, files = self.backup("present")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(files["fixture.plist"], "fixture backup")
+        result, files = self.backup("absent")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(files["absent-domains.txt"], "fixture\n")
+
+    def test_backup_failure_cannot_proceed_to_mutation(self):
+        for case in ("denied", "export-failure"):
+            result, _ = self.backup(case)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn("backup complete", result.stdout)
+            self.assertIn("no preference writes attempted", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

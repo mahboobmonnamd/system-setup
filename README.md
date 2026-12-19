@@ -61,20 +61,26 @@ On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](h
 
 ## 2. Install Mac tools and settings
 
-**Prefer a selective installation** if you need only a few tools, especially on
-a service host or secondary Mac. After cloning the repository and installing
-Apple Silicon Command Line Tools, run:
+**Prefer the developer persona** for a new workstation. After cloning the
+repository and installing Apple Silicon Command Line Tools, run:
 
 ```sh
 make profiles
-make plan PROFILE=personal PROFILES=minimal
-make install PROFILE=personal PROFILES=minimal
+make plan PROFILE=personal
+make install PROFILE=personal
+make check-profile PROFILE=personal
+make macos-plan
+make macos
 ```
 
-Add `CAPABILITIES=containers` for OrbStack, or combine development workloads.
-See [selective profiles and examples](docs/development-modes.md#selective-development-profiles).
-No desktop apps, development runtimes, agents, dotfiles or VMs are included
-in minimal. The complete legacy setup is still available below.
+This defaults to Seyal, Neovim and daily development CLI tools. Choose work or
+personal machine policy separately, then a frontend, backend, full-stack,
+mobile, systems, cloud, DevOps or data persona for the corresponding toolchain.
+Use `DEV_TERMINAL=existing` or `DEV_EDITOR=vscode` / `existing` to retain or
+choose preferred tools. AI, containers and virtualization remain opt-in.
+The specialized `PROFILES=minimal` is for utility/service hosts, not the
+normal workstation default. See [selective profiles and examples](docs/development-modes.md#selective-development-profiles).
+The complete legacy setup remains available below.
 
 The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
 
@@ -108,32 +114,71 @@ Run `make utm` only when a graphical OS test is needed. See [desktop VM testing]
 
 See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena installation, optional documentation and memory MCP servers, and explicit project activation. No custom skills or background services are installed.
 
-### Optional Mac preferences
+### Curated macOS preferences
 
-Run after installing your chosen application profile. The default `make macos` preserves pinned Dock apps. Choose the options you want:
+Preview, then explicitly apply preferences as the intended logged-in user.
+Application installation never runs this step automatically.
 
-| Command | Effect |
+```sh
+make macos-plan
+make macos
+```
+
+| Common developer setting | Reason |
 |---|---|
-| `CURATED_DOCK=1 make macos` | Replace pinned apps with Apps (Launchpad on older macOS), Safari, Seyal, Brave and Obsidian where installed; back up existing Dock settings |
-| `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
-| `CURATED_DOCK=1 HOT_CORNERS=1 make macos` | Apply both options |
-| `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true make macos` | Example custom Dock appearance; defaults are size 56, bottom, no autohide |
-| `SCREENSHOT_TARGET=file make macos` | Save screenshots to ~/Screenshots instead of clipboard; verify in Screenshot Options |
-| `make touchid` | Optional Touch ID for sudo |
+| Show filename extensions; keep extension-change warning | Understand real file types and avoid accidental changes |
+| Finder path and status bars, list view, folders first, search current folder | Navigate projects more predictably |
+| Disable smart quotes/dashes, auto-capitalization, spelling correction and double-space period | Preserve literal code, commands and identifiers |
+| Keyboard navigation, stable Spaces ordering, hide recent Dock apps, show process indicators | Keyboard-first work and predictable window locations |
 
-These commands rerun general macOS preferences; no applications are uninstalled. Log out and back in if necessary.
+Apple describes the user-facing [Finder extension settings](https://support.apple.com/guide/mac-help/mchlp2304/mac),
+[text substitutions](https://support.apple.com/guide/mac-help/mh35735/mac) and
+[Desktop & Dock settings](https://support.apple.com/guide/mac-help/mchlp1119/mac).
+Underlying preference keys are implementation details, not stable Apple APIs;
+verify the actual UI after applying. The script does not claim to enforce them
+on managed machines.
+
+Personal preferences are preserved unless explicitly requested. Repeat identical
+options with plan and apply:
+
+| Option | Effect |
+|---|---|
+| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only; keep text input and Dock behavior |
+| `KEY_REPEAT=fast` | Fast repeat; disables press-and-hold accent entry, so opt in only if wanted |
+| `TRACKPAD_GESTURES=1` | Tap-to-click and three-finger drag; verify accessibility/gesture needs |
+| `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
+| `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true` | Explicit Dock geometry; otherwise preserve current choices |
+| `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
+| `SCREENSHOT_TARGET=file` or `clipboard` | Explicit destination; file fallback to ~/Screenshots; verify Screenshot Options |
+| `RELOAD_UI=1` | Reload Finder/Dock after changes; otherwise log out/in later if needed |
+
+For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
+previews the mobile-oriented Dock with the selected installed editor and SDK app.
+
+Before writes, the script exports affected preference domains into a private
+directory under `${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos` and records
+domains that did not exist. A failed backup prevents preference writes. Retain
+this local backup (do not commit or share it); to recover, prefer changing only
+the affected settings in System Settings, or inspect and explicitly run
+`defaults import DOMAIN PATH_TO_BACKUP_PLIST` for a saved domain. Importing an
+entire domain can overwrite preferences changed since backup. Do not delete an
+entire previously absent domain; review individual newly created keys instead.
+An interrupted apply may be partial. Close System Settings manually before apply.
+No application removal, privilege grants, forced UI restart, appearance change,
+global animation speed changes, power policy or personal account changes occur
+by default. `make touchid` remains a separate optional privileged action.
 
 ### Manual macOS checklist
 
-- [ ] Appearance: Light, not Auto; adjust display/accessibility text size.
-- [ ] Network → Firewall: turn on; review incoming exceptions.
-- [ ] Privacy & Security: FileVault on; review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only for specific needs.
+- [ ] Appearance: choose light/dark/auto and display/accessibility text size.
+- [ ] Network → [Firewall](https://support.apple.com/guide/mac-help/mh11783/mac): enable as approved; review incoming exceptions.
+- [ ] Privacy & Security: [FileVault](https://support.apple.com/guide/mac-help/mh11785/mac) on with recovery access; keep Gatekeeper/SIP intact and review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only specific needs.
 - [ ] Lock Screen: require password immediately after sleep/screensaver; choose a practical idle timeout.
-- [ ] General → Software Update: enable automatic security/system data updates.
-- [ ] General → Sharing: turn off Remote Login, Screen Sharing and other unneeded services.
-- [ ] General → Login Items & Extensions: keep only needed background items.
-- [ ] Spotlight: on personal Macs with Tahoe 26.1+, enable clipboard history and select 7 days. Clear history after accidental secret copies; work Macs follow employer policy. This does not change terminal clipboard permissions.
-- [ ] Battery: select 80% charge limit where supported (Apple Silicon, Tahoe 26.4+), otherwise optimized charging.
+- [ ] General → [Software Update](https://support.apple.com/guide/mac-help/mchla7037245/mac): enable automatic security/system data updates.
+- [ ] General → Sharing: turn off unused Remote Login, Screen Sharing, Remote Management and file sharing; retain explicitly needed access.
+- [ ] General → [Login Items & Extensions](https://support.apple.com/guide/mac-help/mtusr003/mac): review and keep only needed background items.
+- [ ] Spotlight clipboard history: optional and potentially exposes copied secrets; review retention, clear accidental secret copies, and follow employer policy.
+- [ ] Battery: choose charging behavior appropriate to the hardware and usage, using supported System Settings options.
 - [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
 - [ ] Menu Bar / Control Center: verify battery percentage, Wi-Fi and essential items.
 - [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).

@@ -15,14 +15,52 @@ spec.loader.exec_module(profiles)
 
 
 class ResolverTests(unittest.TestCase):
-    def plan(self, selected="minimal", capabilities="", machine="personal", approved=False):
-        return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved)
+    def plan(self, selected="minimal", capabilities="", machine="personal", approved=False,
+             terminal="auto", editor="auto"):
+        return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved, terminal, editor)
 
     def test_minimal_has_no_gui_agents_or_runtimes(self):
         plan = self.plan()
         self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep"})
         self.assertEqual(plan["runtimes"], [])
         self.assertEqual(plan["blockers"], [])
+
+    def test_developer_personas_inherit_terminal_editor_and_daily_tools(self):
+        for selected, caps in (("developer", ""), ("web", ""), ("backend", "go"),
+                               ("fullstack", ""), ("mobile", "ios"), ("systems", ""),
+                               ("cloud", ""), ("devops", ""), ("data", "")):
+            plan = self.plan(selected, caps)
+            self.assertIn("developer", plan["profiles"])
+            self.assertIn(profiles.SEYAL, plan["packages"])
+            self.assertIn("brew:neovim", plan["packages"])
+            self.assertIn("brew:fzf", plan["packages"])
+            self.assertNotIn("cask:orbstack", plan["packages"])
+            self.assertNotIn("brew:lima", plan["packages"])
+            self.assertNotIn("cask:codex", plan["packages"])
+            self.assertFalse(plan["blockers"], selected)
+
+    def test_terminal_editor_choices_replace_defaults_not_accumulate(self):
+        plan = self.plan("web", terminal="existing", editor="vscode")
+        self.assertNotIn(profiles.SEYAL, plan["packages"])
+        self.assertNotIn("tap:seyal-org/tap", plan["packages"])
+        self.assertNotIn("brew:neovim", plan["packages"])
+        self.assertIn("cask:visual-studio-code", plan["packages"])
+        existing = self.plan("developer", terminal="existing", editor="existing")
+        self.assertFalse(any(p.startswith("cask:") for p in existing["packages"]))
+        self.assertNotIn("brew:neovim", existing["packages"])
+
+    def test_work_default_keeps_approved_existing_terminal(self):
+        plan = self.plan("developer", machine="work")
+        self.assertEqual(plan["terminal"], "existing")
+        self.assertIn("brew:neovim", plan["packages"])
+        self.assertFalse(plan["blockers"])
+        self.assertNotIn(profiles.SEYAL, plan["packages"])
+        self.assertTrue(self.plan("developer", machine="work", terminal="seyal")["blockers"])
+        self.assertFalse(self.plan("developer", machine="work", terminal="seyal", approved=True)["blockers"])
+
+    def test_backend_requires_runtime_choice_without_guessing(self):
+        self.assertTrue(self.plan("backend")["blockers"])
+        self.assertFalse(self.plan("fullstack")["blockers"])
 
     def test_composition_and_order_are_deterministic(self):
         first = self.plan("systems fullstack data", "node go rust")
@@ -43,7 +81,7 @@ class ResolverTests(unittest.TestCase):
     def test_all_catalogue_profiles_and_capabilities_resolve(self):
         data = profiles.catalogue()
         for name in data["profiles"]:
-            self.plan(name, "ios" if name == "mobile" else "")
+            self.assertFalse(self.plan(name, {"mobile": "ios", "backend": "go"}.get(name, ""))["blockers"])
         for name in data["capabilities"]:
             self.plan(capabilities=name)
 
@@ -51,7 +89,9 @@ class ResolverTests(unittest.TestCase):
         self.assertTrue(self.plan("mobile")["blockers"])
         ios = self.plan("mobile", "ios")
         self.assertFalse(ios["blockers"])
-        self.assertFalse(any(item.startswith("cask:") for item in ios["packages"]))
+        self.assertNotIn("cask:android-studio", ios["packages"])
+        self.assertNotIn("cask:flutter", ios["packages"])
+        self.assertIn(profiles.SEYAL, ios["packages"])
         android = self.plan("mobile", "android")
         self.assertIn("cask:android-studio", android["packages"])
         self.assertNotIn("cask:flutter", android["packages"])
@@ -73,7 +113,8 @@ class ResolverTests(unittest.TestCase):
 
     def test_unknown_and_conflicting_selections_fail(self):
         for selected, capabilities, machine in (("bogus", "", "personal"), ("minimal", "bad", "personal"),
-                                                 ("minimal", "", ""), ("minimal", "containers container-client", "personal")):
+                                                 ("minimal", "", ""), ("minimal", "containers container-client", "personal"),
+                                                 ("minimal web", "", "personal")):
             with self.assertRaises(ValueError):
                 self.plan(selected, capabilities, machine)
 
@@ -89,8 +130,9 @@ class ResolverTests(unittest.TestCase):
         # Catalogue intentionally selects a subset of legacy declarations, not arbitrary Ruby.
         mapping = {
             "minimal": ("", ("shell",)),
-            "systems": ("", ("shell", "dev")),
-            "devops": ("", ("shell", "dev")),
+            "developer": ("", ("host", "shell")),
+            "systems": ("", ("host", "shell", "dev")),
+            "devops": ("", ("host", "shell", "dev")),
             "minimal:containers": ("containers", ("shell", "personal")),
             "minimal:lima": ("lima", ("shell", "vm")),
             "minimal:utm": ("utm", ("shell", "utm")),
@@ -207,6 +249,12 @@ class ExecutionTests(unittest.TestCase):
             self.assertNotIn("cask:orbstack", result.stdout)
             self.assertEqual(list(home.iterdir()), before)
             self.assertEqual(local.read_text(), 'raise "local manifest must not run"\n')
+            default = subprocess.run(["make", "plan", "PROFILE=personal"], cwd=repo,
+                                     env={**env, "PROFILES": "developer", "DEV_TERMINAL": "auto", "DEV_EDITOR": "auto"},
+                                     capture_output=True, text=True, timeout=30)
+            self.assertEqual(default.returncode, 0, default.stderr)
+            self.assertIn(profiles.SEYAL, default.stdout)
+            self.assertIn("brew:neovim", default.stdout)
 
 
 if __name__ == "__main__":

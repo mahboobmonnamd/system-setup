@@ -5,30 +5,33 @@ sidebar:
   order: 3
 ---
 
-**Runs on:** Mac, in the setup checkout.
+After software selection, review and apply macOS preferences separately, in the
+intended non-root user session:
 
 ```sh
-make dotfiles
+make macos-plan
 make macos
 ```
 
-The default macOS settings preserve pinned Dock apps. Optional choices include:
+The developer defaults show file extensions and their change warning, Finder
+path/status bars, list view, code-safe text input, stable Spaces ordering and
+Dock running-app indicators while hiding recent Dock apps. They do not force
+appearance, accent behavior, trackpad gestures, Dock pins, screenshots, cloud
+saving, notifications, battery or accessibility preferences.
 
-| Command | Effect |
+| Choice | Example for preview; repeat with `make macos` to apply |
 |---|---|
-| `CURATED_DOCK=1 make macos` | Pin Apps (or Launchpad), Safari, Seyal, Brave and Obsidian where installed; backs up existing Dock settings |
-| `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
-| `SCREENSHOT_TARGET=file make macos` | Save screenshots to the Screenshots directory |
-| `make touchid` | Optional Touch ID for sudo |
+| Basic Finder only | `MACOS_SETTINGS=basic make macos-plan` |
+| Fast key repeat | `KEY_REPEAT=fast make macos-plan` |
+| Trackpad gestures | `TRACKPAD_GESTURES=1 make macos-plan` |
+| Curated Dock | `CURATED_DOCK=1 make macos-plan` |
+| Mobile Dock with VS Code | `make macos-plan PROFILES=mobile CAPABILITIES=ios DEV_EDITOR=vscode CURATED_DOCK=1` |
+| Screenshot folder | `SCREENSHOT_TARGET=file make macos-plan` |
 
-## Manual checks
-
-- Turn on the firewall and FileVault; review sharing, security updates, login items and application permissions.
-- Choose Light appearance and check terminal readability.
-- Configure the supported battery charging limit and screenshot destination.
-- Launch Seyal and Neovim once; set up approved container and personal apps as applicable.
-- For Loop, grant Accessibility manually and choose non-conflicting shortcuts.
-
-Complete the [full manual macOS and first-launch checklist](../../reference/full/install/#manual-macos-checklist) and consult the [dotfiles and configuration reference](../../reference/full/dotfiles/).
-
-Reload Zsh after shell changes. Review your existing personal settings before replacing them.
+Existing preference domains are backed up privately before writes. A backup
+failure stops apply. Security settings, sharing, login items and application
+permissions remain manual; do not disable OS protections to improve performance.
+See the [curated preferences and recovery guide](../../reference/full/install/#curated-macos-preferences)
+and [manual macOS checklist](../../reference/full/install/#manual-macos-checklist).
+Keys vary with macOS version; verify the real UI. Touch ID for sudo remains a
+separate explicit action.

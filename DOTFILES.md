@@ -185,9 +185,9 @@ Deliberately minimal: Spotlight stays as the launcher.
 
 - **Loop** (default personal install; work opt-in) — window snapping; needs
   Accessibility permission
-- `make macos` — keyboard (fast repeat, no press-and-hold popup — vital for
-  vim), tap-to-click, three-finger drag, Finder path/status bars + list view,
-  Dock always shown with instant reveal settings, screenshots to ~/Screenshots. Run it yourself; log out/in after.
+- `make macos-plan` / `make macos` — preview then explicitly back up and apply
+  developer input, Finder and Dock navigation preferences. Fast repeat, trackpad
+  gestures, Dock pins and screenshots are optional. See [curated macOS preferences](README.md#curated-macos-preferences).
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
 ## Finicky (browser routing)

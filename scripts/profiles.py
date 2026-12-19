@@ -41,15 +41,21 @@ def package_line(value):
     return f'{kind} "{name}"{options}'
 
 
-def resolve(data, machine, profiles, capabilities, approved=False):
+def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto'):
     if machine not in ("personal", "work"):
         raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
     if not profiles:
-        raise ValueError("Choose at least one profile (e.g. PROFILES=minimal).")
+        raise ValueError("Choose at least one developer persona (e.g. PROFILES=developer).")
     unknown = set(profiles) - data["profiles"].keys()
     unknown_caps = set(capabilities) - data["capabilities"].keys()
     if unknown or unknown_caps:
         raise ValueError(f"Unknown profiles/capabilities: {', '.join(sorted(unknown | unknown_caps))}")
+    if "minimal" in profiles and set(profiles) != {"minimal"}:
+        raise ValueError("Minimal is a standalone utility-host profile; choose developer personas instead of mixing it.")
+    if terminal not in ("auto", "seyal", "existing"):
+        raise ValueError("DEV_TERMINAL must be auto, seyal or existing.")
+    if editor not in ("auto", "neovim", "vscode", "existing"):
+        raise ValueError("DEV_EDITOR must be auto, neovim, vscode or existing.")
     modules = {"base"}
     selected = set()
 
@@ -68,6 +74,16 @@ def resolve(data, machine, profiles, capabilities, approved=False):
         expand(name, set())
     for capability in capabilities:
         modules.update(data["capabilities"][capability])
+    # A developer persona has a terminal/editor baseline. Existing tools are
+    # a valid choice; a corporate Mac is never implicitly opted into a trusted
+    # third-party cask, and minimal is the explicit service-host exception.
+    if terminal == "auto":
+        terminal = "seyal" if "developer" in selected and machine == "personal" else "existing"
+    if editor == "auto":
+        editor = "neovim" if "developer" in selected else "existing"
+    for tool in (terminal, editor):
+        if tool != "existing":
+            modules.update(data["capabilities"][tool])
     blockers = []
     if machine == "work" and modules & APPROVAL_MODULES and not approved:
         blockers.append("Work policy: " + ", ".join(sorted(modules & APPROVAL_MODULES))
@@ -92,10 +108,11 @@ def resolve(data, machine, profiles, capabilities, approved=False):
         raise ValueError("Unknown runtime in catalogue.")
     if "mobile" in selected and not modules & {"ios", "android", "flutter"}:
         blockers.append("Mobile needs CAPABILITIES=ios, android and/or flutter (space separated).")
-    if "backend" in selected and not (modules & {"node", "go", "rust", "python"}):
-        manual.add("Choose a backend runtime capability (node, go, rust, python) if needed.")
+    if "backend" in selected and not runtimes:
+        blockers.append("Backend needs CAPABILITIES=node, go, rust and/or python (space separated).")
     return {
-        "machine": machine, "profiles": sorted(selected | {"minimal"}),
+        "machine": machine, "profiles": sorted(selected),
+        "terminal": terminal, "editor": editor,
         "capabilities": sorted(set(capabilities)), "modules": modules,
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
         "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
@@ -227,6 +244,7 @@ def describe(plan, installed):
     else:
         print("Preview only: installation requires native Apple Silicon macOS.")
     print("Workloads:", " ".join(plan["profiles"]))
+    print("Terminal:", plan["terminal"], "| Editor:", plan["editor"])
     print("Capabilities:", " ".join(plan["capabilities"]) or "(none)")
     if installed is None:
         print("Homebrew inventory unavailable (native ARM64 Mac/Homebrew required).")
@@ -290,14 +308,17 @@ def main():
         for name, info in data["profiles"].items():
             print(f"{name:12} {info['description']}")
         print("Capabilities:", " ".join(sorted(data["capabilities"])))
+        print("Default developer persona: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
+        print("DEV_TERMINAL=auto|seyal|existing; DEV_EDITOR=auto|neovim|vscode|existing.")
         print("Choose machine policy PROFILE=personal|work; PROFILES and CAPABILITIES are space separated.")
         return 0
     try:
         approved = os.environ.get("WORK_APPROVED", "0")
         if approved not in ("0", "1"):
             raise ValueError("WORK_APPROVED must be 0 or 1.")
-        plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "minimal")),
-                       words(os.environ.get("CAPABILITIES", "")), approved == "1")
+        plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "developer")),
+                       words(os.environ.get("CAPABILITIES", "")), approved == "1",
+                       os.environ.get("DEV_TERMINAL", "auto"), os.environ.get("DEV_EDITOR", "auto"))
         if native_mac():
             plan["blockers"].extend(brew_config_blockers())
         installed = None if plan["blockers"] else brew_inventory()

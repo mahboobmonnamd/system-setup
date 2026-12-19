@@ -11,13 +11,15 @@ TO ?= local
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
-PROFILES ?= minimal
+PROFILES ?= developer
 CAPABILITIES ?=
+DEV_TERMINAL ?= auto
+DEV_EDITOR ?= auto
 WORK_APPROVED ?= 0
-export PROFILE PROFILES CAPABILITIES WORK_APPROVED
+export PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED
 
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
-	dotfiles stow unstow macos touchid guide add check utm \
+	dotfiles stow unstow macos macos-plan touchid guide add check utm \
 	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health profiles plan install check-profile
 
 help:
@@ -28,8 +30,9 @@ help:
 	@echo ""
 	@echo "Selective setup (docs/development-modes.md)"
 	@echo "make profiles    list workload profiles and optional capabilities"
-	@echo "make plan        PROFILE=personal PROFILES=minimal CAPABILITIES=containers (read-only)"
+	@echo "make plan        PROFILE=personal PROFILES=developer (read-only)"
 	@echo "make install     same selection as plan; does not link dotfiles or start services"
+	@echo "                 DEV_TERMINAL=auto|seyal|existing DEV_EDITOR=auto|neovim|vscode|existing"
 	@echo "make check-profile  check selected Homebrew packages (read-only)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
@@ -52,7 +55,8 @@ help:
 	@echo "make unstow       remove those symlinks"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
-	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
+	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
+	@echo "make macos        back up and apply selected user preferences — run yourself"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo "make obsidian-sync            back up the notes vault now"
 	@echo "make obsidian-sync-install    enable hourly vault backup"
@@ -137,6 +141,9 @@ host brew sync: bootstrap
 
 bootstrap:
 	/bin/bash -p scripts/bootstrap.sh
+
+macos-plan:
+	bash scripts/macos.sh --plan
 
 macos:
 	bash scripts/macos.sh
