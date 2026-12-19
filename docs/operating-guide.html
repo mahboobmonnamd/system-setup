@@ -28,7 +28,6 @@
 </ol>
 <p>Every Mac, including one that may not run VMs:</p>
 <pre><code class="language-sh">make bootstrap
-make host-config
 make dotfiles
 make dev
 make work        # or: make personal
@@ -43,7 +42,7 @@ make vm
 <p>Without the guest, run <code>make agent-sandbox</code> (Claude Code) or merge <a href="https://github.com/mahboobmonnamd/system-setup/blob/main/agents/codex-config.toml"><code>agents/codex-config.toml</code></a> into the agent's user settings before its first host session; see <a href="development-modes.html#sandboxed-host-agents">sandboxed host agents</a>. That mode is weaker than the guest: the agent runs as you and can read most of your home directory. Use it only with nothing more sensitive than the repository on the Mac.</p>
 <p><code>make bootstrap</code> can be rerun. The Ubuntu image, Claude Code and Herdr binaries are pinned by digest; the complete Codex package is version-pinned and verified against official release metadata and checksum manifest at provisioning; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to <code>vm/provision.sh</code>. Homebrew dependencies, Ubuntu security packages and signed ARM64 Google Chrome Stable follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.</p>
 <p>The guest's size is set in <a href="https://github.com/mahboobmonnamd/system-setup/blob/main/vm/lima.yaml"><code>vm/lima.yaml</code></a>. A changed template applies to a newly created guest only; archive your tasks before replacing one.</p>
-<p><code>make host-config</code> is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. It links settings that tell cmux to deny reads of the Mac clipboard and ask before writes (<a href="#terminal-clipboard">limits</a>). Without them cmux lets terminal output, including a guest's, write to the clipboard under Ghostty's defaults. It fails and names the file if another Ghostty-format config would re-allow clipboard access. Other terminals need equivalent settings.</p>
+
 <p>Host additions are separate, explicit targets:</p>
 <div class="table-scroll" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -61,10 +60,7 @@ make vm
 <td><code>make vm</code></td>
 <td>Lima, for the isolated guest. Skip it where company policy restricts VMs.</td>
 </tr>
-<tr>
-<td><code>make host-config</code></td>
-<td>Links the tracked cmux and Herdr settings and the Ghostty-format terminal settings cmux reads, including its clipboard rules (existing files are renamed), and adds the <a href="#agent-instructions">agent instructions</a>.</td>
-</tr>
+
 <tr>
 <td><code>make dotfiles</code></td>
 <td>Shell tools in <code>brew/Brewfile.shell</code> plus the terminal <a href="dotfiles.html">dotfiles</a>.</td>
@@ -80,8 +76,8 @@ make vm
 </tbody>
 </table></div>
 <p>Run only one of <code>make work</code> or <code>make personal</code> on a Mac. <a href="applications.html">Application decisions</a> records the business-use check and what was dropped.</p>
-<h2 id="agent-instructions">Agent instructions</h2>
-<p><code>make host-config</code> installs the same working rules for Claude Code and Codex on the Mac, and <code>devctl up</code> installs them in the guest. Sources are in <a href="https://github.com/mahboobmonnamd/system-setup/tree/main/agents/global"><code>agents/global</code></a>; no credentials or personal details belong there.</p>
+<h2 id="guest-agent-instructions">Guest agent instructions</h2>
+<p>Shared agent roles and instructions are installed in the Lima Linux guest during provisioning. They are not installed on macOS. Sources are in <a href="https://github.com/mahboobmonnamd/system-setup/tree/main/agents/global"><code>agents/global</code></a>; no credentials or personal details belong there.</p>
 <div class="table-scroll" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -117,7 +113,7 @@ make vm
 <h2 id="daily-use">Daily use</h2>
 <p><code>devshell</code> starts or creates the managed VM when necessary, applies current provisioning when idle, checks admission, refreshes credentials and opens Linux. Multiple ready sessions may coexist; an update requires existing host guest connections to close. <code>devup</code> remains available for startup without a shell. No active session is automatically terminated.</p>
 <p>Development in the guest uses plain <code>git clone</code> and Herdr directly.</p>
-<p>Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.</p>
+<p>Open Seyal on the Mac, enter the Lima guest, and start Herdr inside Linux for each body of work. Guest Herdr sees the agents and keeps panes running after the terminal client disconnects.</p>
 <pre><code class="language-sh">./scripts/devctl shell
 </code></pre>
 <pre><code class="language-sh">herdr --session work
@@ -147,10 +143,7 @@ cd worktrees/feature-one
 <pre><code class="language-sh">./scripts/devctl exec -- bash -c 'cp ~/.config/herdr/config.toml ~/.config/herdr/config.toml.bak &amp;&amp; cat &gt; ~/.config/herdr/config.toml' &lt; stow/herdr/.config/herdr/config.toml
 </code></pre>
 <p>A Herdr already running in the guest switches over after <code>herdr server reload-config</code> there.</p>
-<h2 id="terminal-clipboard">Terminal clipboard</h2>
-<p>Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux. Whether cmux enforces these two settings has not been verified by a recorded test: after setup, check that a copy from a guest Herdr pane makes cmux ask, and treat the clipboard as writable if it does not.</p>
-<p>Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for any program in a pane, without asking, and has no setting to stop it (it refused reads when tested on 2026-12-04). So never enter the guest, <code>ssh</code> or run an agent from a Herdr pane on the Mac; use a plain cmux tab. The cmux palette action &quot;Start Herdr&quot; is for your own local terminal work only. Anything running as your user can also call <code>pbcopy</code> directly, which no terminal setting covers.</p>
-<p>A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux make the selection itself, so Cmd+C copies without a prompt.</p>
+<h2 id="clipboard-and-image-import">Clipboard and image import</h2><p>Herdr runs only inside the Lima guest. The terminal does not automatically relay images into the guest. To import a Mac clipboard image explicitly, run <code>devctl paste-image</code>; it prints the private guest path. Image bytes are copied only when requested; no continuous clipboard synchronization is configured.</p>
 <h2 id="worktree-and-storage-discipline">Worktree and storage discipline</h2>
 <p>Keep human-operated projects under <code>~/Developer</code> on the Mac. The isolated guest keeps its own source. A new guest created explicitly in <a href="shared-workspaces.md">shared mode</a> sees the Mac’s <code>~/Developer/Developer-vm</code> directory (as <code>~/Developer</code> in the guest).</p>
 <p>Within an assigned checkout, prefer a single writer and create additional
@@ -210,5 +203,5 @@ du -sh &quot;$HOME/.devbox&quot;
 </ul>
 
 <p class="breadcrumb"><a href="https://github.com/mahboobmonnamd/system-setup/blob/main/docs/operating-guide.md">View source on GitHub ↗</a></p></main>
-<aside class="toc" aria-label="On this page"><h2>On this page</h2><a class="sub" href="#vm-sizing">VM sizing</a><a class="" href="#install-after-reset">Install after reset</a><a class="" href="#agent-instructions">Agent instructions</a><a class="" href="#daily-use">Daily use</a><a class="" href="#accounts-inside-the-guest">Accounts inside the guest</a><a class="" href="#terminal-clipboard">Terminal clipboard</a><a class="" href="#worktree-and-storage-discipline">Worktree and storage discipline</a><a class="" href="#inspect-the-managed-lima-vm-mac-terminal">Inspect the managed Lima VM (Mac terminal)</a><a class="" href="#control-and-cleanup">Control and cleanup</a><a class="" href="#design-and-operating-records">Design and operating records</a></aside>
+<aside class="toc" aria-label="On this page"><h2>On this page</h2><a class="sub" href="#vm-sizing">VM sizing</a><a class="" href="#install-after-reset">Install after reset</a><a class="" href="#agent-instructions">Agent instructions</a><a class="" href="#daily-use">Daily use</a><a class="" href="#accounts-inside-the-guest">Accounts inside the guest</a><a class="" href="#clipboard-and-image-import">Clipboard and image import</a><a class="" href="#worktree-and-storage-discipline">Worktree and storage discipline</a><a class="" href="#inspect-the-managed-lima-vm-mac-terminal">Inspect the managed Lima VM (Mac terminal)</a><a class="" href="#control-and-cleanup">Control and cleanup</a><a class="" href="#design-and-operating-records">Design and operating records</a></aside>
 </div><script src="assets/docs.js?v=027be4f17a4b" data-search-version="cb9748e1066f" defer></script></body></html>

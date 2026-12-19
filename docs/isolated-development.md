@@ -37,7 +37,7 @@ Earlier revisions of this design added a fixed-size disk image around Lima, reso
 
 ## Daily workflow
 
-cmux on the Mac, then `devctl shell`, then Herdr inside the guest. Running the multiplexer beside the agents lets it detect their state and keeps panes alive after the host tab closes. The host Herdr stays for human terminals. Guest Herdr does not restore agents automatically so an agent is never restarted without you. cmux workspace restore and notification delivery through the SSH session are not qualified.
+Seyal on the Mac, then `devctl shell`, then Herdr inside the Lima guest. Running the multiplexer beside the agents lets it detect their state and keeps panes alive when the terminal client disconnects. Herdr is only installed in the guest. Guest Herdr does not restore agents automatically so an agent is never restarted without you. Guest Herdr does not restore agents automatically so an agent is never restarted without you. Host-side remote attachment and notifications are not part of this guest workflow.
 
 Claude Code and Codex are both installed in the guest. Autonomy comes from the VM boundary: inside it either agent may run without approval prompts. Claude Code documents that mode for isolated environments; this guest still has public HTTPS egress, so a prompt-injected agent can transmit anything the `agent` account can read. Limit what is enrolled there. [Claude Code permission modes](https://code.claude.com/docs/en/permission-modes)
 

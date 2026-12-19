@@ -7,7 +7,7 @@ sidebar:
 
 ## Reconnect to a running session
 
-Use a plain Mac cmux tab and an admitted running guest. Inside Linux:
+Use Seyal on the Mac and an admitted running Lima guest. Inside Linux:
 
 | Command | Purpose |
 |---|---|
@@ -29,6 +29,6 @@ Review the [complete sign-in, remote-control and disable instructions](../../ref
 
 ## Screenshots and clipboard
 
-Use normal Cmd+V in an ordinary Linux Herdr session entered through the plain cmux tab. Paste only intended, non-sensitive screenshots; verify that the agent recognizes the actual screenshot, not just a pathname. Clipboard protections must be qualified before autonomous use.
+To send a screenshot, run `devctl paste-image` to explicitly import the Mac clipboard image and provide the printed guest path to the agent. Automatic terminal clipboard relay is not configured.
 
 See the [screenshot transfer and fallback procedure](../../reference/full/install/#paste-mac-screenshots-into-linux-agents), [Herdr shortcuts](../../tools/herdr/) and [clipboard qualification](../../reference/full/workflow-qualification/#clipboard-isolation).

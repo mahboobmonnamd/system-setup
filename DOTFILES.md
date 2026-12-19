@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default packages; `make host-config` links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine. Herdr is the multiplexer.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -12,7 +12,7 @@ The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
 · local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for cmux, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
+Separate pages for Seyal, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
 It starts with a progressive path and points to each tool's built-in help.
 
 | Command | What |
@@ -64,28 +64,15 @@ installed by an earlier revision has another label and no recorded path: unload
 it, delete its plist from `~/Library/LaunchAgents`, then install again. Short
 cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
-## cmux + Herdr (agent-first)
+## Seyal and Herdr (host / guest)
 
-**cmux** is the terminal (tabs, splits, notifications, sidebar). **Herdr** is the
-multiplexer (persistent agent panes, blocked/working/idle). `make bootstrap`
-installs both and `make host-config` links their settings. For agent work run
-Herdr **inside** the guest (see the [daily workflow](docs/operating-guide.md#daily-use)). Herdr
-on the Mac is for your own terminal work only: it [writes the clipboard without
-asking](docs/operating-guide.md#terminal-clipboard).
+Seyal is the macOS terminal client. Herdr is installed inside the Lima Linux guest for persistent agent sessions; system-setup does not install or configure Herdr on macOS. The guest Herdr configuration is sourced from `stow/herdr/.config/herdr/config.toml`.
 
-Shortcuts are each tool's defaults, so their built-in help and upstream
-documentation match this machine.
+Use Herdr's defaults inside the guest. Press `Ctrl-b ?` for help and `herdr --default-config` to inspect its settings.
 
-| Where | Help |
+| Key | Herdr action in the guest |
 |---|---|
-| cmux | `Cmd+Shift+P` command palette; Settings > Keyboard Shortcuts; hold `Cmd` for hint chips |
-| Herdr | `Ctrl-b ?`; `herdr --default-config` |
-
-| Key | Action |
-|---|---|
-| `Cmd+T` / `Cmd+D` / `Cmd+Shift+D` | cmux: new tab / split right / split down |
-| `Cmd+I` / `Cmd+Shift+U` | cmux: notifications / latest unread |
-| `Ctrl-b c` / `Ctrl-b 1..9` | Herdr: new tab / switch tab |
+| `Ctrl-b c` / `Ctrl-b 1..9` | new tab / switch tab |
 | `Ctrl-b v` / `Ctrl-b -` | split right / down |
 | `Ctrl-b h/j/k/l` | focus pane |
 | `Ctrl-b r` | resize mode |
@@ -93,13 +80,7 @@ documentation match this machine.
 | `Ctrl-b o` | jump to the notification target |
 | `Ctrl-b [` | copy mode |
 | `Ctrl-b q` | detach |
-| `Ctrl-b t` | scratch terminal popup (the one added binding) |
-
-### Terminal settings
-
-`stow/ghostty/.config/ghostty/config` is the Ghostty-format file cmux reads for
-theme, font, scrollback, shell integration (`Cmd+Up/Down` jumps between prompts)
-and clipboard rules. Setup no longer installs the standalone Ghostty app.
+| `Ctrl-b t` | scratch terminal popup |
 
 ## Neovim — LazyVim
 
@@ -223,11 +204,9 @@ the public repo.
 ```
 Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
-stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
-                    herdr, git, lazygit, nvim, atuin, ssh, finicky
+stow/               shell and application configuration packages, including Herdr config for Lima
 scripts/devctl      the agent guest: up, status, shell, exec, stop
-scripts/host_config.sh  make host-config
-agents/             sandboxed-host settings for Claude Code and Codex
+agents/             guest agent roles and optional macOS host sandbox settings
 docs/guide/         HTML learning path and cheatsheets (make guide)
 scripts/brew_add.sh   make add — install a pkg and record it in a Brewfile
 scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap

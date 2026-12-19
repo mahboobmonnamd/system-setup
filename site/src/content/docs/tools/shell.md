@@ -6,7 +6,7 @@ sidebar:
 
 Jump, search history, pick files — without typing full paths or scrolling `history`.
 
-**Where** `zsh` (cmux / any terminal)
+**Where** `zsh` (Seyal / any terminal)
 
 ## Built-in help
 
