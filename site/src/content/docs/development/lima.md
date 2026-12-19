@@ -41,6 +41,6 @@ On creation, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/w
 
 ## Daily entry
 
-Use `devshell` from a plain Mac cmux tab to enter the admitted guest. For a reconnect-only path, `devctl reconnect` never starts or provisions the guest. Avoid host Herdr for guest connections.
+Use `devshell` from Seyal or another Mac terminal to enter the admitted guest. For a reconnect-only path, `devctl reconnect` never starts or provisions the guest. Avoid host Herdr for guest connections.
 
 See [clones and worktrees](../../ai-agents/workspaces/) for guest tasks and [maintenance](../../maintenance/updates/) for safe updates.

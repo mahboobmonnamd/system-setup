@@ -420,49 +420,26 @@ finally:
 """
 
 
-def clipboard_png(*, match_materialized=False):
+def clipboard_png():
     # AppKit through JXA (built into macOS); no Homebrew or GUI helper needed.
     script = """
 ObjC.import('AppKit');
 var board = $.NSPasteboard.generalPasteboard;
 var generation = Number(board.changeCount);
-var data = null;
-var noImage = false;
-if (MATCH_MATERIALIZED) {
-    // cmux saves an existing PNG verbatim and normalizes TIFF only when needed.
-    data = board.dataForType($.NSPasteboardTypePNG);
-    if (!data || data.isNil()) {
-        var tiff = board.dataForType($.NSPasteboardTypeTIFF);
-        if (!tiff || tiff.isNil()) {
-            noImage = true;
-        } else {
-            var image = $.NSImage.alloc.initWithData(tiff);
-            if (!image || image.isNil()) throw Error('Unsupported image representation');
-            var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
-            if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
-                throw Error('Unsupported image representation');
-            data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-        }
-    }
-} else {
-    var image = $.NSImage.alloc.initWithPasteboard(board);
-    if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
-    var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
-    if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
-        throw Error('Unsupported image dimensions');
-    data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
-}
+var image = $.NSImage.alloc.initWithPasteboard(board);
+if (!image || image.isNil()) throw Error('Clipboard does not contain an image');
+var rep = $.NSBitmapImageRep.imageRepWithData(image.TIFFRepresentation);
+if (!rep || rep.isNil() || rep.pixelsWide * rep.pixelsHigh > 64000000)
+    throw Error('Unsupported image dimensions');
+var data = rep.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
 if (Number(board.changeCount) !== generation) throw Error('Clipboard changed');
-if (!noImage && (!data || data.isNil() || data.length > 20971520)) throw Error('Image unavailable or exceeds 20 MiB');
-noImage ? 'NO_IMAGE' : ObjC.unwrap(data.base64EncodedStringWithOptions(0));
+if (!data || data.isNil() || data.length > 20971520) throw Error('Image unavailable or exceeds 20 MiB');
+ObjC.unwrap(data.base64EncodedStringWithOptions(0));
 """
-    script = script.replace("MATCH_MATERIALIZED", "true" if match_materialized else "false")
     result = subprocess.run(["/usr/bin/osascript", "-l", "JavaScript", "-e", script],
                             capture_output=True, timeout=20)
     if result.returncode:
         raise HostError("Cannot read a clipboard image; copy a screenshot first (max 20 MiB).")
-    if match_materialized and result.stdout.strip() == b"NO_IMAGE":
-        return None
     try:
         data = base64.b64decode(result.stdout.strip(), validate=True)
     except ValueError as exc:
@@ -663,7 +640,7 @@ class ManagedVM:
                 *(".config/zsh/" + name for name in (
                     "exports.zsh", "plugins.zsh", "aliases.zsh", "functions.zsh", "fzf.zsh", "env.local.zsh")),
             )
-            for file in (*shell_files, ".config/cmux/cmux.json"):
+            for file in shell_files:
                 config = self.root.parent / file
                 if any(parent.exists() and share.samefile(parent) for parent in config.resolve().parents):
                     raise HostError(f"Relink {config} to a trusted setup checkout outside ~/Developer/Developer-vm.")
@@ -1530,63 +1507,6 @@ class ManagedVM:
                 return 141
             return child.wait()
 
-    def run_cmux_agent(self, args, uid, direct=True):
-        """In-band paste on any verified cmux guest connection.
-
-        Only explicit direct agent/terminal attachments register a marker for
-        the old out-of-band shortcut. Ordinary shell/Herdr browsers use the
-        original outer PTY, with normal pane selection at delivery.
-        """
-        if os.environ.get("SEYAL_PANE") or os.environ.get("SEYAL_SESSION"):
-            # Seyal panes inherit CMUX_* variables but are not cmux terminals.
-            print("Image paste is not supported in seyal; use cmux for it.", file=sys.stderr)
-            return self.run_agent(args, uid, interactive=True)
-        clipboard = host_helper("cmux_clipboard")
-        surface = os.environ.get("CMUX_SURFACE_ID")
-        if direct:
-            registration = clipboard.direct_connection(self.root, surface)
-        else:
-            owner = None
-            if surface and clipboard.UUID.fullmatch(surface):
-                owner = clipboard.foreground_connection(surface)
-                if owner is None:
-                    print("Image paste unavailable: cannot verify the foreground cmux terminal.", file=sys.stderr)
-            registration = contextlib.nullcontext(owner)
-        with registration as owner:
-            if owner is None:
-                return self.run_agent(args, uid, interactive=True)
-            relay = host_helper("cmux_paste_relay")
-            try:
-                temp = relay.darwin_temp_root()
-            except (OSError, ValueError, subprocess.SubprocessError):
-                print("Image paste unavailable: cannot establish the private Mac temporary directory.",
-                      file=sys.stderr)
-                return self.run_agent(args, uid, interactive=True)
-
-            def verify():
-                if not clipboard.still_foreground(owner) or clipboard.focused().lower() != surface.lower():
-                    raise ValueError("cmux terminal focus changed")
-
-            def image():
-                try:
-                    return clipboard_png(match_materialized=True)
-                except HostError as exc:
-                    raise ValueError("Clipboard unavailable") from exc
-
-            def transfer(data):
-                # Re-enter through the current host controller so every image
-                # import runs the normal readiness check and shared lifecycle
-                # lock, even if this direct connection predates a host update.
-                result = subprocess.run(
-                    ["/usr/bin/python3", "-I", str(REPO / "scripts/devctl"), "paste-image", "--stdin-png"],
-                    input=data, capture_output=True, check=True, timeout=50)
-                return result.stdout.strip()
-
-            replace = relay.image_replacer(temp, verify, image, transfer,
-                                           lambda text: print("\r\n" + text + "\r", file=sys.stderr))
-            command = [LIMACTL, *self.agent_args(args, uid)]
-            return relay.run_pty(command, {"cwd": self.root, "env": self.lima_environment()}, replace)
-
     def storage_status(self, uid):
         command = ("import subprocess;print(*subprocess.check_output("
                    "['df','-B1','--output=size,used,avail','/'],text=True).split()[-3:])")
@@ -1675,7 +1595,7 @@ class ManagedVM:
         return navigation.clean_targets(json.loads(result.stdout))
 
     def dispatch(self, action, args, force=False, destination=None,
-                 admitted_uid=None, clipboard_target=None):
+                 admitted_uid=None):
         if action == "up":
             self.up()
             return 0
@@ -1707,9 +1627,6 @@ class ManagedVM:
             print(json.dumps(self.herdr_targets(uid)))
             return 0
         if action == "paste-image":
-            clipboard = host_helper("cmux_clipboard") if args == ["cmux"] else None
-            if clipboard and clipboard_target is None:
-                raise HostError("Missing original cmux input target")
             if args == ["stdin-png"]:
                 data = sys.stdin.buffer.read(MAX_CLIP_IMAGE + 1)
                 if len(data) > MAX_CLIP_IMAGE or not data.startswith(PNG_HEADER):
@@ -1722,10 +1639,7 @@ class ManagedVM:
             expected = rb"/tmp/devbox-images-" + uid.encode("ascii") + rb"/image-[a-f0-9]{32}\.png"
             if not re.fullmatch(expected, path):
                 raise HostError("Guest returned an invalid image path")
-            if clipboard:
-                clipboard.deliver(self.root, clipboard_target, path.decode("ascii"))
-            else:
-                print(path.decode("ascii"))
+            print(path.decode("ascii"))
             return 0
         if action == "credentials":
             if args and args[0] == "refresh":
@@ -1744,10 +1658,7 @@ class ManagedVM:
                 command = self.navigation_command("pick-server")
             elif action == "reconnect" and len(args) == 3 and args[0] == "terminal":
                 command = self.navigation_command("attach", *args[1:])
-            direct = action == "reconnect" and len(args) == 3 and args[0] == "terminal"
-            if direct:
-                return self.run_cmux_agent(command, uid)
-            return self.run_cmux_agent(command, uid, direct=False)
+            return self.run_agent(command, uid, interactive=True)
         if action == "exec":
             return self.run_agent(args, uid)
         return self.qualify()
@@ -1763,7 +1674,7 @@ Typical workflow:
   devctl status                  Check readiness and pending updates
   devctl shell                   Enter the guest
   devctl reconnect               Attach only; never provision
-  devctl reconnect --herdr-browser  Attach the normal Herdr session with image paste
+  devctl reconnect --herdr-browser  Attach the normal Herdr session
   devctl recover                 Inspect blockers; optionally request targeted shutdown
   devctl up                      Apply pending updates when tasks are idle
   devctl up --shared             Create a new guest with Mac ~/Developer/Developer-vm mounted read/write
@@ -1794,9 +1705,7 @@ def parse_args(argv):
                           ("qualify", "run the guest security checks")):
         command_parser(command, help=text)
     paste = command_parser("paste-image", help="transfer a clipboard image to the running guest")
-    paste_mode = paste.add_mutually_exclusive_group()
-    paste_mode.add_argument("--cmux", action="store_true", help="paste into the original registered direct cmux surface")
-    paste_mode.add_argument("--stdin-png", action="store_true", help="import explicit PNG bytes from standard input")
+    paste.add_argument("--stdin-png", action="store_true", help="import explicit PNG bytes from standard input")
     reconnect = command_parser("reconnect", help="attach to an admitted running guest without updating")
     navigation = reconnect.add_mutually_exclusive_group()
     navigation.add_argument("--herdr", action="store_true", help="pick a running Herdr agent terminal or fall back to its server")
@@ -1893,11 +1802,6 @@ def main(argv):
     home = Path(pwd.getpwuid(os.getuid()).pw_dir).resolve(strict=True)
     vm = ManagedVM(home)
     os.umask(0o077)
-    # Capture the surface before guest admission or other potentially slow work.
-    clipboard_target = None
-    if parsed.action == "paste-image" and parsed.cmux:
-        owned_directory(vm.root, private=True)
-        clipboard_target = host_helper("cmux_clipboard").capture(vm.root)
     if parsed.action == "credentials" and parsed.operation in {"setup", "migrate", "list"}:
         setup_credentials(parsed.owner, parsed.operation)
         return 0
@@ -1928,8 +1832,8 @@ def main(argv):
     destination = getattr(parsed, "destination", None)
     if destination is not None:
         destination = destination.expanduser().absolute()
-    if parsed.action == "paste-image":
-        parsed.args = ["cmux"] if parsed.cmux else ["stdin-png"] if parsed.stdin_png else []
+    if parsed.action == "paste-image" and parsed.stdin_png:
+        parsed.args = ["stdin-png"]
     with vm.lock(parsed.action, force=force):
         if parsed.action == "resize":
             return vm.resize(parsed.overrides, parsed.auto)
@@ -1940,7 +1844,7 @@ def main(argv):
                 vm.up(parsed.overrides)
                 return 0
         return vm.dispatch(parsed.action, getattr(parsed, "args", []),
-                           force=force, destination=destination, clipboard_target=clipboard_target)
+                           force=force, destination=destination)
 
 
 if __name__ == "__main__":

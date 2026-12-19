@@ -7,7 +7,7 @@ sidebar:
 
 ## Mac
 
-Open a new Terminal or cmux tab. From the setup checkout:
+Open Seyal or a new Terminal window. From the setup checkout:
 
 ```sh
 brew --version

@@ -97,7 +97,7 @@ class GuestContractTests(unittest.TestCase):
         self.assertEqual(host["approval_policy"], "on-request")
         self.assertIn('cmp -s "$scratch/codex-system.toml" /etc/codex/config.toml', provision)
         self.assertIn('install -o root -g root -m 0644 "$scratch/codex-system.toml" /etc/codex/config.toml', provision)
-        self.assertNotIn("/etc/codex/config.toml", (VM.parent / "scripts/host_config.sh").read_text())
+        self.assertFalse((VM.parent / "scripts/host_config.sh").exists())
         self.assertIn("run_agent test ! -w /etc/codex/config.toml", accept)
         self.assertIn('sandbox_mode=\\"workspace-write\\"', accept)
         self.assertIn("https://api.github.com/", accept)

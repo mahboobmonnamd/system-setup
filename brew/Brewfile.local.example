@@ -6,6 +6,10 @@
 # specific and meaningless in a shared repo. Find an ID with:  mas search <name>
 # Uncomment `brew "mas"` below first.
 
+# Optional terminal tools (install only when needed).
+# brew "direnv"       # for projects that require .envrc
+# brew "yazi"         # optional host file manager; already provisioned in Lima
+
 # brew "mas"                                   # REQUIRED before any mas "..." lines
 # mas "WhatsApp",  id: 310633997
 # mas "Telegram",  id: 747648890

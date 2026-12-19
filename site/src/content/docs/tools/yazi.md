@@ -6,6 +6,8 @@ sidebar:
 
 Terminal file manager. The `y` wrapper cds your shell into the directory you browsed when you quit.
 
+Installed in Lima; optional on macOS: `brew install yazi`, then reload Zsh.
+
 **Launch** `y` (preferred) · `yazi` (no cd-on-quit)
 
 ## Built-in help

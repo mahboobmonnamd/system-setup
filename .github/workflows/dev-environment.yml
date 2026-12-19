@@ -83,10 +83,9 @@ jobs:
           home="$RUNNER_TEMP/home"
           mkdir -p "$home"
           for pass in 1 2; do
-            HOME="$home" make host-config stow
+            HOME="$home" make stow
           done
-          test -f "$home/.claude/rules/system-setup.md"
-          test -f "$home/.codex/agents/architect.toml"
+          HOME="$home" bash scripts/install_fzf_git.sh
           HOME="$home" zsh -ic 'echo shell-ok'
       - name: Verify fresh native toolchains and interactive shell
         run: |
@@ -101,11 +100,11 @@ jobs:
       - name: Check the installed tools
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          for tool in herdr limactl mise uv shellcheck lazydocker kubectl helm k9s kind tofu terraform stow nvim; do
+          for tool in limactl mise uv shellcheck lazydocker kubectl helm k9s kind tofu terraform stow nvim; do
             command -v "$tool"
           done
           test -d /Applications/OrbStack.app
-          test -d /Applications/cmux.app
+          test -d /Applications/Seyal.app
           test -d /Applications/Loop.app
           test -d '/Applications/Visual Studio Code.app'
           command -v code

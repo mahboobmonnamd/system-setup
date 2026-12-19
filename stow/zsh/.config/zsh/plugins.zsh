@@ -5,37 +5,16 @@ if [[ $OSTYPE == linux* ]]; then
   return 0
 fi
 
-# Plugins, loaded by zinit. Each `zinit light <repo>` pulls a GitHub repo the
-# first time (cached after that) and sources it.
+# macOS: load only local, package-managed plugins after completion and fzf.
+# Homebrew installation and the pinned fzf-git download happen in make shell-tools.
+_setup_brew=${HOMEBREW_PREFIX:-/opt/homebrew}
+_setup_fzf_git=${XDG_DATA_HOME:-$HOME/.local/share}/system-setup/fzf-git.sh
 
-# ${HOMEBREW_PREFIX:-/opt/homebrew}: use the var if set, else fall back to the
-# standard Apple Silicon path — so this works even if brew's env wasn't loaded.
-source "${HOMEBREW_PREFIX:-/opt/homebrew}/opt/zinit/zinit.zsh"
-
-# Fish-style suggestions: as you type, the rest of a past command appears in
-# grey. Press the right arrow (→) to accept it.
-zinit light zsh-users/zsh-autosuggestions
-
-# Extra completion definitions for many CLI tools.
-zinit light zsh-users/zsh-completions
-
-# fzf-tab: replaces the plain tab-completion menu with an fzf fuzzy picker.
-zinit light Aloxaf/fzf-tab
-
-# fzf-git: Ctrl-G then a second key opens an fzf picker for git objects —
-#   Ctrl-G Ctrl-B branches   Ctrl-G Ctrl-H commit hashes   Ctrl-G Ctrl-T tags
-#   Ctrl-G Ctrl-F changed files   Ctrl-G Ctrl-S stashes
-# Pick one and it's inserted into your command line.
-zinit ice pick"fzf-git.sh"
-zinit light junegunn/fzf-git.sh
-
-# Trainer: when you type a command that has an alias, prints a reminder
-# (e.g. `git status -sb` -> "you-should-use: gst"). Helps the aliases stick.
-zinit light MichaelAquilina/zsh-you-should-use
-
-# Esc Esc — prepends sudo to the current (or previous) command
-zinit snippet OMZP::sudo
-
-# Syntax highlighting: valid commands turn green, unknown ones red, as you type.
-# MUST be loaded last of the plugins (it hooks every keystroke).
-zinit light zsh-users/zsh-syntax-highlighting
+# fzf-tab must start after compinit and fzf's Tab binding, but before
+# autosuggestions and syntax highlighting wrap the line editor widgets.
+[[ ! -r "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh" ]] || source "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh"
+[[ ! -r "$_setup_fzf_git" ]] || source "$_setup_fzf_git"
+[[ ! -r "$_setup_brew/share/zsh-you-should-use/you-should-use.plugin.zsh" ]] || source "$_setup_brew/share/zsh-you-should-use/you-should-use.plugin.zsh"
+[[ ! -r "$_setup_brew/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]] || source "$_setup_brew/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+unset _setup_brew _setup_fzf_git
+# Syntax highlighting is loaded last in .zshrc.
