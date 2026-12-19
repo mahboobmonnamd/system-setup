@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""Compose reviewed top-level Homebrew packages; Homebrew handles dependencies."""
+import argparse
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BREW = Path("/opt/homebrew/bin/brew")
+CATALOGUE = ROOT / "brew/profiles.json"
+PACKAGE = re.compile(r"(brew|cask|tap):([a-zA-Z0-9][a-zA-Z0-9_@+./-]*)\Z")
+RUNTIME_ORDER = ("rust", "node", "go", "python")
+APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "iac"}
+# No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
+SEYAL = "cask:seyal-org/tap/seyal"
+
+
+def catalogue():
+    return json.loads(CATALOGUE.read_text())
+
+
+def words(value):
+    return sorted(set(value.split()))
+
+
+def package_identity(value):
+    match = PACKAGE.fullmatch(value)
+    if not match or ".." in match[2].split("/"):
+        raise ValueError(f"Invalid catalogue package: {value!r}")
+    return match[1], match[2]
+
+
+def package_line(value):
+    kind, name = package_identity(value)
+    options = ", trusted: true" if value == SEYAL else ""
+    return f'{kind} "{name}"{options}'
+
+
+def resolve(data, machine, profiles, capabilities, approved=False):
+    if machine not in ("personal", "work"):
+        raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
+    if not profiles:
+        raise ValueError("Choose at least one profile (e.g. PROFILES=minimal).")
+    unknown = set(profiles) - data["profiles"].keys()
+    unknown_caps = set(capabilities) - data["capabilities"].keys()
+    if unknown or unknown_caps:
+        raise ValueError(f"Unknown profiles/capabilities: {', '.join(sorted(unknown | unknown_caps))}")
+    modules = {"base"}
+    selected = set()
+
+    def expand(name, active):
+        if name in active:
+            raise ValueError(f"Profile composition cycle at {name}")
+        if name in selected:
+            return
+        entry = data["profiles"][name]
+        for child in entry.get("profiles", []):
+            expand(child, active | {name})
+        modules.update(entry.get("modules", []))
+        selected.add(name)
+
+    for name in profiles:
+        expand(name, set())
+    for capability in capabilities:
+        modules.update(data["capabilities"][capability])
+    blockers = []
+    if machine == "work" and modules & APPROVAL_MODULES and not approved:
+        blockers.append("Work policy: " + ", ".join(sorted(modules & APPROVAL_MODULES))
+                        + " require employer approval; set WORK_APPROVED=1 only after approval.")
+    if machine == "personal" and {"containers", "container-client"} <= modules:
+        raise ValueError("Choose OrbStack or independent Docker clients, not both.")
+    packages, runtimes, manual = set(), set(), set()
+    for name in sorted(modules):
+        item = data["modules"][name]
+        packages.update(item.get("packages", []) + item.get(machine, []))
+        runtimes.update(item.get("runtimes", []))
+        manual.update(item.get("manual", []))
+    # Refuse ambiguous short names from different taps for the same package kind.
+    names = {}
+    for package in sorted(packages):
+        kind, name = package_identity(package)
+        key = (kind, name.rsplit("/", 1)[-1]) if kind != "tap" else (kind, name)
+        if key in names and names[key] != name:
+            raise ValueError(f"Conflicting package declarations: {names[key]} and {name}")
+        names[key] = name
+    if runtimes - set(RUNTIME_ORDER):
+        raise ValueError("Unknown runtime in catalogue.")
+    if "mobile" in selected and not modules & {"ios", "android", "flutter"}:
+        blockers.append("Mobile needs CAPABILITIES=ios, android and/or flutter (space separated).")
+    if "backend" in selected and not (modules & {"node", "go", "rust", "python"}):
+        manual.add("Choose a backend runtime capability (node, go, rust, python) if needed.")
+    return {
+        "machine": machine, "profiles": sorted(selected | {"minimal"}),
+        "capabilities": sorted(set(capabilities)), "modules": modules,
+        "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
+        "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
+        "blockers": blockers,
+    }
+
+
+def native_mac():
+    return platform.system() == "Darwin" and platform.machine() == "arm64"
+
+
+def brew_env():
+    return {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1", "HOMEBREW_NO_ANALYTICS": "1",
+            "HOMEBREW_NO_INSTALL_CLEANUP": "1", "HOMEBREW_BUNDLE_NO_UPGRADE": "1"}
+
+
+def brew_inventory():
+    """Read installed entries only, no brew info, update, bundle or cleanup."""
+    if not native_mac() or not BREW.is_file():
+        return None
+    installed = set()
+    for kind, args in (("brew", ["list", "--formula", "--full-name"]),
+                       ("cask", ["list", "--cask", "--full-name"]), ("tap", ["tap"])):
+        result = subprocess.run([str(BREW), *args], env=brew_env(), check=True,
+                                capture_output=True, text=True, cwd="/")
+        for name in result.stdout.splitlines():
+            installed.add(f"{kind}:{name.strip()}")
+    return installed
+
+
+def is_present(package, installed):
+    if package in installed:
+        return True
+    kind, name = package_identity(package)
+    # Homebrew can print an official core/cask item qualified or unqualified.
+    prefix = {"brew": "homebrew/core/", "cask": "homebrew/cask/"}.get(kind)
+    if prefix and f"{kind}:{prefix}{name}" in installed:
+        return True
+    return False
+
+
+def engine_conflicts(plan, installed):
+    # Existing manual GUI installs count too; never replace/remove an engine.
+    if "containers" not in plan["modules"] and "container-client" not in plan["modules"]:
+        return []
+    apps = {"orbstack": "OrbStack.app", "docker-desktop": "Docker.app",
+            "rancher": "Rancher Desktop.app", "podman-desktop": "Podman Desktop.app"}
+    engines = set()
+    manual_apps = set()
+    for engine, app in apps.items():
+        if any((base / app).exists() for base in (Path("/Applications"), Path.home() / "Applications")):
+            engines.add(engine)
+            manual_apps.add(engine)
+    for package in installed or ():
+        name = package.rsplit("/", 1)[-1].split(":")[-1]
+        if name in set(apps) | {"colima", "docker", "podman"}:
+            if name == "docker" and package.startswith("brew:"):
+                continue  # CLI, not an engine.
+            engines.add("docker-desktop" if name == "docker" else name)
+    if "containers" in plan["modules"]:
+        chosen = "orbstack" if plan["machine"] == "personal" else "colima"
+        conflicts = engines - {chosen}
+        if chosen == "orbstack" and chosen in manual_apps and not is_present("cask:orbstack", installed or set()):
+            conflicts.add("manually installed OrbStack (not managed by Homebrew)")
+        if chosen == "orbstack" and any(is_present(p, installed or set()) for p in
+                                        ("brew:docker", "brew:docker-compose", "brew:docker-buildx")):
+            conflicts.add("standalone Docker CLI")
+        if conflicts:
+            return ["Existing engine/client conflicts with " + chosen + ": " + ", ".join(sorted(conflicts))
+                    + ". Resolve manually or omit containers; nothing will be removed."]
+    if "container-client" in plan["modules"] and "orbstack" in engines:
+        return ["OrbStack already supplies Docker CLI tools; omit container-client."]
+    return []
+
+
+def describe(plan, installed):
+    print(f"Machine policy: {plan['machine']}")
+    if native_mac():
+        if not BREW.is_file():
+            print("Prerequisite: native Homebrew is missing; explicit install uses the existing pinned bootstrap.")
+        if subprocess.run(["/usr/bin/xcode-select", "-p"], capture_output=True).returncode:
+            print("Prerequisite: install Xcode Command Line Tools before applying.")
+    else:
+        print("Preview only: installation requires native Apple Silicon macOS.")
+    print("Workloads:", " ".join(plan["profiles"]))
+    print("Capabilities:", " ".join(plan["capabilities"]) or "(none)")
+    if installed is None:
+        print("Homebrew inventory unavailable (native ARM64 Mac/Homebrew required).")
+    missing = []
+    for package in plan["packages"]:
+        status = "unknown" if installed is None else "present" if is_present(package, installed) else "missing"
+        if status != "present":
+            missing.append(package)
+        print(f"  {status:7} {package}")
+    print("Selected runtime provisioning:", ", ".join(plan["runtimes"]) or "(none)")
+    if plan["runtimes"]:
+        print("  Existing defaults preserved; missing defaults may be configured on explicit install.")
+        print("  Package check is not a runtime or SDK smoke test; check project versions separately.")
+    for item in plan["manual"]:
+        print("  Manual:", item)
+    print("  No dotfile linking, local Brewfile execution, package removal, service/VM startup or login.")
+    for conflict in plan["blockers"] + engine_conflicts(plan, installed):
+        print("  BLOCKED:", conflict)
+    return missing
+
+
+def install(plan, installed):
+    if not native_mac() or os.geteuid() == 0:
+        raise ValueError("Installation requires a non-root native Apple Silicon macOS shell.")
+    if plan["blockers"] or engine_conflicts(plan, installed):
+        raise ValueError("Resolve the reported policy, platform or engine blocker before installation.")
+    # Existing pinned/checksummed installer; never call legacy full bootstrap.
+    subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh"), "--prerequisites-only"],
+                   check=True, cwd=ROOT)
+    actual = brew_inventory()
+    if actual is None or engine_conflicts(plan, actual):
+        raise ValueError("Inventory unavailable or engine conflict after prerequisites; nothing else installed.")
+    with tempfile.TemporaryDirectory(prefix="system-setup-profile-") as tmp:
+        manifest = Path(tmp) / "Brewfile"
+        manifest.write_text("\n".join(map(package_line, plan["packages"])) + "\n")
+        subprocess.run([str(BREW), "bundle", "install", "--no-upgrade", f"--file={manifest}"],
+                       check=True, env=brew_env(), cwd="/")
+    if plan["runtimes"]:
+        subprocess.run(["/bin/bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *plan["runtimes"]],
+                       check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
+                       cwd=ROOT)
+    print("Selected packages/runtime provisioning completed. Review manual steps above; rerun on failure.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("profiles", "plan", "install", "check-profile"))
+    args = parser.parse_args()
+    data = catalogue()
+    if args.action == "profiles":
+        for name, info in data["profiles"].items():
+            print(f"{name:12} {info['description']}")
+        print("Capabilities:", " ".join(sorted(data["capabilities"])))
+        print("Choose machine policy PROFILE=personal|work; PROFILES and CAPABILITIES are space separated.")
+        return 0
+    try:
+        approved = os.environ.get("WORK_APPROVED", "0")
+        if approved not in ("0", "1"):
+            raise ValueError("WORK_APPROVED must be 0 or 1.")
+        plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "minimal")),
+                       words(os.environ.get("CAPABILITIES", "")), approved == "1")
+        installed = brew_inventory()
+        missing = describe(plan, installed)
+        blocked = bool(plan["blockers"] or engine_conflicts(plan, installed))
+        if args.action == "install":
+            install(plan, installed)
+        elif blocked or args.action == "check-profile" and (installed is None or missing):
+            return 1
+        return 0
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+        print(f"Profile setup: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

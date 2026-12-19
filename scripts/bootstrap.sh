@@ -2,8 +2,11 @@
 # Install the core Apple Silicon host shared by every development mode.
 set -euo pipefail
 
-if [[ $# != 0 ]]; then
-  echo "Usage: scripts/bootstrap.sh" >&2
+prerequisites_only=0
+if [[ $# == 1 && $1 == --prerequisites-only ]]; then
+  prerequisites_only=1
+elif [[ $# != 0 ]]; then
+  echo "Usage: scripts/bootstrap.sh [--prerequisites-only]" >&2
   exit 2
 fi
 
@@ -42,7 +45,12 @@ if [[ ! -x "$BREW" ]]; then
   exit 1
 fi
 
+if (( prerequisites_only )); then
+  info "Native prerequisites ready (no host applications installed)."
+  exit 0
+fi
+
 info "Host packages"
 "$BREW" bundle --file="$REPO_ROOT/brew/Brewfile.host"
-echo "Core host finished. Next: make host-config, then make dotfiles, make dev and make work or make personal."
+echo "Core host finished. Next: make dotfiles, make dev and make work or make personal."
 echo "Agents: make vm && ./scripts/devctl up where local VMs are allowed; otherwise see docs/development-modes.md."

@@ -5,7 +5,20 @@ sidebar:
   order: 2
 ---
 
-Both profiles use the common bootstrap, dotfiles and development tools.
+Personal/work determines machine policy. Use selective profiles when you do not
+need the whole development environment. The legacy application bundles below
+remain available.
+
+```sh
+make profiles
+make plan PROFILE=personal PROFILES=minimal
+make install PROFILE=personal PROFILES=minimal
+```
+
+Add `CAPABILITIES=containers` only when you need a new container engine.
+See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles)
+for mobile, web, backend, full stack, systems, cloud, DevOps and data examples,
+work approvals, runtime choices and manual setup.
 
 | Profile | Command | Includes |
 |---|---|---|
@@ -25,9 +38,3 @@ make check PROFILE=personal
 Use `PROFILE=work` for a company laptop. Machine-specific additions belong in the untracked local Brewfile.
 
 See the [complete application inventory and licensing decisions](../../reference/full/applications/) and [dotfiles reference](../../reference/full/dotfiles/).
-
-## Proposed development workload profiles
-
-Personal/work is a machine policy, not a profession. Composable workload
-profiles and optional capabilities are under design; current commands are
-unchanged. See the [development profiles proposal](../../reference/full/development-modes/#proposed-composable-development-profiles).

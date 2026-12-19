@@ -10,7 +10,7 @@ Inspect local changes before pulling a reviewed revision. Update only the affect
 | Change | Action |
 |---|---|
 | Documentation | Pull the change; no provisioning |
-| Mac configuration | `make host-config stow`, then reload the affected shell/app |
+| Mac configuration | `make dotfiles`, then reload the affected shell/app |
 | Guest changes | Schedule idle maintenance and run `devctl up` |
 
 ## Guest updates (Mac)

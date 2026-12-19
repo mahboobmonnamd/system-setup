@@ -1,0 +1,53 @@
+{
+  "profiles": {
+    "minimal": {"description": "Git and small CLI utilities; system Zsh, no GUI or language runtimes", "modules": ["base"]},
+    "web": {"description": "Node.js for frontend work; TypeScript and browser tests per project", "modules": ["node", "web-tools"]},
+    "backend": {"description": "API tools; select language capabilities explicitly", "modules": ["api-tools"]},
+    "fullstack": {"description": "Web + backend; choose database, languages and containers separately", "profiles": ["web", "backend"]},
+    "mobile": {"description": "Choose ios, android and/or flutter; SDK and device setup remains explicit", "modules": ["mobile-tools"]},
+    "systems": {"description": "Rust, native C/C++ build and profiling tools", "modules": ["rust", "native-tools"]},
+    "cloud": {"description": "Machine-policy IaC; choose aws, azure and/or gcp separately", "modules": ["iac"]},
+    "devops": {"description": "Kubernetes and Helm CLI tools; no engine or cluster by default", "modules": ["kubernetes", "yaml"]},
+    "data": {"description": "Python, uv and SQL tooling; notebook libraries per project", "modules": ["python", "sql"]}
+  },
+  "capabilities": {
+    "node": ["node"], "go": ["go"], "rust": ["rust"], "python": ["python"],
+    "ios": ["ios"], "android": ["android"], "flutter": ["flutter"],
+    "databases": ["sql"], "aws": ["aws"], "azure": ["azure"], "gcp": ["gcp"],
+    "shell": ["shell"], "neovim": ["neovim"], "vscode": ["vscode"], "seyal": ["seyal"],
+    "backup": ["backup"], "containers": ["containers"], "container-client": ["container-client"],
+    "lima": ["lima"], "utm": ["utm"], "ai": ["claude", "codex"], "claude": ["claude"], "codex": ["codex"]
+  },
+  "modules": {
+    "base": {"packages": ["brew:git", "brew:jq", "brew:ripgrep"]},
+    "node": {"packages": ["brew:mise"], "runtimes": ["node"]},
+    "go": {"packages": ["brew:mise"], "runtimes": ["go"]},
+    "rust": {"packages": ["brew:rustup"], "runtimes": ["rust"]},
+    "python": {"packages": ["brew:mise", "brew:uv"], "runtimes": ["python"]},
+    "web-tools": {"packages": ["brew:just"]},
+    "api-tools": {"packages": ["brew:xh", "brew:just"]},
+    "mobile-tools": {"packages": ["brew:pkgconf"]},
+    "native-tools": {"packages": ["brew:cmake", "brew:pkgconf", "brew:hyperfine"]},
+    "iac": {"personal": ["brew:opentofu"], "work": ["tap:hashicorp/tap", "brew:hashicorp/tap/terraform"]},
+    "kubernetes": {"packages": ["brew:kubernetes-cli", "brew:helm", "brew:kustomize", "brew:kubectx", "brew:k9s", "brew:stern"]},
+    "yaml": {"packages": ["brew:yq"]},
+    "sql": {"packages": ["brew:duckdb"]},
+    "ios": {"manual": ["Install compatible Xcode from Apple; choose the developer directory, accept licences and install required Simulator runtimes yourself. No signing keys or devices are enrolled."]},
+    "android": {"packages": ["cask:android-studio"], "manual": ["Complete Android Studio SDK/JDK setup, accept licences and configure approved test devices/emulators yourself."]},
+    "flutter": {"packages": ["cask:flutter"], "manual": ["Run flutter doctor and complete only the chosen platform SDK setup yourself."]},
+    "aws": {"packages": ["brew:awscli"], "manual": ["Configure an approved AWS account independently if needed."]},
+    "azure": {"packages": ["cask:azure-cli"], "manual": ["Configure an approved Azure account independently if needed."]},
+    "gcp": {"packages": ["cask:gcloud-cli"], "manual": ["Configure an approved Google Cloud account independently if needed."]},
+    "shell": {"packages": ["brew:stow", "brew:gh", "brew:git-delta", "brew:lazygit", "brew:gitleaks", "brew:fzf", "brew:fd", "brew:bat", "brew:eza", "brew:zoxide", "brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab"], "manual": ["Shell packages only. Existing Zsh, prompt and Git settings are untouched. Review dotfiles and pinned fzf-git separately if wanted."]},
+    "neovim": {"packages": ["brew:neovim"], "manual": ["Neovim configuration is a separate choice; no LazyVim configuration is linked."]},
+    "vscode": {"packages": ["cask:visual-studio-code"]},
+    "seyal": {"packages": ["tap:seyal-org/tap", "cask:seyal-org/tap/seyal"], "manual": ["Explicit Seyal choice uses the repository's trusted project cask; review upstream distribution and Gatekeeper requirements."]},
+    "backup": {"packages": ["brew:age", "brew:sops", "brew:restic", "brew:rclone"], "manual": ["Configure backup destinations, encryption and schedules independently."]},
+    "containers": {"personal": ["cask:orbstack"], "work": ["brew:colima", "brew:docker", "brew:docker-compose", "brew:docker-buildx"], "manual": ["No engine is started; confirm approved use and licence (OrbStack business use may require a paid licence). Never expose the engine socket to agents. Colima plugin linking/launch is manual."]},
+    "container-client": {"packages": ["brew:docker", "brew:docker-compose", "brew:docker-buildx"], "manual": ["Remote client only: select an approved Docker context yourself. No engine started."]},
+    "lima": {"packages": ["brew:lima"], "manual": ["Guest creation and activation remain separate via devctl; existing isolation policies are unchanged."]},
+    "utm": {"packages": ["cask:utm"], "manual": ["Create desktop guests manually; no privileged automation is qualified by installing UTM."]},
+    "claude": {"packages": ["cask:claude-code"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]},
+    "codex": {"packages": ["cask:codex"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]}
+  }
+}

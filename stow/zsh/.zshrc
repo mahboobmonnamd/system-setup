@@ -1,14 +1,30 @@
 # ~/.zshrc — runs for every interactive shell. Read top to bottom.
-# Layout:  brew -> exports -> history -> plugins -> completion -> keys ->
-#          aliases -> fzf -> tool hooks -> prompt -> env.local
+# Layout: environment -> completion -> keys -> tools -> Mac plugins -> prompt.
+# Linux retains the distribution-provided plugin and prompt setup.
 
 # --- Homebrew --------------------------------------------------------------
 # Puts brew's tools on PATH and sets HOMEBREW_PREFIX. Must come first.
 # Apple Silicon: /opt/homebrew — Intel: /usr/local
-if [[ $OSTYPE == darwin* && -x /opt/homebrew/bin/brew ]]; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-elif [[ $OSTYPE == darwin* && -x /usr/local/bin/brew ]]; then
-  eval "$(/usr/local/bin/brew shellenv)"
+if [[ $OSTYPE == darwin* ]]; then
+  typeset -U path fpath
+  _setup_brew=''
+  if [[ -x /opt/homebrew/bin/brew ]]; then
+    _setup_brew=/opt/homebrew
+  elif [[ -x /usr/local/bin/brew ]]; then
+    _setup_brew=/usr/local
+  fi
+  # Keep the inherited environment when it is already usable. Ensure fpath
+  # explicitly: non-login shells need the Homebrew completion directories too.
+  if [[ -n $_setup_brew ]]; then
+    if [[ ${HOMEBREW_PREFIX-} != $_setup_brew || -z ${HOMEBREW_CELLAR-} || -z ${HOMEBREW_REPOSITORY-} || ":$PATH:" != *":$_setup_brew/bin:"* || ":$PATH:" != *":$_setup_brew/sbin:"* ]]; then
+      eval "$("$_setup_brew/bin/brew" shellenv)"
+    fi
+    for _setup_completion in "$_setup_brew/share/zsh/site-functions" "$_setup_brew/share/zsh-completions"; do
+      [[ ! -d $_setup_completion ]] || fpath=("$_setup_completion" $fpath)
+    done
+    unset _setup_completion
+  fi
+  unset _setup_brew
 fi
 
 # --- Exports (EDITOR, colors, PATH: rustup / cargo / ~/.local/bin) ---------
@@ -25,19 +41,30 @@ setopt hist_save_no_dups
 setopt hist_find_no_dups
 setopt append_history
 
-# --- Plugins (zinit) -------------------------------------------------------
-source "$HOME/.config/zsh/plugins.zsh"
+# --- Linux plugins --------------------------------------------------------
+# macOS plugins load later, after completion and tool key bindings.
+[[ $OSTYPE == darwin* ]] || source "$HOME/.config/zsh/plugins.zsh"
 
 # --- Completion ------------------------------------------------------------
-# compinit builds tab-completion. -C skips the audit check for faster startup.
-autoload -Uz compinit && compinit
+# Keep the completion security audit; use a separate Mac cache for the new
+# completion layout so stale Zinit entries cannot be reused.
+autoload -Uz compinit
+if [[ $OSTYPE == darwin* ]]; then
+  compinit -d "${ZDOTDIR:-$HOME}/.zcompdump-system-setup-$ZSH_VERSION"
+else
+  compinit
+fi
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'   # case-insensitive
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"  # colored entries
 zstyle ':completion:*' menu no                            # fzf-tab owns the menu
+if [[ $OSTYPE == darwin* ]]; then
+  zstyle ':completion:*:descriptions' format '[%d]'
+  zstyle ':completion:*:git-switch:*' sort false
+fi
 
-# kubectl completion, loaded lazily: the real `kubectl completion zsh` takes
-# ~100ms, so we only pay that cost the first time kubectl is actually used.
-if (( $+commands[kubectl] )); then
+# Homebrew installs kubectl completion in site-functions on macOS. Leave the
+# existing lazy completion on Linux; do not wrap the native Mac command.
+if [[ $OSTYPE != darwin* ]] && (( $+commands[kubectl] )); then
   kubectl() {
     unfunction kubectl
     source <(command kubectl completion zsh)
@@ -99,7 +126,12 @@ source "$HOME/.config/zsh/fzf.zsh"
 (( $+commands[direnv] )) && eval "$(direnv hook zsh)"                      # auto-load .envrc per project
 if (( $+commands[fzf] )); then
   if _fzf_init="$(fzf --zsh 2>/dev/null)"; then
-    eval "$_fzf_init"
+    if [[ $OSTYPE == darwin* ]] && (( $+commands[atuin] )); then
+      # Atuin owns Ctrl-R; preserve fzf history when Atuin is absent.
+      FZF_CTRL_R_COMMAND= eval "$_fzf_init"
+    else
+      eval "$_fzf_init"
+    fi
   elif [[ -r /usr/share/doc/fzf/examples/key-bindings.zsh ]]; then
     source /usr/share/doc/fzf/examples/key-bindings.zsh
     [[ ! -r /usr/share/doc/fzf/examples/completion.zsh ]] || source /usr/share/doc/fzf/examples/completion.zsh
@@ -107,7 +139,22 @@ if (( $+commands[fzf] )); then
   unset _fzf_init
 fi                            # Ctrl-T, Alt-C, **<Tab>
 (( $+commands[atuin] )) && eval "$(atuin init zsh --disable-up-arrow)"    # Ctrl-R history search
-if [[ $OSTYPE == linux* && -r /usr/local/share/devbox/starship.toml ]]; then
+if [[ $OSTYPE == darwin* ]]; then
+  source "$HOME/.config/zsh/plugins.zsh"
+  # Determine the identity once per shell. The prompt uses env_var modules
+  # rather than running id/uname/hostname on every command.
+  unset SYSTEM_SETUP_PROMPT_ROOT SYSTEM_SETUP_PROMPT_SSH SYSTEM_SETUP_PROMPT_MAC
+  if (( EUID == 0 )); then
+    export SYSTEM_SETUP_PROMPT_ROOT="ROOT · ${HOST%%.*}"
+  elif [[ -n ${SSH_CONNECTION-}${SSH_TTY-} ]]; then
+    export SYSTEM_SETUP_PROMPT_SSH="SSH · $USERNAME@${HOST%%.*}"
+  else
+    export SYSTEM_SETUP_PROMPT_MAC="MAC · ${HOST%%.*}"
+  fi
+  if [[ -z ${STARSHIP_CONFIG-} && -r "$HOME/.config/starship-macos.toml" ]]; then
+    export STARSHIP_CONFIG="$HOME/.config/starship-macos.toml"
+  fi
+elif [[ $OSTYPE == linux* && -r /usr/local/share/devbox/starship.toml ]]; then
   export STARSHIP_CONFIG=/usr/local/share/devbox/starship.toml
 fi
 (( $+commands[starship] )) && eval "$(starship init zsh)"                    # the prompt — keep last
@@ -118,3 +165,10 @@ fi
 # --- Machine-local overrides (gitignored — secrets live here) --------------
 # Seeded by `make stow` from env.local.zsh.example if missing.
 [[ ! -f "$HOME/.config/zsh/env.local.zsh" ]] || source "$HOME/.config/zsh/env.local.zsh"
+
+# On the Mac, syntax highlighting must follow every other ZLE plugin.
+if [[ $OSTYPE == darwin* ]]; then
+  _setup_highlight="${HOMEBREW_PREFIX:-/opt/homebrew}/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+  [[ ! -r $_setup_highlight ]] || source "$_setup_highlight"
+  unset _setup_highlight
+fi

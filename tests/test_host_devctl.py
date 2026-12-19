@@ -594,7 +594,8 @@ esac
         picker.chmod(0o700)
         source = ROOT / "stow/zsh/.config/zsh/functions.zsh"
         env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-        args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
+        # Exercise the guest-only helper on both CI operating systems.
+        args = ["zsh", "-f", "-c", 'OSTYPE=linux-gnu; source "$1"; hr', "fixture", source]
         env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), "herdr --session=live client")
@@ -613,21 +614,6 @@ esac
             self.assertEqual(result.returncode, 1)
             self.assertFalse(result.stdout)
 
-
-    def test_dotfile_stow_accepts_the_links_made_by_host_config(self):
-        if not shutil.which("stow"):
-            self.skipTest("GNU stow is not installed")
-        home = Path(tempfile.mkdtemp(dir=self.scratch)).resolve()
-        env = {"HOME": str(home), "PATH": os.environ["PATH"]}
-        subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True,
-                       env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True)
-        subprocess.run(["stow", f"--dir={ROOT / 'stow'}", f"--target={home}", "--simulate",
-                        "--restow", "cmux", "ghostty", "herdr"], check=True, env=env, capture_output=True)
-
-    def test_terminal_settings_do_not_let_guest_output_touch_the_clipboard_silently(self):
-        settings = (ROOT / "stow/ghostty/.config/ghostty/config").read_text()
-        self.assertIn("clipboard-read = deny", settings)
-        self.assertIn("clipboard-write = ask", settings)
 
     def test_lima_receives_an_allowlisted_environment(self):
         hostile = {
@@ -966,8 +952,8 @@ esac
                                         capture_output=True, text=True)
                 self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
         manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
-        self.assertEqual([line for line in manifest if line.startswith(('brew ', 'cask '))],
-                         ['brew "herdr"', 'cask "cmux"'])
+        self.assertEqual([line for line in manifest if line.startswith(('tap ', 'brew ', 'cask '))],
+                         ['tap "seyal-org/tap"', 'cask "seyal-org/tap/seyal", trusted: true'])
         self.assertNotIn("lock-my-keyboard", "\\n".join(manifest))
         self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"',
                       (ROOT / "brew/Brewfile.personal").read_text())
@@ -1049,60 +1035,11 @@ esac
         self.assertEqual(result.returncode, 2)
         self.assertIn("PROFILE=work", result.stderr)
 
-    def test_host_config_links_settings_and_keeps_existing_files(self):
-        home = Path(tempfile.mkdtemp(dir=self.scratch))
-        existing = home / ".config/herdr/config.toml"
-        existing.parent.mkdir(parents=True)
-        existing.write_text("previous")
-        env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-        for _ in range(2):
-            subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True, env=env,
-                           capture_output=True)
-        self.assertTrue(existing.samefile(ROOT / "stow/herdr/.config/herdr/config.toml"))
-        backups = list(existing.parent.glob("config.toml.pre-setup.*.bak"))
-        self.assertEqual([backup.read_text() for backup in backups], ["previous"])
-        self.assertTrue((home / ".config/cmux/cmux.json").is_symlink())
-
-    def test_host_config_retires_only_dead_links_of_the_removed_herdr_plugin(self):
-        gone = ROOT / "stow/herdr/.config/herdr/plugins"
-        for relative in (".config/herdr/plugins", ".config/herdr/plugins/pane-numbers"):
-            home = Path(tempfile.mkdtemp(dir=self.scratch))
-            link = home / relative
-            link.parent.mkdir(parents=True)
-            link.symlink_to(os.path.relpath(gone if link.name == "plugins" else gone / "pane-numbers",
-                                            link.parent.resolve()))
-            own = home / ".config/herdr/mine"
-            own.parent.mkdir(parents=True, exist_ok=True)
-            own.symlink_to(home / "elsewhere")
-            subprocess.run(["bash", ROOT / "scripts/host_config.sh"], check=True,
-                           env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, capture_output=True)
-            self.assertFalse(link.is_symlink(), relative)
-            self.assertTrue(own.is_symlink())
-
     def test_shared_herdr_settings_need_no_plugin(self):
         # The same file is copied into the guest, which has no plugins installed.
         settings = (ROOT / "stow/herdr/.config/herdr/config.toml").read_text()
         self.assertNotIn("plugin_action", settings)
         self.assertIn("resume_agents_on_restore = false", settings)
-
-    def test_host_config_reports_settings_that_would_reopen_the_clipboard(self):
-        for relative in (".config/ghostty/config.ghostty",
-                         "Library/Application Support/com.mitchellh.ghostty/config"):
-            home = Path(tempfile.mkdtemp(dir=self.scratch))
-            override = home / relative
-            override.parent.mkdir(parents=True)
-            env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-            for setting, status in (("clipboard-read = allow", 1), ("  clipboard-write=allow", 1),
-                                    ("clipboard-read = ask", 1), ('clipboard-read = "ask"', 1),
-                                    ("clipboard-write = ask", 0), ('clipboard-write = "deny"', 0),
-                                    ('clipboard-read = "deny"\n# clipboard-read = allow', 0)):
-                override.write_text(setting + "\n")
-                result = subprocess.run(["bash", ROOT / "scripts/host_config.sh"], env=env,
-                                        capture_output=True, text=True)
-                self.assertEqual(result.returncode, status, setting + result.stderr)
-                self.assertEqual(override.read_text(), setting + "\n")
-                if status:
-                    self.assertIn(str(override), result.stderr)
 
     def test_clipboard_image_uses_binary_guest_input_and_validated_path(self):
         self.vm.instance_dir.mkdir(mode=0o700)
@@ -1148,146 +1085,6 @@ esac
                 self.vm.dispatch("paste-image", ["stdin-png"])
             self.assertEqual(stdin.buffer.tell(), 0)
             lima.assert_not_called()
-        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            devctl.parse_args(["paste-image", "--stdin-png", "--cmux"])
-
-    def test_seyal_pane_skips_cmux_relay(self):
-        from unittest.mock import Mock
-        clipboard = Mock()
-        env = {"SEYAL_PANE": "p1", "CMUX_SURFACE_ID": "12345678-1234-1234-1234-123456789abc"}
-        with patch.dict(os.environ, env), \
-                patch.object(devctl, "host_helper", return_value=clipboard), \
-                patch.object(self.vm, "run_agent", return_value=7) as run:
-            self.assertEqual(self.vm.run_cmux_agent(["zsh"], "1001", direct=False), 7)
-            run.assert_called_once_with(["zsh"], "1001", interactive=True)
-            clipboard.foreground_connection.assert_not_called()
-
-    def test_direct_cmux_relay_requires_verified_connection(self):
-        from unittest.mock import Mock
-        clipboard, relay = Mock(), Mock()
-        with patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
-                patch.object(self.vm, "run_agent", return_value=7) as run:
-            clipboard.direct_connection.return_value = contextlib.nullcontext(None)
-            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 7)
-            run.assert_called_once_with(["codex"], "1001", interactive=True)
-            relay.run_pty.assert_not_called()
-            run.reset_mock()
-            clipboard.direct_connection.return_value = contextlib.nullcontext({"pid": 1})
-            relay.darwin_temp_root.return_value = self.scratch
-            relay.run_pty.return_value = 8
-            self.assertEqual(self.vm.run_cmux_agent(["codex"], "1001"), 8)
-            run.assert_not_called()
-            self.assertEqual(relay.run_pty.call_args.args[0][0], devctl.LIMACTL)
-
-    def test_ordinary_cmux_shell_and_herdr_use_in_band_relay_without_direct_marker(self):
-        from unittest.mock import Mock
-        self.vm.instance_dir.mkdir(mode=0o700)
-        clipboard, relay = Mock(), Mock()
-        surface = "12345678-1234-1234-1234-123456789abc"
-        clipboard.foreground_connection.return_value = {"pid": 1}
-        relay.darwin_temp_root.return_value = self.scratch
-        relay.run_pty.return_value = 7
-        with patch.dict(os.environ, {"CMUX_SURFACE_ID": surface}), \
-                patch.object(devctl, "host_helper", side_effect=lambda name: clipboard if name == "cmux_clipboard" else relay), \
-                patch.object(self.vm, "require_ready", return_value="1001"), \
-                patch.object(self.vm, "sync_clock"), patch.object(self.vm, "prepare_credentials"), \
-                patch.object(self.vm, "run_agent") as plain:
-            for action, args in (("shell", []), ("reconnect", []), ("reconnect", ["herdr"])):
-                with self.subTest(action=action, args=args):
-                    self.assertEqual(self.vm.dispatch(action, args), 7)
-            self.assertEqual(relay.run_pty.call_count, 3)
-            clipboard.direct_connection.assert_not_called()
-            plain.assert_not_called()
-            clipboard.foreground_connection.return_value = None
-            plain.return_value = 8
-            self.assertEqual(self.vm.dispatch("shell", []), 8)
-            plain.assert_called_once()
-            self.assertEqual(relay.run_pty.call_count, 3)
-            clipboard.direct_connection.assert_not_called()
-
-    def test_linux_palette_uses_visible_commands_and_regular_herdr_option(self):
-        text = (ROOT / "stow/cmux/.config/cmux/cmux.json").read_text()
-        config = json.loads("\n".join(line for line in text.splitlines()
-                                        if not line.lstrip().startswith("//")))
-        actions = config["actions"]
-        browser = actions["linux-herdr-browser"]
-        self.assertEqual(browser["title"], "Open Linux Herdr (existing session)")
-        self.assertTrue(browser["command"].endswith("reconnect --herdr-browser"))
-        for key in ("reconnect-linux", "linux-herdr-browser", "linux-agent-terminal"):
-            self.assertEqual(actions[key]["target"], "newTabInCurrentPane")
-            self.assertFalse(actions[key]["command"].startswith("exec "))
-
-    def test_palette_uses_legacy_checkout_only_if_its_config_is_linked(self):
-        path = "stow/cmux/.config/cmux/cmux.json"
-        text = (ROOT / path).read_text()
-        config = json.loads("\n".join(line for line in text.splitlines()
-                                      if not line.lstrip().startswith("//")))
-        command = config["actions"]["reconnect-linux"]["command"]
-        with tempfile.TemporaryDirectory() as home:
-            home = Path(home).resolve()
-            fresh = home / "system-setup"
-            legacy = home / "Developer/system-setup"
-            for checkout, label in ((fresh, "fresh"), (legacy, "legacy")):
-                script = checkout / "scripts/devctl"
-                script.parent.mkdir(parents=True)
-                script.write_text(f'#!/bin/sh\nprintf "%s %s\\n" {label} "$1"\n')
-                script.chmod(0o700)
-            for checkout in (fresh, legacy):
-                target = checkout / path
-                target.parent.mkdir(parents=True)
-                target.touch()
-            link = home / ".config/cmux/cmux.json"
-            link.parent.mkdir(parents=True)
-            env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
-            self.assertEqual(result, b"fresh reconnect\n")
-            link.symlink_to(legacy / path)
-            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
-            self.assertEqual(result, b"legacy reconnect\n")
-            # An untrusted file in the share can point back to the active config.
-            link.unlink()
-            link.symlink_to(fresh / path)
-            (legacy / path).unlink()
-            (legacy / path).symlink_to(fresh / path)
-            result = subprocess.check_output(["/bin/sh", "-c", command], env=env)
-            self.assertEqual(result, b"fresh reconnect\n")
-
-    @unittest.skipIf(os.geteuid() == 0, "devctl refuses to run as root")
-    def test_cmux_target_captured_before_lifecycle_admission(self):
-        from unittest.mock import Mock
-        helper = Mock()
-        events = []
-        helper.capture.side_effect = lambda root: events.append("capture") or ("original", "token")
-        def dispatch(*args, **kwargs):
-            events.append("dispatch")
-            self.assertEqual(kwargs["clipboard_target"], ("original", "token"))
-            return 0
-        with patch.object(devctl.platform, "system", return_value="Darwin"), \
-                patch.object(devctl.platform, "machine", return_value="arm64"), \
-                patch.object(devctl, "ManagedVM", return_value=self.vm), \
-                patch.object(devctl, "host_helper", return_value=helper), \
-                patch.object(self.vm, "dispatch", side_effect=dispatch):
-            self.assertEqual(devctl.main(["paste-image", "--cmux"]), 0)
-        self.assertEqual(events, ["capture", "dispatch"])
-
-    def test_cmux_clipboard_captures_before_transfer_and_validates_before_delivery(self):
-        self.vm.instance_dir.mkdir(mode=0o700)
-        path = b"/tmp/devbox-images-1001/image-" + b"a" * 32 + b".png"
-        from unittest.mock import Mock
-        helper = Mock()
-        events = []
-        helper.capture.side_effect = lambda root: events.append("capture") or ("surface", "generation")
-        helper.deliver.side_effect = lambda *args: events.append("deliver")
-        with patch.object(self.vm, "prepare_layout"), \
-                patch.object(self.vm, "require_ready", return_value="1001"), \
-                patch.object(devctl, "host_helper", return_value=helper), \
-                patch.object(devctl, "clipboard_png", side_effect=lambda: events.append("image") or b"png"), \
-                patch.object(self.vm, "lima", side_effect=lambda *args, **kwargs:
-                             events.append("transfer") or subprocess.CompletedProcess([], 0, path)):
-            target = helper.capture(self.vm.root)
-            self.vm.dispatch("paste-image", ["cmux"], clipboard_target=target)
-        self.assertEqual(events, ["capture", "image", "transfer", "deliver"])
-        helper.deliver.assert_called_once_with(self.vm.root, ("surface", "generation"), path.decode())
 
     def test_clipboard_receiver_writes_private_unique_images_and_rejects_non_images(self):
         import sys
@@ -1321,16 +1118,15 @@ esac
         self.assertEqual(receive(data).returncode, 0)
         self.assertFalse(path.exists())
 
-    def test_relay_clipboard_reads_raw_png_and_allows_text_only_sentinel(self):
+    def test_explicit_clipboard_import_reads_png_and_rejects_missing_image(self):
         data = devctl.PNG_HEADER + b"synthetic"
         import base64
         with patch.object(devctl.subprocess, "run", return_value=subprocess.CompletedProcess(
                 [], 0, base64.b64encode(data), b"")) as run:
-            self.assertEqual(devctl.clipboard_png(match_materialized=True), data)
-            self.assertIn("dataForType($.NSPasteboardTypePNG)", run.call_args.args[0][-1])
-            self.assertIn("if (true)", run.call_args.args[0][-1])
-            run.return_value.stdout = b"NO_IMAGE\n"
-            self.assertIsNone(devctl.clipboard_png(match_materialized=True))
+            self.assertEqual(devctl.clipboard_png(), data)
+            self.assertIn("NSBitmapImageFileTypePNG", run.call_args.args[0][-1])
+            self.assertIn("changeCount", run.call_args.args[0][-1])
+            run.return_value.returncode = 1
             with self.assertRaises(devctl.HostError):
                 devctl.clipboard_png()
 

@@ -5,8 +5,23 @@ set -euo pipefail
 mode="${1:-}"
 case "$mode" in
   install|check) ;;
-  *) echo "Usage: bash scripts/native_runtimes.sh install|check" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/native_runtimes.sh install [rust node go python] | check" >&2; exit 2 ;;
 esac
+shift
+if [[ $mode == check && $# != 0 ]]; then
+  echo "check verifies all legacy runtimes; use check-profile for package inventory." >&2
+  exit 2
+fi
+if [[ $# == 0 ]]; then set -- rust node go python; fi
+want_rust=0
+want_mise=0
+for runtime in "$@"; do
+  case "$runtime" in
+    rust) want_rust=1 ;;
+    node|go|python) want_mise=1 ;;
+    *) echo "Unknown runtime: $runtime" >&2; exit 2 ;;
+  esac
+done
 if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
   echo "Native development provisioning requires Apple Silicon macOS." >&2
   exit 1
@@ -15,10 +30,14 @@ if ! xcode-select -p >/dev/null 2>&1; then
   echo "Install Xcode Command Line Tools: xcode-select --install" >&2
   exit 1
 fi
-command -v mise >/dev/null || { echo "mise missing; run make dev" >&2; exit 1; }
-rustup_bin="$(brew --prefix rustup)/bin"
-export PATH="$rustup_bin:$PATH"
-command -v rustup >/dev/null || { echo "rustup missing; run make dev" >&2; exit 1; }
+if (( want_mise )); then
+  command -v mise >/dev/null || { echo "mise missing; install the selected runtime tooling" >&2; exit 1; }
+fi
+if (( want_rust )); then
+  rustup_bin="$(brew --prefix rustup)/bin"
+  export PATH="$rustup_bin:$PATH"
+  command -v rustup >/dev/null || { echo "rustup missing; install the selected runtime tooling" >&2; exit 1; }
+fi
 
 # A neutral working directory avoids project-local configuration and overrides.
 scratch=$(mktemp -d)
@@ -34,18 +53,25 @@ configured() {
 
 if [[ $mode == install ]]; then
   # No replacement of an existing default toolchain or explicit mise request.
-  toolchain=$(default_rust)
-  if [[ -z $toolchain ]]; then
-    # The Rustup executable is managed separately from the toolchain.
-    rustup toolchain install stable --profile minimal --component clippy --component rustfmt --no-self-update
-    rustup default stable
+  if (( want_rust )); then
     toolchain=$(default_rust)
+    if [[ -z $toolchain ]]; then
+      # The Rustup executable is managed separately from the toolchain.
+      rustup toolchain install stable --profile minimal --component clippy --component rustfmt --no-self-update
+      rustup default stable
+      toolchain=$(default_rust)
+    fi
+    [[ -n $toolchain ]] || { echo "No Rust default toolchain configured" >&2; exit 1; }
+    # Add missing standard developer components without changing the user's version.
+    rustup component add --toolchain "$toolchain" clippy rustfmt
   fi
-  [[ -n $toolchain ]] || { echo "No Rust default toolchain configured" >&2; exit 1; }
-  # Add missing standard developer components without changing the user's version.
-  rustup component add --toolchain "$toolchain" clippy rustfmt
-  for request in node@24 go@latest python@3.13; do
-    tool="${request%@*}"
+  for tool in "$@"; do
+    case "$tool" in
+      node) request=node@24 ;;
+      go) request=go@latest ;;
+      python) request=python@3.13 ;;
+      rust) continue ;;
+    esac
     existing=$(configured "$tool")
     if [[ -z $existing ]]; then
       mise use --global "$request"
@@ -53,7 +79,7 @@ if [[ $mode == install ]]; then
       mise install "$tool"
     fi
   done
-  echo "Native toolchains installed. Open a new Zsh shell; run make dev-check."
+  echo "Selected native toolchains installed. Open a new Zsh shell; check selected versions."
   exit 0
 fi
 

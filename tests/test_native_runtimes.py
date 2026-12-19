@@ -65,7 +65,7 @@ class NativeRuntimeTests(unittest.TestCase):
             path.write_text(FAKE)
             path.chmod(0o755)
 
-    def run_script(self, **overrides):
+    def run_script(self, *runtimes, **overrides):
         env = {
             **os.environ,
             "HOME": str(self.root),
@@ -76,7 +76,7 @@ class NativeRuntimeTests(unittest.TestCase):
             **overrides,
         }
         return subprocess.run(
-            ["bash", str(ROOT / "scripts/native_runtimes.sh"), "install"],
+            ["bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *runtimes],
             cwd=self.root, env=env, text=True, capture_output=True, timeout=20,
         )
 
@@ -109,6 +109,17 @@ class NativeRuntimeTests(unittest.TestCase):
                       self.calls())
         self.assertNotIn("mise use --global node@24", self.calls())
         self.assertEqual((self.state / "node").read_text(), "node@22")
+
+    def test_selected_go_does_not_touch_other_toolchains(self):
+        result = self.run_script("go")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mise use --global go@latest", self.calls())
+        self.assertFalse(any("rustup" in c or "node@" in c or "python@" in c for c in self.calls()))
+
+    def test_unknown_runtime_is_rejected_before_commands(self):
+        result = self.run_script("bad")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.log.exists())
 
     def test_linux_is_rejected_before_installation(self):
         result = self.run_script(FAKE_OS="Linux")

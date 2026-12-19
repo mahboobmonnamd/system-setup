@@ -101,135 +101,135 @@ These hold work, so never clear them by size, age or folder name:
 
 `make dev` now also installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go and Python 3.13), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
 
-`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise`, `uv` and `direnv`; the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
+`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
-These are still left out: host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+The legacy dev bundle still leaves out host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
 
-## Proposed composable development profiles
+## Selective development profiles
 
-**Design for review, not implemented.** Development workload selection is separate
-from machine policy and agent execution mode. Today the repository already has
-Brewfiles for host, shell, dev, personal/work, Lima and UTM. However, the existing
-`make bootstrap` includes terminal tools, `make dotfiles` installs the whole shell
-bundle and links the default Stow set, and `make dev` installs the entire native
-development bundle and runs `scripts/native_runtimes.sh install` for Rust, Node,
-Go and Python. `make personal` includes a container engine, apps and infrastructure
-tools; `make work` includes approved-policy infrastructure tooling. These are
-useful existing workflows, not selective development profiles. `make check
-PROFILE=personal|work` reports machine-wide Brewfile drift, not the selected
-workload's missing dependencies.
+Choose a workload independently of machine policy and optional capabilities.
+The original targets (`bootstrap`, `dotfiles`, `dev`, `personal`, `work`,
+`vm`, `utm`, and `check`) remain available. The new path does not invoke
+the broad legacy installers or link their configuration.
 
-### Workload catalogue (proposed)
-
-All profiles inherit a minimal foundation: Apple Silicon prerequisites, Homebrew,
-Git, Zsh and carefully selected terminal utilities. Separate common development
-tools from editor/terminal preferences and configuration. No IDE, agent,
-container engine or general-purpose VM is mandatory in the selective path.
-The table describes capability requirements, not an approved inventory of new
-software. Select existing tools first; add only verified gaps.
-
-| Profile selector | Intended work and initial composition |
+| Profile | What is selected by default |
 |---|---|
-| `minimal` | Small foundation only; no language runtimes or GUI applications by default |
-| `web` | Node via mise, project-managed TypeScript/package manager and browser tests |
-| `backend` | Choose Go, Rust and/or Python language modules, HTTP/API tools and optional database clients; no database server by default |
-| `fullstack` | Composition of web and backend plus selectable database tooling; container capability offered, not forced |
-| `mobile` | Select iOS/macOS (Xcode), Android (SDK/Android Studio as appropriate) and/or Flutter; explicit SDK downloads, licence and device setup |
-| `systems` | Rust via rustup, native C/C++ SDK/CLT, cmake, pkgconf, debugging and profiling; full Xcode only if required |
-| `cloud` | Infrastructure as code and selected provider CLIs; preserve work/personal licensing and approval choices; no login or credential provisioning |
-| `devops` | Kubernetes CLI, Helm and existing supporting tools, optional container client/engine and observability tools; no local cluster or service by default |
-| `data` | Python via mise, uv and SQL clients; notebooks and data libraries managed per project |
-| Custom selection | Combine profiles/modules and explicit local additions; no installer per profession |
+| `minimal` | Apple Silicon prerequisites, Git, jq, ripgrep; macOS Zsh |
+| `web` | Node through mise, project-managed TypeScript and browser tooling |
+| `backend` | API tools; select only your language(s) |
+| `fullstack` | Web + backend; databases and containers choices remain optional |
+| `mobile` | Select at least one of ios, android, flutter |
+| `systems` | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
+| `cloud` | OpenTofu on personal Macs, approved Terraform on work Macs |
+| `devops` | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML tool |
+| `data` | Python through mise, uv, DuckDB; notebook packages per project |
 
-Optional capabilities span all profiles: editor(s) including the existing Neovim
-setup, AI coding, isolated Lima development, UTM desktop testing, and containers.
-Keep AI tool installation separate from permissions, account enrollment and
-runtime activation. A mobile or systems profile must not enable privileged UTM
-automation; see [desktop VM qualification](desktop-vms.md#qualification-proposal-privileged-automated-testing).
+Every selection includes minimal. Combinations deduplicate packages and runtime
+requests; fullstack expands web and backend rather than repeating their lists.
+Optional capabilities are shown by `make profiles`: language modules
+(`node go rust python`), mobile platforms (`ios android flutter`), database
+and cloud clients (`databases aws azure gcp`), shell tools, editors, Seyal,
+backup utilities, AI CLI agents, containers, Lima and UTM. No profile implicitly
+installs an IDE, VM manager, GUI terminal, AI agent or local cluster.
+The Android capability deliberately selects Android Studio; iOS uses manual
+Xcode installation; Flutter does not imply either SDK. See official Homebrew
+entries for [Android Studio](https://formulae.brew.sh/cask/android-studio),
+[Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
+[AWS CLI](https://formulae.brew.sh/formula/awscli), [Azure CLI](https://formulae.brew.sh/cask/azure-cli)
+and [Google Cloud CLI](https://formulae.brew.sh/cask/gcloud-cli). Confirm vendor
+terms and employer approval before installing any work tooling; this is not
+approval on behalf of an employer.
 
-### Composition and configuration contract
+### Lightweight Mac or service host
 
-Prefer small reusable Homebrew Bundle manifests and a thin resolver in the existing
-Makefile/scripts, not a language/package manager or one script per profession.
-Use the existing Brewfiles as the starting point; split reusable entries when
-necessary without changing the contents selected by legacy commands. In
-particular, decouple runtime selection from the current all-language
-`native_runtimes.sh` workflow before the new selective path calls it. Continue
-using mise and rustup for project versions; do not override installed defaults,
-trust an unreviewed project manifest or globally install project dependencies.
-
-- Keep `PROFILE=personal|work` as the machine-policy axis; introduce a separate
-  plural workload selector (`PROFILES` is proposed). Never infer work approval from
-  profile selection. Resolve approved OpenTofu/Terraform and container choices
-  explicitly; conflicting/unapproved choices fail before mutation. Do not implicitly
-  activate both container engines, start VMs or expose credentials to agents.
-- Resolve minimal + selected profiles + shared modules + explicitly selected
-  capabilities and reviewed local additions to one deterministic union. Use
-  Homebrew identity (entry kind, tap/qualified name, identifier and options) and
-  resolve aliases; conflicting options or mutually exclusive runtimes/engines
-  require a decision, not a silent last-writer-wins. Full stack expands its component
-  profiles rather than duplicating a package list. Unknown names fail clearly.
-- Local choices belong in the existing gitignored Brewfile/local configuration.
-  Do not substitute a downloaded executable Brewfile or arbitrary shell code
-  for a portable profile selection. Avoid committing account-specific identifiers,
-  credentials and private overrides. Apply only explicitly selected Stow packages;
-  preflight existing configs and preserve/backup with user consent. Keep themes,
-  terminal preference, macOS defaults and personal apps independent.
-- Preserve `make bootstrap`, `make dev`, `make dev-check`, `make personal`,
-  `make work`, `make dotfiles`, `make check PROFILE=...`, `make vm`, `make utm`
-  and explicit `make add` behavior. Do not silently reinterpret existing flags.
-  A migration to a smaller selection must never uninstall software or disable
-  security. No auto-starts, auto-login, remote access, licence acceptance, or
-  automatic changes to account credentials.
-- Use Homebrew and the existing provisioning scripts for install operations;
-  no new service, profile database or dependency resolver for transitive packages.
-
-### Candidate command interface
-
-These are examples for design review, **not commands available in this revision**.
+Start with Apple Silicon Command Line Tools (`xcode-select --install`) and
+clone the repository as the intended non-root account. In the checkout:
 
 ```sh
 make profiles
-make plan PROFILE=personal PROFILES="systems backend cloud" CAPABILITIES="ai lima"
-make install PROFILE=personal PROFILES="systems backend cloud" CAPABILITIES="ai lima"
-make check PROFILE=personal
+make plan PROFILE=personal PROFILES=minimal
+make install PROFILE=personal PROFILES=minimal
+make check-profile PROFILE=personal PROFILES=minimal
 ```
 
-The profile catalogue should show available modules and capabilities. Plan must be
-read-only, including when Homebrew is missing: no brew update, download, install,
-Stow operation, file overwrite, service start or automatic acceptance. Show
-resolved packages and runtime defaults, already-present vs missing items,
-manual SDK/licensing/policy steps, configuration changes/conflicts, estimated heavy
-components and prerequisites. Do not promise installation sizes without data.
-Install requires explicit invocation with the same reviewed choices; re-resolve
-and stop on a changed security/policy or file conflict. A selective check command
-can be added without changing the legacy drift check. Report incomplete/manual
-steps instead of claiming a fully installed profile.
+For a Mac that needs a container engine but not desktop development:
 
-### Implementation order and validation
+```sh
+make plan PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make install PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make check-profile PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+```
 
-1. Qualify and integrate pending optimization/licensing changes before refactoring
-   the installer. Re-audit actual main manifests and confirm licence/application
-   policy. Review the profile vocabulary and compatibility contract.
-2. Refactor shared manifests incrementally and specify the module/selection
-   format. Implement deterministic read-only catalogue/plan and policy checking
-   before any selective installer. No new tools merely to satisfy a profile name.
-3. Add explicit selective installation, runtime and Stow selection and reporting
-   of manual steps. Preserve current native, personal, work and contained-agent
-   workflows. Keep existing guest provisioning independent from host selection.
-4. Qualify fixture plans for minimal, each profile, fullstack composition, mixed
-   profiles and custom additions (deduplication, unknown IDs, conflicts, refusal
-   of unapproved caps, no writes in plan). On disposable Apple Silicon macOS,
-   validate minimal has no unrelated installs; one runtime-only profile does not
-   install others; work and personal policies remain distinct; a combined profile
-   installs once and repeats safely; preexisting config/defaults survive; changing
-   selection removes nothing; failed install is recoverable and retryable. Check
-   legacy commands and their fixtures, and that existing Lima/UTM controls remain
-   unchanged. Real mobile SDK/device and GUI cases require explicit live tests.
-5. Publish onboarding and actual tested command examples, then solicit independent
-   developer testing before promotion. Record test environment, exact revision,
-   commands, observed outcomes and remaining gaps; no public profile claims
-   based solely on this design or simulated fixtures.
+This selects OrbStack in addition to the three minimal top-level formulae.
+Homebrew may install dependencies. Starting the engine, creating containers,
+configuring accounts, backups and home services are separate operations; no
+service needs to be part of a development profile. Check the OrbStack licence
+for the intended use. To use an already installed manual or other engine,
+omit the containers capability; resolve incompatible engine/client selections
+yourself instead of installing another engine. Use `container-client` for a
+remote context where no existing OrbStack conflicts.
 
-Do not build an additional per-profile installer, add multiple VM engines,
-or implement an automated guest privilege mode as part of profile selection.
+### Developer examples
+
+```sh
+make plan PROFILE=personal PROFILES="web backend" CAPABILITIES="python databases"
+make install PROFILE=personal PROFILES="web backend" CAPABILITIES="python databases"
+make plan PROFILE=personal PROFILES="systems cloud" CAPABILITIES="go seyal lima"
+make plan PROFILE=personal PROFILES=mobile CAPABILITIES="ios flutter"
+make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
+```
+
+For the last example, review IT policy first. Only after approval may you
+repeat the selection with `WORK_APPROVED=1` and explicitly install. The work
+container engine is Colima with Docker clients; launching Colima, linking
+Compose/Buildx plugins, credentials and contexts are manual. Work VM,
+host agent, Seyal and infrastructure-as-code capabilities require the same
+explicit acknowledgement. Do not treat a command flag as employer approval.
+Personal container choice is OrbStack, not Colima. The optional Seyal selection
+uses the same explicitly trusted project cask as legacy bootstrap; review its
+source and keep system Gatekeeper enabled.
+
+### Behavior and limitations
+
+- `make profiles` lists the reviewed catalogue (`brew/profiles.json`).
+  `make plan` only resolves choices and queries local installed inventory;
+  it neither bootstraps Homebrew nor downloads packages. It works as a static
+  preview off Mac, but reports inventory unavailable. Before Homebrew is installed,
+  inventory is unknown. Invalid selectors and policy/conflict blockers stop
+  installation. No automatic profile detection or saved personal selection.
+- Repeat the same explicit selection for `make install`. It uses the existing
+  pinned Homebrew prerequisite bootstrap without its Seyal installation,
+  a temporary deduplicated Brewfile, and
+  [Homebrew Bundle's no-upgrade mode](https://docs.brew.sh/Brew-Bundle-and-Brewfile).
+  No package cleanup, forced upgrade, or uninstall is requested; Homebrew may
+  still need dependencies, and casks have their own installer behavior.
+  Runtime installation invokes the existing mise/Rustup logic only for selected
+  languages. Missing runtime defaults are explicitly created without replacing
+  existing defaults. Continue to use project version files and reviewed projects.
+- `make check-profile` reports whether the selected top-level Homebrew packages
+  are installed; it does not certify SDKs, runtime versions, VM isolation or app
+  behavior. Manual steps remain visible. `make check PROFILE=personal|work`
+  retains its old machine-bundle drift report and may show selective-only
+  packages outside its legacy inventory.
+- Profile selection does not link Stow packages, change macOS defaults, execute
+  `Brewfile.local`, log in to agents/clouds, approve SDK licences, set up signing
+  or start VMs. Personal tools and local overrides remain explicit. Use
+  `make add` or reviewed local manifests separately. Review dotfiles and their
+  dependencies before explicitly linking them with `make stow PACKAGES="..."`;
+  the existing Git config expects delta and Neovim, so do not link it on a
+  minimal machine unless those dependencies are present.
+- Installing `ai`, `claude` or `codex` on the host does not enable broad
+  permissions or apply security settings. Prefer the managed Lima guest where
+  possible; see [sandboxed host agents](#sandboxed-host-agents). The optional
+  UTM capability does not qualify privileged guest automation; see
+  [desktop VM qualification](desktop-vms.md#qualification-proposal-privileged-automated-testing).
+- Switching selection is additive; never uninstall packages automatically.
+  After an interrupted install use the same plan/install/check sequence and
+  complete listed manual steps; inspect partial effects first. No rollback of
+  third-party installer effects is promised.
+
+The selective catalogue intentionally leaves the legacy mixed Brewfiles intact.
+Review shared declarations when changing either path; the selective fixture
+tests cover overlapping capabilities and machine policy, not live availability
+of every SDK or third-party cask. Fresh installation, repeat installation on
+Apple Silicon, and individual platform/device setup still require qualification.

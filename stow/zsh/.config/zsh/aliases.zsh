@@ -28,29 +28,33 @@ alias yaml='yq .'
 alias lg='lazygit'
 alias lzd='lazydocker'
 
-# --- Herdr sessions (CLI; inside Herdr, Ctrl-b then ? for help) ----------
-# Agent multiplexer. Named sessions mirror tn/ta/tl/tk:
-#   hn work  → herdr --session work   (create or attach)
-#   ha work  → herdr session attach work
-#   hl       → list · hk work → stop · hksv → stop server
-#   hr       → default attach, or fzf picker when multiple sessions exist
-# hr is a function in functions.zsh (picker); other shortcuts stay aliases.
-alias hn='herdr --session'              # hn agents       → create/attach named
-alias ha='herdr session attach'         # ha agents       → attach by name
-alias hl='herdr session list'           # list named sessions
-alias hk='herdr session stop'           # hk agents       → stop session (panes quit)
-alias hkd='herdr session delete'        # hkd agents      → delete session state
-alias hksv='herdr server stop'          # stop server (all panes; ≈ tksv)
-alias hrs='herdr server'                # server subcommands
-alias hrr='herdr server reload-config'  # after editing ~/.config/herdr/config.toml
-alias herdrconf='$EDITOR ~/.config/herdr/config.toml'
-[[ $OSTYPE != darwin* ]] || alias cmuxconf='$EDITOR ~/.config/cmux/cmux.json'
+# --- Herdr sessions (Linux guest only) ------------------------------------
+if [[ $OSTYPE != darwin* ]]; then
+  # Agent multiplexer. Named sessions mirror tn/ta/tl/tk:
+  #   hn work  → herdr --session work   (create or attach)
+  #   ha work  → herdr session attach work
+  #   hl       → list · hk work → stop · hksv → stop server
+  #   hr       → default attach, or fzf picker when multiple sessions exist
+  # hr is a function in functions.zsh (picker); other shortcuts stay aliases.
+  alias hn='herdr --session'              # hn agents       → create/attach named
+  alias ha='herdr session attach'         # ha agents       → attach by name
+  alias hl='herdr session list'           # list named sessions
+  alias hk='herdr session stop'           # hk agents       → stop session (panes quit)
+  alias hkd='herdr session delete'        # hkd agents      → delete session state
+  alias hksv='herdr server stop'          # stop server (all panes; ≈ tksv)
+  alias hrs='herdr server'                # server subcommands
+  alias hrr='herdr server reload-config'  # after editing ~/.config/herdr/config.toml
+  alias herdrconf='$EDITOR ~/.config/herdr/config.toml'
+
+
+fi
 
 # --- Git (gst/gco/glog are not system commands, safe as new names) ---------
 alias gst='git status -sb'
 alias gco='git checkout'
 alias glog="git log --graph --pretty=format:'%C(red)%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit"
-alias gplr='git pull --rebase'
+# Git already configures pull.rebase on the Mac. Keep the guest shortcut.
+[[ $OSTYPE == darwin* ]] || alias gplr='git pull --rebase'
 alias gprune='git remote prune origin'
 alias gbr='git branch --sort=-committerdate'
 alias gcontrib='git shortlog -sn'
@@ -58,9 +62,20 @@ alias gcontrib='git shortlog -sn'
 # --- Kubernetes ------------------------------------------------------------
 # `k` = kubecolor (colored kubectl wrapper, same args). Plain kubectl stays
 # untouched for scripts/pasted commands.
-alias k='kubecolor'
-compdef kubecolor=kubectl 2>/dev/null
-compdef k=kubectl 2>/dev/null
+if [[ $OSTYPE == darwin* ]]; then
+  if (( $+commands[kubecolor] )); then
+    alias k='kubecolor'
+    compdef kubecolor=kubectl 2>/dev/null
+    compdef k=kubectl 2>/dev/null
+  elif (( $+commands[kubectl] )); then
+    alias k='kubectl'
+    compdef k=kubectl 2>/dev/null
+  fi
+else
+  alias k='kubecolor'
+  compdef kubecolor=kubectl 2>/dev/null
+  compdef k=kubectl 2>/dev/null
+fi
 
 # Config / context (who am I talking to?)
 alias kcc='k config current-context'                         # current context name
@@ -89,10 +104,10 @@ alias kex='k exec -it'
 alias reload='exec zsh'                       # apply config edits
 alias zshconfig='$EDITOR ~/.zshrc'
 alias aliasconfig='$EDITOR ~/.config/zsh/aliases.zsh'
-alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
-# Extra git helpers (gco-fzf, gbd-fzf, gpr, gundo, gstats) live in functions.zsh
+[[ $OSTYPE == darwin* ]] || alias envConfig='$EDITOR ~/.config/zsh/env.local.zsh'
+# Extra git helpers live in functions.zsh; fzf-git provides Mac Git pickers.
 
-# Isolated guest shortcuts (run from plain cmux, not host Herdr).
+# Isolated guest shortcuts (run from the host terminal).
 if [[ $OSTYPE == darwin* ]]; then
 alias devshell='devctl shell'
 alias devstatus='devctl status'
