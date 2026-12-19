@@ -115,7 +115,7 @@ if [[ $CURATED_DOCK == 1 ]]; then
   dock_pin_first "/Applications/Safari.app" "/System/Applications/Safari.app" \
     "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
   for app in \
-    "/Applications/cmux.app" \
+    "/Applications/Seyal.app" \
     "/Applications/Brave Browser.app" \
     "/Applications/Obsidian.app"; do
     dock_pin_first "$app"

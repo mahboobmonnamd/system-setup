@@ -71,13 +71,14 @@ y() {
   rm -f -- "$tmp"
 }
 
+if [[ $OSTYPE != darwin* ]]; then
 # Herdr attach with optional session picker.
 #   hr                 → attach a running session; pick when multiple sessions exist
 #   hr --session work  → pass through to herdr (any args)
 #   hn work / ha work  → create-or-attach / attach by name (aliases)
 hr() {
   if ! command -v herdr >/dev/null 2>&1; then
-    echo "herdr not installed — brew install herdr (or make brew)" >&2
+    echo "Herdr is available in the Lima guest; enter it with devctl shell first." >&2
     return 1
   fi
 
@@ -146,6 +147,8 @@ hr() {
   # Pinned Herdr client mode connects to an existing server only.
   command herdr --session="$name" client
 }
+
+fi
 
 if [[ $OSTYPE == darwin* ]]; then
 # --- Obsidian notes vault (override paths in env.local.zsh) -------------------

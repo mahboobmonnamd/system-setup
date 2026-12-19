@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Open cmux or Terminal and keep your source in `~/Developer`. Clone the project using its approved remote and verify your Git identity.
+Open Seyal or Terminal and keep your source in `~/Developer`. Clone the project using its approved remote and verify your Git identity.
 
 ```sh
 cd ~/Developer/YOUR_REPO

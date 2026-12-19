@@ -37,7 +37,7 @@ class CuratedDockTests(unittest.TestCase):
             "/System/Applications/Launchpad.app",
             "/Applications/Safari.app",
             "/System/Applications/Safari.app",
-            "/Applications/cmux.app",
+            "/Applications/Seyal.app",
             "/Applications/Brave Browser.app",
             "/Applications/Obsidian.app",
             "/Applications/Bitwarden.app",

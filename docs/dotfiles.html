@@ -11,13 +11,13 @@
 <main id="main" class="article"><p class="breadcrumb"><a href="index.html">Documentation</a> / Host terminal dotfiles</p>
 <h1 id="host-terminal-dotfiles">Host terminal dotfiles</h1>
 <p>Optional settings for the human-operated macOS shell. Coding agents run in the <a href="install.html">managed guest</a>, not here.</p>
-<p>Each folder under <code>stow/</code> mirrors <code>$HOME</code>. <code>make dotfiles</code> installs <code>brew/Brewfile.shell</code> and links the default packages; <code>make host-config</code> links only the cmux and Herdr configs and the Ghostty-format terminal settings cmux reads, and needs no extra tools. <code>ssh</code> and <code>finicky</code> are opt-in: <code>make stow PACKAGES=&quot;ssh finicky&quot;</code>. The Kubernetes and Docker keybindings below need <code>make dev</code> and a Docker engine. Herdr is the multiplexer.</p>
+<p>Each folder under <code>stow/</code> mirrors <code>$HOME</code>. <code>make dotfiles</code> installs shell tools and default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. <code>ssh</code> and <code>finicky</code> are opt-in: <code>make stow PACKAGES=&quot;ssh finicky&quot;</code>.</p>
 <p><strong>Rule:</strong> no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.</p>
 <p>The earlier full-access host setup (broad Brewfiles, host agent clients, <code>legacy-*</code> targets) was removed. It remains readable at commit <code>debe085e348bda5540ac1e51e15078b4f7a739a7</code>.</p>
 <h2 id="daily-drivers">Daily drivers</h2>
 <p><strong>Muscle-memory guide:</strong> <a href="https://mahboobmonnamd.github.io/system-setup/">live on GitHub Pages</a>
 · local: <a href="guide/index.html"><code>docs/guide/index.html</code></a> (<code>make guide</code>).
-Separate pages for cmux, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
+Separate pages for Seyal, shell, Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
 It starts with a progressive path and points to each tool's built-in help.</p>
 <div class="table-scroll" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -139,91 +139,10 @@ path set at install time, so install again after moving the vault. A sync agent
 installed by an earlier revision has another label and no recorded path: unload
 it, delete its plist from <code>~/Library/LaunchAgents</code>, then install again. Short
 cheat sheet: <a href="guide/obsidian.html"><code>docs/guide/obsidian.html</code></a>.</p>
-<h2 id="cmux--herdr-agent-first">cmux + Herdr (agent-first)</h2>
-<p><strong>cmux</strong> is the terminal (tabs, splits, notifications, sidebar). <strong>Herdr</strong> is the
-multiplexer (persistent agent panes, blocked/working/idle). <code>make bootstrap</code>
-installs both and <code>make host-config</code> links their settings. For agent work run
-Herdr <strong>inside</strong> the guest (see the <a href="operating-guide.html#daily-use">daily workflow</a>). Herdr
-on the Mac is for your own terminal work only: it <a href="operating-guide.html#terminal-clipboard">writes the clipboard without
-asking</a>.</p>
-<p>Shortcuts are each tool's defaults, so their built-in help and upstream
-documentation match this machine.</p>
-<div class="table-scroll" role="region" aria-label="Reference table" tabindex="0"><table>
-<thead>
-<tr>
-<th>Where</th>
-<th>Help</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>cmux</td>
-<td><code>Cmd+Shift+P</code> command palette; Settings &gt; Keyboard Shortcuts; hold <code>Cmd</code> for hint chips</td>
-</tr>
-<tr>
-<td>Herdr</td>
-<td><code>Ctrl-b ?</code>; <code>herdr --default-config</code></td>
-</tr>
-</tbody>
-</table></div>
-<div class="table-scroll" role="region" aria-label="Reference table" tabindex="0"><table>
-<thead>
-<tr>
-<th>Key</th>
-<th>Action</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>Cmd+T</code> / <code>Cmd+D</code> / <code>Cmd+Shift+D</code></td>
-<td>cmux: new tab / split right / split down</td>
-</tr>
-<tr>
-<td><code>Cmd+I</code> / <code>Cmd+Shift+U</code></td>
-<td>cmux: notifications / latest unread</td>
-</tr>
-<tr>
-<td><code>Ctrl-b c</code> / <code>Ctrl-b 1..9</code></td>
-<td>Herdr: new tab / switch tab</td>
-</tr>
-<tr>
-<td><code>Ctrl-b v</code> / <code>Ctrl-b -</code></td>
-<td>split right / down</td>
-</tr>
-<tr>
-<td><code>Ctrl-b h/j/k/l</code></td>
-<td>focus pane</td>
-</tr>
-<tr>
-<td><code>Ctrl-b r</code></td>
-<td>resize mode</td>
-</tr>
-<tr>
-<td><code>Ctrl-b w</code> / <code>Ctrl-b g</code></td>
-<td>workspace picker / go to</td>
-</tr>
-<tr>
-<td><code>Ctrl-b o</code></td>
-<td>jump to the notification target</td>
-</tr>
-<tr>
-<td><code>Ctrl-b [</code></td>
-<td>copy mode</td>
-</tr>
-<tr>
-<td><code>Ctrl-b q</code></td>
-<td>detach</td>
-</tr>
-<tr>
-<td><code>Ctrl-b t</code></td>
-<td>scratch terminal popup (the one added binding)</td>
-</tr>
-</tbody>
-</table></div>
-<h3 id="terminal-settings">Terminal settings</h3>
-<p><code>stow/ghostty/.config/ghostty/config</code> is the Ghostty-format file cmux reads for
-theme, font, scrollback, shell integration (<code>Cmd+Up/Down</code> jumps between prompts)
-and clipboard rules. Setup no longer installs the standalone Ghostty app.</p>
+<h2 id="seyal-and-herdr-host--guest">Seyal and Herdr (host / guest)</h2>
+<p>Seyal is the macOS terminal client. Herdr is installed inside the Lima Linux guest for persistent agent sessions; system-setup does not install or configure Herdr on macOS. The guest Herdr configuration is sourced from <code>stow/herdr/.config/herdr/config.toml</code>.</p>
+<p>Use Herdr's defaults inside the guest. Press <code>Ctrl-b ?</code> for help and <code>herdr --default-config</code> to inspect its settings.</p>
+<table><thead><tr><th>Key</th><th>Herdr action in the guest</th></tr></thead><tbody><tr><td><code>Ctrl-b c</code> / <code>Ctrl-b 1..9</code></td><td>new tab / switch tab</td></tr><tr><td><code>Ctrl-b v</code> / <code>Ctrl-b -</code></td><td>split right / down</td></tr><tr><td><code>Ctrl-b h/j/k/l</code></td><td>focus pane</td></tr><tr><td><code>Ctrl-b q</code></td><td>detach</td></tr></tbody></table>
 <h2 id="neovim--lazyvim">Neovim — LazyVim</h2>
 <p>Keys are LazyVim's own. Learn them from inside: run <code>:Tutor</code> once, pause after
 <code>&lt;Space&gt;</code> for the which-key menu, and search every keymap with <code>&lt;Space&gt;sk</code>.</p>
@@ -407,8 +326,7 @@ the public repo.</p>
 <h2 id="repo-layout">Repo layout</h2>
 <pre><code>Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
 brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
-stow/               one package per tool: zsh, starship, ghostty (read by cmux), cmux,
-                    herdr, git, lazygit, nvim, atuin, ssh, finicky
+stow/               shell and application configuration packages, including Herdr config for Lima
 scripts/devctl      the agent guest: up, status, shell, exec, stop
 scripts/host_config.sh  make host-config
 agents/             sandboxed-host settings for Claude Code and Codex
@@ -420,5 +338,5 @@ scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap
 <code>~/.ssh/config.local</code> (both gitignored, sourced/Included automatically).</p>
 
 <p class="breadcrumb"><a href="https://github.com/mahboobmonnamd/system-setup/blob/main/DOTFILES.md">View source on GitHub ↗</a></p></main>
-<aside class="toc" aria-label="On this page"><h2>On this page</h2><a class="" href="#daily-drivers">Daily drivers</a><a class="" href="#obsidian-personal">Obsidian (personal)</a><a class="" href="#cmux--herdr-agent-first">cmux + Herdr (agent-first)</a><a class="sub" href="#terminal-settings">Terminal settings</a><a class="" href="#neovim--lazyvim">Neovim — LazyVim</a><a class="" href="#git--multi-account-identities">Git — multi-account identities</a><a class="sub" href="#always-on-git-safety-passive--nothing-to-remember">Always-on git safety (passive — nothing to remember)</a><a class="" href="#install-when-needed-deliberately-not-installed">Install when needed (deliberately NOT installed)</a><a class="" href="#machine-specific-packages">Machine-specific packages</a><a class="" href="#containers--k8s">Containers &amp; k8s</a><a class="" href="#mac-level-setup">Mac-level setup</a><a class="" href="#finicky-browser-routing">Finicky (browser routing)</a><a class="" href="#repo-layout">Repo layout</a></aside>
+<aside class="toc" aria-label="On this page"><h2>On this page</h2><a class="" href="#daily-drivers">Daily drivers</a><a class="" href="#obsidian-personal">Obsidian (personal)</a><a class="" href="#seyal-and-herdr-host--guest">Seyal and Herdr (host / guest)</a><a class="" href="#neovim--lazyvim">Neovim — LazyVim</a><a class="" href="#git--multi-account-identities">Git — multi-account identities</a><a class="sub" href="#always-on-git-safety-passive--nothing-to-remember">Always-on git safety (passive — nothing to remember)</a><a class="" href="#install-when-needed-deliberately-not-installed">Install when needed (deliberately NOT installed)</a><a class="" href="#machine-specific-packages">Machine-specific packages</a><a class="" href="#containers--k8s">Containers &amp; k8s</a><a class="" href="#mac-level-setup">Mac-level setup</a><a class="" href="#finicky-browser-routing">Finicky (browser routing)</a><a class="" href="#repo-layout">Repo layout</a></aside>
 </div><script src="assets/docs.js?v=027be4f17a4b" data-search-version="cb9748e1066f" defer></script></body></html>

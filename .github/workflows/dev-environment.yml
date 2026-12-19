@@ -101,11 +101,11 @@ jobs:
       - name: Check the installed tools
         run: |
           export PATH="/opt/homebrew/bin:$PATH"
-          for tool in herdr limactl mise uv shellcheck lazydocker kubectl helm k9s kind tofu terraform stow nvim; do
+          for tool in limactl mise uv shellcheck lazydocker kubectl helm k9s kind tofu terraform stow nvim; do
             command -v "$tool"
           done
           test -d /Applications/OrbStack.app
-          test -d /Applications/cmux.app
+          test -d /Applications/Seyal.app
           test -d /Applications/Loop.app
           test -d '/Applications/Visual Studio Code.app'
           command -v code

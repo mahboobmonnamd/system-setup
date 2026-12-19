@@ -22,7 +22,7 @@
 </ul>
 <p>Use only a reviewed, merged revision of this repository. Do not erase relying on an unmerged branch or green CI alone.</p>
 <h2 id="1-clean-mac-prerequisites">1. Clean Mac prerequisites</h2>
-<p>Complete Setup Assistant, install macOS updates, enable FileVault, and sign in to your password manager/account as needed. Open Apple's Terminal (cmux is not installed yet). Install Command Line Tools:</p>
+<p>Complete Setup Assistant, install macOS updates, enable FileVault, and sign in to your password manager/account as needed. Open Apple's Terminal or Seyal after the host bundle installs it. Install Command Line Tools:</p>
 <pre><code class="language-sh">xcode-select --install
 </code></pre>
 <p>Wait for the installer to finish; verify <code>xcode-select -p</code> and <code>git --version</code>. Use a native ARM64 terminal, not a Rosetta shell.</p>
@@ -35,7 +35,6 @@ cd ~/Developer/system-setup
 git rev-parse HEAD
 make bootstrap
 eval &quot;$(/opt/homebrew/bin/brew shellenv)&quot;
-make host-config
 make dotfiles
 make dev
 make personal
@@ -61,7 +60,7 @@ exec zsh -l
 <tbody>
 <tr>
 <td><code>CURATED_DOCK=1 make macos</code></td>
-<td>Replace pinned apps with Apps (Launchpad on older macOS), Safari, cmux, Brave and Obsidian where installed; back up existing Dock settings</td>
+<td>Replace pinned apps with Apps (Launchpad on older macOS), Safari, Seyal, Brave and Obsidian where installed; back up existing Dock settings</td>
 </tr>
 <tr>
 <td><code>HOT_CORNERS=1 make macos</code></td>
@@ -107,7 +106,7 @@ exec zsh -l
 </ul>
 <h3 id="first-launch-checklist">First launch checklist</h3>
 <ul>
-<li>[ ] cmux: open from Applications; verify light theme, font, MAC prompt, separator and blue underlined suggestions. Use a plain cmux tab for guest access, never host Herdr.</li>
+<li>[ ] Seyal: open from Applications and verify the local terminal starts. Use <code>devctl shell</code> to enter Lima; Herdr is installed in the Linux guest.</li>
 <li>[ ] OrbStack (personal): complete initial setup and verify Docker access.</li>
 <li>[ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.</li>
 <li>[ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.</li>
@@ -212,7 +211,7 @@ devctl credentials refresh --cache-hours 24 # optional: 1–720 hours for this r
 <h2 id="5-daily-development">5. Daily development</h2>
 <h3 id="development-architecture">Development architecture</h3>
 <pre><code class="language-mermaid">flowchart TD
-    M[&quot;Apple Silicon Mac · human development / cmux&quot;]
+    M[&quot;Apple Silicon Mac · human development / Seyal&quot;]
     M --&gt;|&quot;devshell (default for autonomous agents)&quot;| L[&quot;Isolated Linux VM&quot;]
     M --&gt;|&quot;native tools (on demand)&quot;| N[&quot;Native Mac development&quot;]
     M --&gt;|&quot;provider sign-in (optional)&quot;| C[&quot;Cloud development&quot;]
@@ -265,23 +264,12 @@ claude
 module.exports = { use: { channel: &quot;chrome&quot;, launchOptions: { chromiumSandbox: true } } };
 </code></pre>
 <p>No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See <a href="agent-workflow.html">agent workflow</a>.</p>
-<h3 id="paste-mac-screenshots-into-linux-agents">Paste Mac screenshots into Linux agents</h3>
-<p><strong>Use Cmd+V for both text and screenshots in regular Linux Herdr sessions.</strong> No per-agent connection, macOS Shortcut, new Accessibility permission, or clipboard synchronization is required.</p>
-<ol>
-<li>From a Mac cmux shell, use your normal <code>devshell</code> followed by <code>hr</code> or <code>ha NAME</code>. Or choose <strong>Open Linux Herdr (existing session)</strong> in the cmux command palette (Cmd+Shift+P), which runs <code>devctl reconnect --herdr-browser</code> and opens the full-screen Herdr session without starting the VM or selecting an individual agent. If several sessions are running, choose the server; if only one is running, it opens directly.</li>
-<li>Navigate to Claude or Codex as usual in Herdr. Copy a screenshot (for example, macOS Control+Cmd+Shift+4) and press <strong>Cmd+V</strong>. The Mac-side relay recognizes a complete bracketed paste containing a fresh, matching cmux clipboard PNG, transfers its bytes through the normal guest admission checks, and replaces only that path with the guest image path. Normal text and terminal control bytes pass through. It never presses Enter; add your question and submit it yourself.</li>
-<li>In Codex, a supported pasted image should become an image attachment; Claude may display the guest path and can read the image by that path. Confirm the agent can describe an actual recognizable screenshot. A <code>/var/folders/.../clipboard-...png</code> path is a Mac-only image and has <strong>not</strong> been imported.</li>
-</ol>
-<p>Existing Mac-to-guest clients launched before this change must detach/reconnect their <strong>client only</strong> (in Herdr, Ctrl+B then Q; if returned to a guest shell, exit it and run <code>devshell</code> again). Do not stop the agent or VM. This is a host-only change and does not require <code>devctl up</code>. If the new palette action is missing, refresh linked settings with <code>make host-config</code> and reload cmux (Cmd+Shift+,).</p>
-<p>The relay is in-band on the original verified outer cmux PTY. It works when a normal guest shell subsequently enters Herdr. Subsequent keys from the same client wait behind the image paste; Herdr routes the paste to its focused pane in the usual way. Avoid changing the inner pane from a separate Herdr client while the transfer is in progress; the outer terminal is verified, but there is no atomic identity for the inner focused pane. Nested Mac multiplexers and connections that cannot verify their foreground cmux ownership do not enable the relay. Keep the terminal focused when connecting and approve existing cmux Automation if requested. Only single cmux-materialized PNG screenshots are supported; unsafe, stale or mismatched files are refused; arbitrary pasted file paths are not transferred.</p>
-<p><strong>Connect to Linux agent terminal (direct)</strong> is an optional custom action from this repository. It opens a new cmux tab, lists detected agent terminal IDs, and attaches to the one you select without starting a new agent or taking over another client. If no agent terminal IDs are reported, it falls back to the regular Herdr server picker. The shell stays open after cancellation or error; to see diagnostics directly, run <code>devctl reconnect --herdr</code> in a Mac cmux shell. For the normal Herdr workflow, use the full-screen option above instead.</p>
-<p>For unsupported clipboard representations or an unverified connection, the explicit manual fallback is <code>devctl paste-image</code> in a separate Mac shell, followed by the Linux pathname in your agent prompt. Existing <code>devctl paste-image --cmux</code> shortcuts continue to require an explicit direct connection and refuse regular Herdr/shell surfaces; they are not needed for ordinary Cmd+V.</p>
-<p>Only an explicitly requested PNG (up to 20 MiB) is transferred into a private temporary guest directory outside repositories. It requires a running, admitted guest. No shared mounts, guest-to-host clipboard reads, continuous synchronization, or unrestricted cmux socket access are added. All processes using the guest agent account can read imported images. Remove sensitive images when finished. A subsequent import removes guest inbox images older than 24 hours; this is not guaranteed deletion. Verify on your Mac that both agents correctly describe a recognizable screenshot, not merely that the path appears.</p>
+<h3 id="import-a-mac-screenshot-into-linux">Import a Mac screenshot into Linux</h3><p><code>devctl paste-image</code> explicitly imports the current Mac clipboard image into the running, admitted Lima guest and prints its guest path. Provide that path to the guest agent. This is a one-time manual import; there is no terminal-specific image paste relay or automatic clipboard sync.</p><p>Only a requested PNG (up to 20 MiB) is written to the guest's private temporary image directory outside repositories. All processes using the guest agent account can read imported images. Remove sensitive images when finished; stale-image cleanup is best effort.</p>
 <h2 id="6-verify-the-restored-setup">6. Verify the restored setup</h2>
 <ul>
 <li>[ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.</li>
 <li>[ ] Linux <code>devqualify</code> passes; repeat after controlled stop/start; Claude and Codex send a successful request; scoped Git fetch and disposable branch push work.</li>
-<li>[ ] Clipboard security checks, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.</li>
+<li>[ ] Guest image import, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.</li>
 <li>[ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.</li>
 </ul>
 <p>See <a href="workflow-qualification.html">workflow qualification</a> and <a href="development-reliability.html">disposable VM reliability validation</a> for detailed checks and recorded evidence. A green CI run does not replace these operator checks.</p>

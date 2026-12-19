@@ -21,10 +21,9 @@ accent = "#fe640b"
 resume_agents_on_restore = false
 
 [ui]
-# A drag selects without copying: cmux is set to ask before a copy from the
-# guest, so only deliberate copies should reach it. Shift+drag selects with cmux.
+# A drag selects without copying. Use copy mode when you want to select and copy terminal output.
 copy_on_select = false
-# Full redraw on outer focus feels like a flash when clicking back into cmux.
+# Full redraw on outer focus can flash when switching back to the terminal.
 redraw_on_focus_gained = false
 # Bottom tab row, so the prefix-mode hint bar is easy to see.
 tab_bar_position = "bottom"

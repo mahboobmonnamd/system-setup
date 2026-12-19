@@ -10,7 +10,7 @@ for when something goes wrong.
 
 ## Mac only (no Linux guest)
 
-1. Open cmux and go to your project: `cd ~/Developer/my-project`.
+1. Open Seyal and go to your project: `cd ~/Developer/my-project`.
 2. Start the agent in that folder: `claude` or `codex`.
 3. For a second task in parallel, give it its own worktree so two writers never share
    files: `git worktree add worktrees/my-task -b my-task`, then start the agent there.

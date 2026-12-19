@@ -2,7 +2,7 @@
 
 # Dotfile packages linked by `make stow`. ssh and finicky are opt-in:
 #   make stow PACKAGES="ssh finicky"
-PACKAGES ?= zsh git nvim starship atuin lazygit ghostty cmux herdr
+PACKAGES ?= zsh git nvim starship atuin lazygit
 
 # Where `make add` records a package. The default is the untracked local file.
 # Override: make add NAME=foo TO=host|shell|dev|vm|utm|work|personal|local
@@ -11,16 +11,15 @@ TO ?= local
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
 
-.PHONY: help host brew sync bootstrap host-config shell-tools personal work vm dev dev-check \
+.PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos touchid guide add check utm \
 	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
 
 help:
-	@echo "make bootstrap    core host for every mode (CLT, Homebrew, cmux, Herdr)"
+	@echo "make bootstrap    core host for every mode (CLT, Homebrew, Seyal)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
-	@echo "make host-config  cmux and Herdr settings and agent instructions; required before agent sessions"
 	@echo "make agent-sandbox  opt-in: merge the Claude Code sandbox policy into ~/.claude/settings.json"
-	@echo "make update       brew update + upgrade, then re-run host-config (review upgrades first)"
+	@echo "make update       brew update + upgrade (review upgrades first)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
@@ -50,16 +49,12 @@ help:
 	@echo ""
 	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
 
-host-config:
-	bash scripts/host_config.sh
-
 agent-sandbox:
 	python3 scripts/agent_sandbox.py
 
 update:
 	brew update
 	brew upgrade
-	bash scripts/host_config.sh
 
 shell-tools:
 	brew bundle --file=brew/Brewfile.shell
@@ -104,18 +99,6 @@ stow:
 		bak="$(HOME)/.ssh/config.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
 		mv $(HOME)/.ssh/config "$$bak"; \
 		echo "Moved existing ~/.ssh/config -> $$bak (merge into ~/.ssh/config.local if needed)"; \
-	fi
-	@# cmux / herdr write real config files on first launch — back up before linking.
-	@mkdir -p $(HOME)/.config/cmux $(HOME)/.config/herdr
-	@if [ -e $(HOME)/.config/cmux/cmux.json ] && [ ! -L $(HOME)/.config/cmux/cmux.json ]; then \
-		bak="$(HOME)/.config/cmux/cmux.json.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
-		mv $(HOME)/.config/cmux/cmux.json "$$bak"; \
-		echo "Moved existing ~/.config/cmux/cmux.json -> $$bak"; \
-	fi
-	@if [ -e $(HOME)/.config/herdr/config.toml ] && [ ! -L $(HOME)/.config/herdr/config.toml ]; then \
-		bak="$(HOME)/.config/herdr/config.toml.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
-		mv $(HOME)/.config/herdr/config.toml "$$bak"; \
-		echo "Moved existing ~/.config/herdr/config.toml -> $$bak"; \
 	fi
 	stow --dir=stow --target=$(HOME) --restow $(PACKAGES)
 

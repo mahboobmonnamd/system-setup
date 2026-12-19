@@ -1,4 +1,3 @@
-# Core host for every mode: the terminal and multiplexer. No VM, agents or runtimes.
-# Add Lima with `make vm` only where local virtualization is allowed.
-brew "herdr"
-cask "cmux"
+# Core host for every mode: Seyal terminal. Lima is opt-in via `make vm`.
+tap "seyal-org/tap"
+cask "seyal"

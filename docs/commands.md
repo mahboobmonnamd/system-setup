@@ -2,7 +2,7 @@
 
 Find the command you need, then follow the linked section for the full explanation.
 
-**Mac** commands run in cmux or Terminal on the Mac. **Linux** commands run inside the isolated guest. Replace uppercase placeholders such as TASK, NAME and OWNER with your own values. Check your installed revision before using new commands.
+**Mac** commands run in Seyal, Terminal or another terminal on the Mac. **Linux** commands run inside the isolated guest. Replace uppercase placeholders such as TASK, NAME and OWNER with your own values. Check your installed revision before using new commands.
 
 ## Herdr & sessions
 
@@ -50,9 +50,6 @@ When a running guest has pending updates or you are unsure of its readiness, **d
 
 | Task | Key or command | Where | More keys |
 |---|---|---|---|
-| New terminal tab | Cmd+T | cmux | [cmux](guide/cmux.html) |
-| Split terminal | Cmd+D | cmux | [cmux](guide/cmux.html) |
-| Command palette | Cmd+Shift+P | cmux | [cmux](guide/cmux.html) |
 | Search shell history | Ctrl+R | Shell | [Shell](guide/shell.html) |
 | Search files | Ctrl+T | Shell | [Shell](guide/shell.html) |
 | Git TUI | `lg` | Shell | [lazygit](guide/lazygit.html) |

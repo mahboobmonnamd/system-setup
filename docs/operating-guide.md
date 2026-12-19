@@ -24,7 +24,6 @@ Every Mac, including one that may not run VMs:
 
 ```sh
 make bootstrap
-make host-config
 make dotfiles
 make dev
 make work        # or: make personal
@@ -46,24 +45,21 @@ Without the guest, run `make agent-sandbox` (Claude Code) or merge [`agents/code
 
 The guest's size is set in [`vm/lima.yaml`](../vm/lima.yaml). A changed template applies to a newly created guest only; archive your tasks before replacing one.
 
-`make host-config` is a separate target because it renames existing terminal settings, but treat it as required before the first agent session. It links settings that tell cmux to deny reads of the Mac clipboard and ask before writes ([limits](#terminal-clipboard)). Without them cmux lets terminal output, including a guest's, write to the clipboard under Ghostty's defaults. It fails and names the file if another Ghostty-format config would re-allow clipboard access. Other terminals need equivalent settings.
-
 Host additions are separate, explicit targets:
 
 | Command | Adds |
 |---|---|
 | `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools. The Docker engine and CLIs come from the profile. |
 | `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
-| `make host-config` | Links the tracked cmux and Herdr settings and the Ghostty-format terminal settings cmux reads, including its clipboard rules (existing files are renamed), and adds the [agent instructions](#agent-instructions). |
 | `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](../DOTFILES.md). |
 | `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools, plus OpenTofu. |
 | `make work` | Company laptop only. Terraform is installed; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
 
 Run only one of `make work` or `make personal` on a Mac. [Application decisions](applications.md) records the business-use check and what was dropped.
 
-## Agent instructions
+## Guest agent instructions
 
-`make host-config` installs the same working rules for Claude Code and Codex on the Mac, and `devctl up` installs them in the guest. Sources are in [`agents/global`](../agents/global); no credentials or personal details belong there.
+Shared agent roles and instructions are installed in the Lima Linux guest during provisioning. They are not installed on macOS. Sources are in [`agents/global`](../agents/global); no credentials or personal details belong there.
 
 | | Claude Code | Codex |
 |---|---|---|
@@ -80,7 +76,7 @@ To keep your own version of an installed file, delete its `managed by system-set
 
 Development in the guest uses plain `git clone` and Herdr directly.
 
-Open cmux and create one tab per body of work. In the tab, enter the guest and start Herdr there, so Herdr sees the agents, keeps their panes running after the tab closes, and reports which one needs input.
+Open Seyal on the Mac, enter the Lima guest, and start Herdr inside Linux for each body of work. Guest Herdr sees the agents and keeps panes running after the terminal client disconnects.
 
 ```sh
 ./scripts/devctl shell
@@ -131,13 +127,9 @@ A guest keeps the Herdr settings it was first given, so a later change to the tr
 
 A Herdr already running in the guest switches over after `herdr server reload-config` there.
 
-## Terminal clipboard
+## Clipboard and image import
 
-Terminal output from a guest or a remote machine is untrusted. The tracked settings tell cmux to deny reads of the Mac clipboard and ask before writes. In the daily flow, Herdr runs in the guest and hands a write to cmux. Whether cmux enforces these two settings has not been verified by a recorded test: after setup, check that a copy from a guest Herdr pane makes cmux ask, and treat the clipboard as writable if it does not.
-
-Herdr on the Mac is different: version 0.9.5 writes the Mac clipboard itself for any program in a pane, without asking, and has no setting to stop it (it refused reads when tested on 2026-12-04). So never enter the guest, `ssh` or run an agent from a Herdr pane on the Mac; use a plain cmux tab. The cmux palette action "Start Herdr" is for your own local terminal work only. Anything running as your user can also call `pbcopy` directly, which no terminal setting covers.
-
-A mouse drag in Herdr only selects. Holding Shift while dragging should let cmux make the selection itself, so Cmd+C copies without a prompt.
+Herdr runs only inside the Lima guest. The terminal does not automatically relay images into the guest. To import a Mac clipboard image explicitly, run `devctl paste-image`; it prints the private guest path. Image bytes are copied only when requested, and no continuous clipboard synchronization is configured.
 
 ## Worktree and storage discipline
 
@@ -146,7 +138,7 @@ Keep human-operated projects under `~/Developer` on the Mac. The isolated guest 
 Within an assigned checkout, prefer a single writer and create additional
 linked worktrees only for necessary parallel work. Use the visible worktrees/
 directory, excluded locally from Git, not agent-specific hidden directories.
-The installed agent instructions describe the safe removal checks. They are
+The guest agent instructions describe the safe removal checks. They are
 advisory: neither built-in agent worktree placement nor automatic retirement
 is enforced. Do not enable unattended source deletion.
 
