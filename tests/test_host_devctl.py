@@ -594,7 +594,8 @@ esac
         picker.chmod(0o700)
         source = ROOT / "stow/zsh/.config/zsh/functions.zsh"
         env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
-        args = ["zsh", "-f", "-c", 'source "$1"; hr', "fixture", source]
+        # Exercise the guest-only helper on both CI operating systems.
+        args = ["zsh", "-f", "-c", 'OSTYPE=linux-gnu; source "$1"; hr', "fixture", source]
         env["FIXTURE"] = '{"sessions":[{"name":"live","running":true},{"name":"stopped","running":false}]}'
         result = subprocess.run(args, env=env, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), "herdr --session=live client")
