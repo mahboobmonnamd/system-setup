@@ -20,7 +20,7 @@
     "lima": ["lima"], "utm": ["utm"], "ai": ["claude", "codex"], "claude": ["claude"], "codex": ["codex"]
   },
   "modules": {
-    "base": {"packages": ["brew:git", "brew:jq", "brew:ripgrep"]},
+    "base": {"packages": ["brew:git", "brew:jq", "brew:ripgrep", "brew:stow"]},
     "node": {"packages": ["brew:mise"], "runtimes": ["node"]},
     "go": {"packages": ["brew:mise"], "runtimes": ["go"]},
     "rust": {"packages": ["brew:rustup"], "runtimes": ["rust"]},
