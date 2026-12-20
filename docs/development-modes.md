@@ -103,4 +103,253 @@ These hold work, so never clear them by size, age or folder name:
 
 `brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
-These are still left out: host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+The legacy dev bundle still leaves out host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+
+## Selective development profiles
+
+Start from the developer persona, not the hardware or an inventory of apps.
+The original targets (`bootstrap`, `dotfiles`, `dev`, `personal`, `work`,
+`vm`, `utm`, and `check`) remain available. The new path does not invoke
+the broad legacy installers or link their configuration.
+
+| Persona | Additional default tools or decisions |
+|---|---|
+| `developer` (default) | Terminal, editor, Git/GitHub, fuzzy search, diff/navigation, prompt, history, completion and secret-scanning tools |
+| `web` — frontend developer | Node through mise; project-managed TypeScript and browser tooling |
+| `backend` — backend developer | Python through mise, uv, HTTP client, just, PostgreSQL client |
+| `fullstack` — full-stack developer | Web and backend: Node, Python, HTTP and PostgreSQL clients |
+| `mobile` — mobile developer | Android Studio, Flutter and manual Xcode/Simulator setup |
+| `systems` — systems engineer | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
+| `cloud` — cloud architect | OpenTofu on personal Macs, approved Terraform on work Macs; AWS CLI and YAML tools |
+| `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML and shell quality tools |
+| `data` — data engineer | Python through mise, uv, DuckDB; notebook packages per project |
+
+Every developer persona inherits the general developer foundation: Apple Silicon
+prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
+fd, bat, eza, zoxide, Stow; the tuned Zsh completion, autosuggestions, alias
+reminders, highlighting, fzf-tab, Starship, Atuin and JetBrains Mono Nerd Font;
+a terminal and editor. Seyal is the recommended
+personal terminal, Neovim the default editor. Work Macs default to their existing
+terminal so the third-party trusted cask is not silently approved. Existing
+tools remain a valid choice:
+
+| Choice | Options |
+|---|---|
+| `DEV_TERMINAL` | `auto` (personal Seyal, work existing), `seyal`, `existing` |
+| `DEV_EDITOR` | `auto` (Neovim), `neovim`, `vscode`, `existing` |
+
+These choices select software, not system-wide default application handlers.
+Switching selection does not remove previous software. Configuration is
+reviewed and linked separately, with a recommended command printed by the
+plan. No personal configuration is overwritten during package installation.
+
+Combinations deduplicate packages and runtime requests; fullstack expands web
+and backend rather than repeating their lists. Each persona is useful without
+choosing any additional capability. Advanced users can replace a recommended
+group with their own explicit selection:
+
+| Group | Default | Override with `CAPABILITIES` |
+|---|---|---|
+| Backend language | Python | `node`, `go`, `rust`, `python` |
+| Mobile platforms | iOS, Android, Flutter | `ios`, `android`, `flutter` |
+| Cloud provider | AWS | `aws`, `azure`, `gcp` |
+
+Only an explicit selection in the corresponding group replaces its default;
+other capabilities add tools. Composed personas retain their required tools
+(for example, fullstack still includes Node when the backend uses Go).
+Python and AWS are recommendations, not claims that they fit every project.
+Mobile SDKs require significant disk space; choose a single platform only
+when that is your actual workload. iOS uses manual Xcode installation, and
+Flutter needs the relevant native SDK for mobile builds. PostgreSQL tools
+come from Homebrew's keg-only [libpq](https://formulae.brew.sh/formula/libpq);
+the curated Zsh config adds its bin directory, otherwise use
+`"$(brew --prefix libpq)/bin/psql" --version`. No database server is started.
+
+Other optional capabilities include database analytics clients, backup utilities,
+AI CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
+container engine, VM or cluster. See official Homebrew entries for
+[Android Studio](https://formulae.brew.sh/cask/android-studio),
+[Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
+[AWS CLI](https://formulae.brew.sh/formula/awscli), [Azure CLI](https://formulae.brew.sh/cask/azure-cli)
+and [Google Cloud CLI](https://formulae.brew.sh/cask/gcloud-cli). Confirm vendor
+terms and employer approval before installing any work tooling.
+
+### General developer onboarding
+
+Start with Apple Silicon Command Line Tools (`xcode-select --install`) and
+clone the repository as the intended non-root account. On multi-user Macs,
+install through the authorized account that owns the native Homebrew prefix;
+other accounts can use its installed tools according to local policy. Do not
+run Homebrew as root or automatically change prefix ownership. In the checkout:
+
+```sh
+make profiles
+make plan PROFILE=personal
+make install PROFILE=personal
+eval "$(/opt/homebrew/bin/brew shellenv)"
+make check-profile PROFILE=personal
+```
+
+The default `PROFILES=developer` gives a useful daily terminal/editor setup,
+without language runtimes or a runtime manager. Specialized personas select
+mise for Node/Go/Python or Rustup for Rust.
+Select a persona when you need specialized tools; its recommended stack is
+automatic. Repeat the same selection when checking or installing. On a fresh
+account, after reviewing the planned configuration, use the recommended
+commands with the default editor:
+
+```sh
+make stow
+bash scripts/install_fzf_git.sh
+make macos-plan
+make macos
+```
+
+On macOS the Zsh files and fzf-git helper are configured only if the actual
+login shell is Zsh; a different or unverifiable shell is preserved. Stow
+prepares only selected package paths. These activate the tracked Zsh
+configuration (when eligible), local history, prompt, Git and
+Neovim settings, pinned fzf-git shortcuts, and curated macOS preferences.
+On an established account, review existing files and resolve conflicts before
+linking; use the plan's exact Stow package list with an alternate editor.
+The macOS preview and settings apply remain explicit, because they modify
+personal preferences. Review Neovim's configuration before launching it;
+LazyVim bootstraps its plugins separately.
+
+### Developer persona examples
+
+```sh
+# Default recommendations: no individual tools to pick.
+make plan PROFILE=personal PROFILES=web
+make plan PROFILE=personal PROFILES=backend
+make plan PROFILE=personal PROFILES=fullstack
+make plan PROFILE=personal PROFILES=mobile
+make plan PROFILE=personal PROFILES="systems cloud"
+make plan PROFILE=work PROFILES=devops
+
+# Advanced exceptions, not required for normal setup.
+make plan PROFILE=personal PROFILES=backend CAPABILITIES=go
+make plan PROFILE=personal PROFILES=mobile CAPABILITIES="ios flutter"
+make plan PROFILE=personal PROFILES=cloud CAPABILITIES=gcp
+make plan PROFILE=personal PROFILES=fullstack CAPABILITIES=containers
+make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
+```
+
+For the last example, review IT policy first. Only after approval may you
+repeat the selection with `WORK_APPROVED=1` and explicitly install. The work
+container engine is Colima with Docker clients; launching Colima, linking
+Compose/Buildx plugins, credentials and contexts are manual. Work VM, host
+agent, explicitly selected Seyal and infrastructure-as-code capabilities require
+the same explicit acknowledgement. Do not treat a command flag as employer
+approval. Personal container choice is OrbStack, not Colima. Seyal uses the
+same explicitly trusted project cask as legacy bootstrap; review its source
+and keep system Gatekeeper enabled.
+
+### Skip exceptions to the curated toolset
+
+For example, a full-stack developer who already uses another history tool
+and does not need PostgreSQL clients:
+
+```sh
+make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+make install PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
+```
+
+- `SKIP` accepts space-separated reviewed module or capability IDs (e.g.
+  `python`, `ios`, `iac`, `ai`) and unambiguous package names
+  (`atuin`, `android-studio`) or exact plan identities (`brew:uv`,
+  `cask:android-studio`). Module IDs take precedence; use exact package
+  identities for package-only omission. `make profiles` lists module IDs.
+  Known but unselected entries are no-ops; unknown/ambiguous entries fail
+  before install. Exclusions win over inherited and explicit selections.
+- Mise remains the runtime manager for Node, Go and Python; Rustup for Rust.
+  Skip a language to omit that language and its module. A shared manager stays
+  if another selected language needs it. `SKIP=mise` omits mise and all
+  selected mise-managed runtime provisioning; `SKIP=rustup` omits Rust
+  provisioning. A skipped manager will not be invoked even if installed.
+- Follow the plan's filtered Stow command, not the broad `make stow` default:
+  excluded Neovim/delta/Git/secret guard dependencies prevent recommending the
+  related Git config; skipping delta also omits the delta-dependent LazyGit
+  configuration. `SKIP=fzf-git` omits that explicit helper step.
+  Skipping packages does not deactivate existing plugins, change configuration
+  or remove any software.
+- This filters top-level requests only; Homebrew may still install a skipped
+  package as a dependency. Command Line Tools/Homebrew prerequisites are not
+  package selections. Legacy targets (`make dev`, `make personal`,
+  `make work`, `make dotfiles`, etc.) retain their independent workflows
+  and reject a nonempty `SKIP` rather than silently ignoring it. Use the
+  selective plan/install/check targets.
+- For optional curated Dock pinning, repeat the same selectors with
+  `make macos-plan CURATED_DOCK=1 ...`. Use `MACOS_SKIP="dock text"`
+  with macOS preview/apply to preserve preference groups independently.
+  See [macOS preferences](install.md#curated-macos-preferences).
+
+### Specialized utility or service host (optional)
+
+`PROFILES=minimal` is intentionally not a developer persona; it uses the
+existing macOS terminal/editor and installs only Git, jq and ripgrep plus
+prerequisites. Do not mix it with developer personas. Optional tooling is still
+selectable; for example a service host requiring a container engine:
+
+```sh
+make plan PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make install PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make check-profile PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+```
+
+This selects OrbStack as well. Homebrew may install dependencies. Engine activation,
+accounts, backups and service configuration are separate; check the OrbStack
+licence. To use an existing manual or other engine, omit the containers capability;
+resolve incompatible engine/client selections yourself instead of installing
+another engine. Use `container-client` for a remote context where no existing
+OrbStack conflicts. GUI preference changes are not needed on service hosts.
+
+### Behavior and limitations
+
+- `make profiles` lists the reviewed catalogue (`brew/profiles.json`).
+  `make plan` only resolves choices and queries local installed inventory;
+  it neither bootstraps Homebrew nor requests package downloads, upgrades or writes.
+  Homebrew inventory commands may maintain their own metadata caches. It works as a static
+  preview off Mac, but reports inventory unavailable. Before Homebrew is installed,
+  inventory is unknown. Invalid selectors and policy/conflict blockers stop
+  installation. No automatic profile detection or saved personal selection.
+- Repeat the same explicit selection for `make install`. It uses the existing
+  pinned Homebrew prerequisite bootstrap without its Seyal installation,
+  a temporary deduplicated Brewfile (including the selected terminal/editor), and
+  [Homebrew Bundle's no-upgrade mode](https://docs.brew.sh/Brew-Bundle-and-Brewfile).
+  No package cleanup, forced upgrade, or uninstall is requested. Inherited Bundle cleanup/skip flags
+  are not forwarded; conflicting Homebrew configuration-file options block setup
+  without editing them. Homebrew may still need dependencies, and casks have their own installer behavior.
+  Runtime installation invokes the existing mise/Rustup logic only for selected
+  languages. Missing runtime defaults are explicitly created without replacing
+  existing defaults. Continue to use project version files and reviewed projects.
+- `make check-profile` reports whether the selected top-level Homebrew packages
+  are installed; it does not certify SDKs, runtime versions, VM isolation or app
+  behavior. Follow [functional verification](install.md#functional-verification) for the shell, editor, terminal and selected runtimes. Manual steps remain visible. `make check PROFILE=personal|work`
+  retains its old machine-bundle drift report and may show selective-only
+  packages outside its legacy inventory.
+- Profile selection does not link Stow packages, change macOS defaults, execute
+  `Brewfile.local`, log in to agents/clouds, approve SDK licences, set up signing
+  or start VMs. Personal tools and local overrides remain explicit. Use
+  `make add` or reviewed local manifests separately. Review dotfiles and their
+  dependencies before explicitly linking them with `make stow PACKAGES="..."`;
+  the existing Git config expects delta and Neovim, so do not link it on a
+  minimal machine or an alternate-editor setup unless those dependencies are present.
+  Curated macOS user preferences are a separate explicit step; start with
+  `make macos-plan` and see [the settings guide](install.md#curated-macos-preferences).
+- Installing `ai`, `claude` or `codex` on the host does not enable broad
+  permissions or apply security settings. Prefer the managed Lima guest where
+  possible; see [sandboxed host agents](#sandboxed-host-agents). The optional
+  UTM capability does not qualify privileged guest automation; see
+  [desktop VM qualification](desktop-vms.md#qualification-proposal-privileged-automated-testing).
+- Switching selection is additive; never uninstall packages automatically.
+  After an interrupted install use the same plan/install/check sequence and
+  complete listed manual steps; inspect partial effects first. No rollback of
+  third-party installer effects is promised.
+
+The selective catalogue intentionally leaves the legacy mixed Brewfiles intact.
+Review shared declarations when changing either path; the selective fixture
+tests cover overlapping capabilities and machine policy, not live availability
+of every SDK or third-party cask. Fresh installation, repeat installation on
+Apple Silicon, and individual platform/device setup still require qualification.

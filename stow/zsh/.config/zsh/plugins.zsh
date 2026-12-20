@@ -12,8 +12,10 @@ _setup_fzf_git=${XDG_DATA_HOME:-$HOME/.local/share}/system-setup/fzf-git.sh
 
 # fzf-tab must start after compinit and fzf's Tab binding, but before
 # autosuggestions and syntax highlighting wrap the line editor widgets.
-[[ ! -r "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh" ]] || source "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh"
-[[ ! -r "$_setup_fzf_git" ]] || source "$_setup_fzf_git"
+if (( $+commands[fzf] )); then
+  [[ ! -r "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh" ]] || source "$_setup_brew/opt/fzf-tab/share/fzf-tab/fzf-tab.zsh"
+  [[ ! -r "$_setup_fzf_git" ]] || source "$_setup_fzf_git"
+fi
 [[ ! -r "$_setup_brew/share/zsh-you-should-use/you-should-use.plugin.zsh" ]] || source "$_setup_brew/share/zsh-you-should-use/you-should-use.plugin.zsh"
 [[ ! -r "$_setup_brew/share/zsh-autosuggestions/zsh-autosuggestions.zsh" ]] || source "$_setup_brew/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
 unset _setup_brew _setup_fzf_git

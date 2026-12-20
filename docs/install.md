@@ -1,0 +1,517 @@
+# Installation and recovery runbook
+
+**A repeatable Apple Silicon Mac development environment, with optional isolated AI coding agents.**
+
+This is the detailed reference for customization, the maintainer's legacy workstation workflow, recovery and optional isolated development. New users should start with the [short default setup](../README.md).
+
+[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Installation checklist](#0-before-erasing-an-existing-mac--mandatory) · [Daily workflow](../site/src/content/docs/getting-started/daily.md) · [Contributing](../CONTRIBUTING.md)
+
+## Choose your setup
+
+| Goal | Existing setup path |
+| --- | --- |
+| Native development | Curated developer persona and selected language toolchains |
+| Personal or work Mac | Choose the corresponding application profile; review its contents first |
+| AI coding in Linux | Optional Lima guest with explicit qualification and scoped credentials |
+| Desktop OS testing | Optional UTM; see [desktop VM testing](desktop-vms.md) |
+
+## Start here
+
+Designed for Apple Silicon macOS. Intel Macs, Linux hosts and Windows hosts are not qualified by this guide. Review [application choices](applications.md) and [development modes](development-modes.md) before installing. You do not need to erase your Mac. Back up existing settings and data before applying changes; on a work Mac obtain employer approval.
+
+After installing Xcode Command Line Tools, clone and inspect the setup:
+
+```sh
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
+cd ~/Developer/system-setup
+make help
+```
+
+The commands above assume the parent directory exists; create it with `mkdir -p ~/Developer` if needed. Review the checked-out revision and follow the full checklist below before executing installation targets. Do not run all targets blindly. Homebrew packages track upstream repositories, so this is repeatable provisioning rather than a byte-identical system image.
+
+The default development model is native Mac tools for people, with optional isolated Linux for autonomous agents. Isolation has explicit limits; read the [guest contract](../vm/SPEC.md) and qualify the guest before granting credentials. No agent subscription or VM is required to use the native setup.
+
+## Full installation and recovery checklist
+
+The following runbook preserves the detailed clean-Mac procedure, safety checks and advanced workflows. For an existing Mac, review each step and apply only the changes you need.
+
+## 0. Before erasing an existing Mac — mandatory
+
+**Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
+
+- [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
+- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s `~/Developer/Developer-vm` directory to a destination outside it (the rest of `~/Developer` is not shared). Managed-task archives cover managed checkouts only.
+- [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
+- [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
+- [ ] Follow [reset and recovery](reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
+
+Use only a reviewed, merged revision of this repository. Do not erase relying on an unmerged branch or green CI alone.
+
+## 1. Clean Mac prerequisites
+
+Complete Setup Assistant, install macOS updates, enable FileVault, and sign in to your password manager/account as needed. Open Apple's Terminal or Seyal after the host bundle installs it. Install Command Line Tools:
+
+```sh
+xcode-select --install
+```
+
+Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
+
+On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
+
+## 2. Install Mac tools and settings
+
+**Prefer the developer persona** for a new workstation. After cloning the
+repository and installing Apple Silicon Command Line Tools, run:
+
+```sh
+make profiles
+make plan PROFILE=personal PROFILES=fullstack
+make install PROFILE=personal PROFILES=fullstack
+eval "$(/opt/homebrew/bin/brew shellenv)"
+make check-profile PROFILE=personal PROFILES=fullstack
+```
+
+Choose a persona and personal/work policy; the persona already includes its
+recommended tools. No separate selections are required. The example installs
+a frontend and backend toolchain (Node, Python, HTTP and PostgreSQL clients),
+Seyal, Neovim and the curated Zsh tools. Omit `PROFILES` for the general
+developer baseline. Backend, mobile, systems, cloud, DevOps and data are also
+ready-made bundles. After reviewing the plan and existing configuration,
+activate the recommended settings in a new account:
+
+```sh
+make stow
+bash scripts/install_fzf_git.sh
+make macos-plan
+make macos
+```
+
+The plan prints the relevant dotfile command if you chose another editor.
+On macOS, Zsh configuration and its fzf-git helper are applied only when the
+account's configured login shell is Zsh (not merely the current process or
+`$SHELL`). Otherwise they are skipped; no login shell is changed. Only selected
+Stow packages prepare their directories and local overrides.
+Terminal/editor and stack overrides are advanced options; for example
+`make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"` omits those
+requests. Repeat the same options for install/check and use the plan's
+filtered configuration command (not the broad default Stow list). Mise
+manages Node, Go and Python; Rustup manages Rust. The general developer persona installs no language runtime or runtime manager by default; a language-specific persona or capability selects the appropriate tools. Skipping mise or rustup
+also omits that manager's runtime provisioning. Homebrew may install
+dependencies, and skipping never removes existing tools. The installer
+never replaces existing settings or uninstalls software. AI, containers and
+virtualization remain opt-in; Xcode and account/SDK onboarding are manual.
+The specialized `PROFILES=minimal` is for utility/service hosts, not the
+normal workstation default. See [selective profiles and examples](development-modes.md#selective-development-profiles).
+The complete legacy setup remains available below; do not run it in addition to the selective installer unless you intentionally want the broader tools.
+
+The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
+
+#### Legacy maintainer workstation workflow (optional)
+
+This older broad bundle reflects the maintainer's workstation. It is not required for new users or selective profiles. Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
+
+```sh
+mkdir -p ~/Developer
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
+cd ~/Developer/system-setup
+git rev-parse HEAD
+make bootstrap
+eval "$(/opt/homebrew/bin/brew shellenv)"
+make dotfiles
+make dev
+make personal
+make macos
+exec zsh -l
+```
+
+Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
+
+The setup checkout supplies Mac shell and application settings. Keep the trusted checkout outside `~/Developer/Developer-vm` if using shared Lima; `~/Developer/system-setup` is outside that share. The shell uses its linked checkout, so do not move it without relinking. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
+
+Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
+
+### Functional verification
+
+`make check-profile` confirms selected Homebrew package installation only.
+Repeat the same persona, capabilities, skips and policy used during install.
+In a new Seyal/Terminal window (or your chosen terminal), confirm the expected
+shell, prompt, directory navigation, Git and fuzzy search. If using Zsh:
+
+```sh
+zsh -ic 'git --version && fzf --version && alias gco'
+```
+
+Try Tab completion, a Git alias reminder and an fzf-git shortcut in a test
+repository. If using Neovim, run `nvim --headless -u NONE -i NONE '+quit'`
+to check the binary, then open Neovim normally and verify the reviewed
+LazyVim configuration and editor workflow separately (plugin bootstrap may
+download dependencies). Type into Seyal and check resize, input and paste.
+
+Check only the runtimes installed by your persona. Run the commands below
+from a trusted neutral directory, or use a reviewed project's pinned versions:
+
+```sh
+mise exec -- node -e 'console.log("node-ok")'
+mise exec -- python -c 'print("python-ok")'
+mise exec -- go version
+rustc --version
+cargo --version
+```
+
+For the full legacy native runtime bundle, `make dev-check` runs compile/run
+smoke tests for Rust, Node, Go and Python together. It is not the selective
+profile inventory check. Finish by building and testing your actual project;
+mobile SDKs, VM isolation and GUI behavior require separate qualification.
+
+### Optional desktop OS testing
+
+Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
+
+### Optional AI development toolkit
+
+See [AI toolkit](ai-toolkit.md) for the guest’s pinned Serena installation, optional documentation and memory MCP servers, and explicit project activation. No custom skills or background services are installed.
+
+### Curated macOS preferences
+
+Preview, then explicitly apply preferences as the intended logged-in user.
+Application installation never runs this step automatically.
+
+```sh
+make macos-plan
+make macos
+```
+
+The developer policy retains the repository's original opinionated
+workstation preferences. It is **not** a reset to Apple's factory defaults.
+
+| Curated developer setting | Default |
+|---|---|
+| Appearance | Light, no automatic switching, reduced desktop tinting |
+| Keyboard | Fast repeat (disables press-and-hold accents), full keyboard navigation |
+| Text input | Disable smart quotes/dashes, auto-capitalize, spelling correction and double-space period |
+| Trackpad | Tap to click, three-finger drag |
+| Finder | Extensions and warning, path/status bars, list/folders first, current-folder search, new windows in ~/Developer, mounted drives and servers visible |
+| External/network storage | No .DS_Store writes on USB/network stores |
+| Dock | Size 56, bottom, always visible, fast auto-hide timing, translucent hidden apps, no magnification, minimize into app, no recents, stable Spaces, process indicators; preserve pins and hot corners |
+| Screenshots | Clipboard, ~/Screenshots file fallback, no window shadow |
+| Save dialogs | Expanded dialogs, prefer local documents rather than defaulting to iCloud |
+| Window animations | Original legacy fast resize value, animations enabled (best effort) |
+| Activity Monitor/printing | Open window, CPU Dock icon, all processes sorted by CPU; quit printer queue when finished |
+| Battery | Legacy percentage preference; verify/enable the visible modern Menu Bar setting manually |
+
+Apple describes the user-facing [Finder extension settings](https://support.apple.com/guide/mac-help/mchlp2304/mac),
+[text substitutions](https://support.apple.com/guide/mac-help/mh35735/mac) and
+[Desktop & Dock settings](https://support.apple.com/guide/mac-help/mchlp1119/mac).
+Underlying preference keys are implementation details, not stable Apple APIs;
+verify the actual UI after applying. The script does not claim to enforce them
+on managed machines.
+
+The setup preview lists proposed commands. The terminal prints every successful
+actual preference write/deletion and directory action after apply, plus effective
+settings, preserved groups and the backup location. On failure it reports
+partial progress. Reapplying a value may not change an existing preference.
+Users do not need to choose options to get this curated setup. Repeat identical
+options with plan and apply if customization is needed:
+
+| Option | Effect |
+|---|---|
+| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only, other preferences preserved unless explicitly selected |
+| `MACOS_SKIP="appearance dock"` | Preserve selected groups, overriding all defaults and explicit flags |
+| `KEY_REPEAT=preserve` | Keep existing key repeat and accent entry (fast is the developer default) |
+| `TRACKPAD_GESTURES=0` | Preserve existing gestures (tap and three-finger drag are the developer default) |
+| `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
+| `DOCK_SIZE=48 DOCK_POSITION=left DOCK_AUTOHIDE=true` | Override the original geometry; each also accepts `preserve` |
+| `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
+| `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve (no screenshot writes) |
+| `SCREENSHOT_FOLDER=preserve` | Keep the existing file destination rather than the developer's ~/Screenshots fallback |
+| `SCREENSHOT_SHADOW=show` or `preserve` | Override the no-window-shadow developer default |
+| `RELOAD_UI=1` | Reload only affected Finder/Dock after changes; otherwise log out/in later if needed |
+
+Valid skip groups: `appearance finder text keyboard dock trackpad screenshots saving animations apps battery`.
+Use `MACOS_SKIP` to keep a personal group or override it manually in System
+Settings afterwards. Skips take precedence over explicit options.
+
+For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
+previews the mobile-oriented Dock with the selected installed editor and SDK app.
+For screenshots, `make macos-plan SCREENSHOT_TARGET=file` previews saving to
+`~/Screenshots`; `SCREENSHOT_FOLDER=preserve` retains an existing file location
+even with clipboard mode. `SCREENSHOT_TARGET=preserve` or `MACOS_SKIP=screenshots`
+leaves all screenshot preferences unchanged. This is our developer default, not Apple's factory
+default. Verify in Cmd+Shift+5 → Options → Clipboard; take a non-sensitive
+screenshot and paste it. If the setting is not respected on your macOS version,
+choose Clipboard in Screenshot Options manually, or hold Control with the
+screenshot shortcut (see [Apple's screenshot guide](https://support.apple.com/guide/mac-help/mh26782/mac)).
+The optional Dock uses the same profile resolver and honors `SKIP`; repeat
+your package selection when previewing it. It only pins installed known
+applications (Apple Terminal is the fallback for an existing terminal choice;
+manually pin another preferred terminal). Default Dock pins remain untouched.
+
+Before writes, the script exports affected preference domains into a private
+directory under `${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos` and records
+domains that did not exist. Backups must be valid property lists; a failed
+backup prevents preference writes. Only domains affected by the selected
+settings are backed up; if all groups are skipped, no settings backup or
+preference writes are needed. Retain
+this local backup (do not commit or share it); to recover, prefer changing only
+the affected settings in System Settings, or inspect and explicitly run
+`defaults import DOMAIN PATH_TO_BACKUP_PLIST` for a saved domain. Importing an
+entire domain can overwrite preferences changed since backup. Also, importing
+a backup alone can retain keys that were absent before setup. Compare the
+affected keys from the original preview against the saved plist (inspect with
+`plutil -p PATH_TO_BACKUP_PLIST`) and the current `defaults read DOMAIN`.
+For a key confirmed absent in the backup and introduced by setup, explicitly
+run `defaults delete DOMAIN KEY` to restore the original absence. For a
+previously absent domain (recorded in `absent-domains.txt`), review and remove
+only the specific newly created keys, not the entire domain. Verify the
+restored values and UI. Do not delete unrelated preferences or overwrite a
+newer personal change without review.
+An interrupted apply may be partial. Close System Settings manually before apply.
+The original ~/Developer and ~/Screenshots directories are created only for
+selected settings; recovery does not delete directories or their contents.
+No application removal, privilege grants, forced UI restart, power policy or
+personal account/security changes occur by default. The original Library
+visibility filesystem flag and host-specific (ByHost) battery/Photos toggles
+remain manual: ordinary user preference backups do not qualify their recovery.
+`make touchid` remains a separate optional privileged action.
+
+### Manual macOS checklist
+
+- [ ] Appearance: developer defaults to Light; use the appearance skip or System Settings to choose dark/auto and display/accessibility text size.
+- [ ] Network → [Firewall](https://support.apple.com/guide/mac-help/mh11783/mac): enable as approved; review incoming exceptions.
+- [ ] Privacy & Security: [FileVault](https://support.apple.com/guide/mac-help/mh11785/mac) on with recovery access; keep Gatekeeper/SIP intact and review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only specific needs.
+- [ ] Lock Screen: require password immediately after sleep/screensaver; choose a practical idle timeout.
+- [ ] General → [Software Update](https://support.apple.com/guide/mac-help/mchla7037245/mac): enable automatic security/system data updates.
+- [ ] General → Sharing: turn off unused Remote Login, Screen Sharing, Remote Management and file sharing; retain explicitly needed access.
+- [ ] General → [Login Items & Extensions](https://support.apple.com/guide/mac-help/mtusr003/mac): review and keep only needed background items.
+- [ ] Spotlight clipboard history: optional and potentially exposes copied secrets; review retention, clear accidental secret copies, and follow employer policy.
+- [ ] Battery: choose charging behavior appropriate to the hardware and usage, using supported System Settings options.
+- [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
+- [ ] Menu Bar / Control Center: enable/verify battery percentage, Wi-Fi and essential items (modern battery toggle is manual).
+- [ ] Finder: show ~/Library manually if wanted (old setting, not covered by plist backups).
+- [ ] Image Capture: choose not to auto-open Photos for connected devices if wanted; current-host settings are manual.
+- [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).
+- [ ] Finder: add Developer, Documents, Downloads and (if used) Screenshots to Favorites.
+- [ ] Focus / Notifications: configure Development, Meetings and Personal as desired; retain urgent contacts and calendar reminders.
+- [ ] Spotlight search privacy: exclude only known disposable caches if necessary, not the entire home or Developer directory.
+- [ ] Browser: separate personal and development profiles; do not store agent credentials in personal browser profiles.
+
+### First launch checklist
+
+Only check applications actually selected. The personal application examples below refer to the optional legacy bundle.
+
+- [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
+- [ ] OrbStack (personal): complete initial setup and verify Docker access.
+- [ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
+- [ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.
+- [ ] Obsidian (personal): open or selectively restore your vault.
+- [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
+- [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
+
+Restore documents selectively rather than migrating old system settings wholesale. Xcode and Android Studio are needed only by relevant mobile workloads; host coding agents and additional clipboard managers remain optional.
+
+
+```sh
+brew --version
+mise --version
+git --version
+nvim --version | head -n 1
+make check PROFILE=personal
+```
+
+Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
+
+## 3. Git on Mac
+
+```sh
+make stow PACKAGES=ssh
+./scripts/git_setup.sh personal
+```
+
+Enter your name/email and choose a key passphrase. Register the displayed **public** key twice at https://github.com/settings/ssh/new (Authentication and Signing). Never upload the private key. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+
+```sh
+git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
+git whoami
+git fetch origin
+gh auth login --git-protocol ssh
+```
+
+Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](guide/git.html).
+
+## 4. Lima for Linux agents (optional)
+
+Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to the Mac’s `~/Developer/Developer-vm` directory only.
+
+```sh
+softwareupdate --install-rosetta --agree-to-license
+make vm
+devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
+devshell
+```
+
+Use `top`, `podman stats` and `df -h` in Linux for processes, containers and disk use; `btop` covers the Mac.
+
+Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
+
+```sh
+exit
+devqualify
+```
+
+Expected: `Guest acceptance passed`. Stop if it fails; use `devstatus` and `devctl logs` on Mac, never run guest commands with sudo. Close existing guest sessions before updating. Check [clipboard isolation](workflow-qualification.md#clipboard-isolation) before autonomous use: reads must be denied and writes must request approval. Basic manual copy is not evidence of that protection. Keep sensitive clipboard contents out of agent sessions until verified.
+
+### GitHub and agent sign-in
+
+Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for selected repositories only, Contents read/write and Pull requests read/write as needed, with an expiry. On Mac, repeat for each resource owner (personal account or approved organization):
+
+```sh
+devctl credentials setup OWNER
+devctl credentials list
+devshell
+```
+
+Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into seven-day, memory-only guest caches. Normal Mac reconnects and managed runs refresh them. The cache lifetime is independent of GitHub PAT expiry; it is lost on VM restart or cache-daemon exit. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
+
+Inside Linux:
+
+```sh
+git config --global user.name "Your Name"
+git config --global user.email "Your GitHub email"
+claude auth login
+codex login --device-auth
+DEVBOX_GITHUB_OWNER=OWNER gh auth status
+```
+
+Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
+
+### Remote control from your phone
+
+Guest Claude Code defaults to Remote Control at interactive session startup, subject to account and project policy. Open the Claude mobile app with the same account and select the connected session. Use `/remote-control` inside Claude if it is not connected.
+
+Guest Codex 0.174.0 defaults to remote control enabled in its managed daemon settings (`~/.codex/app-server-daemon/settings.json`). Existing explicit preferences are preserved. Provisioning does not start or restart the daemon or pair a phone. After ChatGPT login and with no active Codex work to interrupt, run:
+
+```sh
+codex remote-control start
+codex remote-control pair
+```
+
+Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Monitor VM-wide resources: daemon-owned work is not tied to any one checkout.
+
+[Codex 0.174.0 daemon lifecycle](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/README.md) · [Claude Remote Control](https://code.claude.com/docs/en/remote-control).
+
+### Codex first-login notice
+
+On Codex 0.174.0, `Running without the shared background server: GCP sign-in requires embedded mode` can appear during initial onboarding when no authentication is saved and the provider setup wizard is enabled. It is not a daemon failure or a requirement to use Google Cloud. Complete ChatGPT sign-in with `codex login --device-auth`, check `codex login status`, then launch plain `codex` and check `/status`. Do not disable the daemon merely to suppress this notice. If normal startup still fails after login, record the exact error and version. [Version-specific startup implementation](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/startup_orchestration.rs).
+
+### Renew expired credentials
+
+From a separate Mac terminal, refresh all enrolled owner caches without opening a guest shell, restarting agents or provisioning:
+
+```sh
+devctl credentials refresh                 # default: 7 days
+devctl credentials refresh --cache-hours 24 # optional: 1–720 hours for this refresh only
+```
+
+The next normal reconnect or managed run uses the seven-day default again. GitHub expiration and revocation still apply. The guest must be running and pass the usual security admission checks.
+
+| Symptom | Recovery |
+|---|---|
+| Guest GitHub cache expired (7 days by default), or VM restarted | Run `devctl credentials refresh` from a separate Mac terminal. Existing agents need not stop; no provisioning occurs. |
+| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devctl credentials refresh`. This replaces that owner's token and preserves other profiles. |
+| GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
+| Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
+| Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |
+
+Verify GitHub access inside Linux with `DEVBOX_GITHUB_OWNER=OWNER gh auth status` and `git fetch` in an authorized checkout. Replace OWNER with the actual resource owner. Never paste tokens into an agent prompt, remote URL or shell history. For a suspected compromise, revoke the token at GitHub first; stop affected tasks, clear guest caches with `devctl credentials clear` on Mac, replace the stored token, and re-enter. Clearing caches alone does not revoke tokens or remove them from Keychain, and cannot remove copies already held by running processes.
+
+## 5. Daily development
+
+### Development architecture
+
+```mermaid
+flowchart TD
+    M["Apple Silicon Mac · human development / Seyal"]
+    M -->|"devshell (default for autonomous agents)"| L["Isolated Linux VM"]
+    M -->|"native tools (on demand)"| N["Native Mac development"]
+    M -->|"provider sign-in (optional)"| C["Cloud development"]
+    L --> A["Claude Code / Codex · backend, web, infrastructure"]
+    A --> T["Rootless containers · Playwright + sandboxed Chrome · tests"]
+    N --> X["Xcode / Swift · iOS Simulator · XCTest · Safari"]
+    C --> Y["Claude / Codex cloud sessions · remote CI"]
+    T --> G["Git repositories and CI"]
+    X --> G
+    Y --> G
+```
+
+| Workload | Execution environment |
+|---|---|
+| Backend, web, infrastructure, autonomous coding | Isolated Linux guest |
+| Native macOS and iOS, Safari, Apple signing and physical devices | Native Mac, human-operated by default |
+| Android | Platform-appropriate SDK/emulator, installed when needed |
+| Remote tasks and CI | Optional cloud environment |
+
+Use native agents only for explicitly authorized trusted work; see [development modes](development-modes.md) for their weaker isolation. No automatic guest-to-host execution bridge, shared host secrets or universal testing service. The diagram shows choices, not additional mandatory installations.
+
+On Mac, `devshell` starts/reuses the guest. Inside Linux:
+
+```sh
+mkdir -p ~/Developer
+cd ~/Developer
+git clone https://github.com/OWNER/REPO.git
+cd REPO
+git switch -c feature/task-one
+claude
+```
+
+Or run `codex`. Herdr is provisioned in the Linux guest for persistent agent sessions; you can also run agents directly in the guest shell. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. Clone with plain Git (`git clone URL ~/Developer/my-project`), `cd` into it and run `claude` or `codex`. For parallel tasks add `/worktrees/` to `.git/info/exclude`, then use `git worktree add worktrees/TASK -b TASK`. Ordinary checkouts require their own backups: push branches, or copy files out with `devctl pull-file` and `devctl pull-dir`. See [clones and worktrees](../site/src/content/docs/ai-agents/workspaces.md). Use standard agent permissions first.
+
+For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
+
+```js
+// playwright.config.js — merge into existing project configuration
+module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: true } } };
+```
+
+No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](agent-workflow.md).
+
+### Import a Mac screenshot into Linux
+
+`devctl paste-image` explicitly imports the current Mac clipboard image into the running, admitted Lima guest and prints its guest path. Paste or attach that path in the guest agent. For explicit PNG bytes from another source, use `devctl paste-image --stdin-png`. This is a one-time manual import; there is no terminal-specific image paste relay or automatic clipboard sync.
+
+Only an explicitly requested PNG (up to 20 MiB) is written to the guest's private temporary image directory outside repositories. All processes using the guest agent account can read imported images. Remove sensitive images when finished; stale-image cleanup is best effort.
+
+## 6. Verify the restored setup
+
+- [ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.
+- [ ] Linux `devqualify` passes; repeat after controlled stop/start; Claude and Codex send a successful request; scoped Git fetch and disposable branch push work.
+- [ ] Guest image import, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
+- [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
+
+See [workflow qualification](workflow-qualification.md) and [disposable VM reliability validation](development-reliability.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
+
+## Experimental shared workspace (new guest only)
+
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration outside `~/Developer/Developer-vm`; do not move a linked checkout without relinking. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](shared-workspaces.md) for backup and recreation.
+
+## Copy files from Linux to the Mac
+
+From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Push branches with Git for anything else, including linked worktrees. See [shared workspace proposal](shared-workspaces.md).
+
+## 7. Maintenance and troubleshooting
+
+| Command (Mac) | Purpose |
+|---|---|
+| `devshell` | Enter Linux; reuse an admitted running guest or start a stopped one |
+| `devstatus` | VM readiness and storage |
+| `devctl logs` | Recent provisioning diagnostics |
+| `devqualify` | Security and tool smoke checks |
+| `devctl stop` | Stop after closing sessions |
+| `make health` | Read-only disk and worktree inventory |
+| `make guide` | Terminal learning exercises |
+
+After pulling reviewed changes, update only what changed and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](maintenance-recovery.md).
+
+## References
+
+[Operating guide](operating-guide.md) · [Development modes](development-modes.md) · [Isolation contract](../vm/SPEC.md) · [Dotfiles](../DOTFILES.md) · [Application choices](applications.md) · [Agent workflow](agent-workflow.md) · [Optional MCP tools](mcp.md)

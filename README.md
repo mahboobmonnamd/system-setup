@@ -1,346 +1,73 @@
 # system-setup
 
-**A repeatable Apple Silicon Mac development environment, with optional isolated AI coding agents.**
+**A curated development environment for Apple Silicon Macs.**
 
-Spend less time rebuilding your workstation and more time developing. Use the existing modular setup for native development, terminal tools and applications; add a Linux guest only if you need it.
+Get a productive terminal-first workstation with Seyal, Neovim, Git, Zsh,
+fuzzy search, shell shortcuts and sensible macOS settings. No need to choose
+every application yourself. Language-specific developer profiles, AI tools
+and virtual machines are available when you need them.
 
-[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Installation checklist](#0-before-erasing-an-existing-mac--mandatory) · [Daily workflow](site/src/content/docs/getting-started/daily.md) · [Contributing](CONTRIBUTING.md)
+[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Customize your setup](docs/development-modes.md#selective-development-profiles) · [Full setup and recovery guide](docs/install.md)
 
-## Choose your setup
+## Quick start
 
-| Goal | Existing setup path |
-| --- | --- |
-| Native development | Bootstrap, host configuration, dotfiles and native runtimes |
-| Personal or work Mac | Choose the corresponding application profile; review its contents first |
-| AI coding in Linux | Optional Lima guest with explicit qualification and scoped credentials |
-| Desktop OS testing | Optional UTM; see [desktop VM testing](docs/desktop-vms.md) |
+Use an Apple Silicon Mac with macOS up to date. No reset is required. Back up
+existing data and configuration before changing them. For a company Mac, use
+the [work profile guide](docs/development-modes.md#general-developer-onboarding)
+after obtaining employer approval.
 
-## Start here
+### 1. Prepare
 
-Designed for Apple Silicon macOS. Intel Macs, Linux hosts and Windows hosts are not qualified by this guide. Review [application choices](docs/applications.md) and [development modes](docs/development-modes.md) before installing. You do not need to erase your Mac. Back up existing settings and data before applying changes; on a work Mac obtain employer approval.
-
-After installing Xcode Command Line Tools, clone and inspect the setup:
-
-```sh
-git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
-cd ~/Developer/system-setup
-make help
-```
-
-The commands above assume the parent directory exists; create it with `mkdir -p ~/Developer` if needed. Review the checked-out revision and follow the full checklist below before executing installation targets. Do not run all targets blindly. Homebrew packages track upstream repositories, so this is repeatable provisioning rather than a byte-identical system image.
-
-The default development model is native Mac tools for people, with optional isolated Linux for autonomous agents. Isolation has explicit limits; read the [guest contract](vm/SPEC.md) and qualify the guest before granting credentials. No agent subscription or VM is required to use the native setup.
-
-## Full installation and recovery checklist
-
-The following runbook preserves the detailed clean-Mac procedure, safety checks and advanced workflows. For an existing Mac, review each step and apply only the changes you need.
-
-## 0. Before erasing an existing Mac — mandatory
-
-**Do not erase until you have verified a real backup and restore.** This repository installs tools and settings, not your files, credentials or databases.
-
-- [ ] Record the reviewed setup commit, personal/work profile and any local-only configuration. Check the setup checkout itself for dirty, ignored and untracked files.
-- [ ] Save all host AND guest repositories, unpushed commits, worktrees, stashes and untracked/ignored files. Push what you can; back up the rest. In isolated mode, guest `~/Developer` lives on the VM disk. In shared mode, back up the Mac’s `~/Developer/Developer-vm` directory to a destination outside it (the rest of `~/Developer` is not shared). Managed-task archives cover managed checkouts only.
-- [ ] Export databases and container volumes, documents, Obsidian vaults and other application data to an encrypted external backup. Verify an actual restore to another location.
-- [ ] Verify access from another device to Apple Account, GitHub, password manager, MFA/recovery codes, Claude and ChatGPT. Keep backup passwords and required signing identities independently recoverable; revoke/reissue lost agent credentials.
-- [ ] Follow [reset and recovery](docs/reset.md), including guest export and restore verification. Keep the backup disconnected during installation.
-
-Use only a reviewed, merged revision of this repository. Do not erase relying on an unmerged branch or green CI alone.
-
-## 1. Clean Mac prerequisites
-
-Complete Setup Assistant, install macOS updates, enable FileVault, and sign in to your password manager/account as needed. Open Apple's Terminal or Seyal after the host bundle installs it. Install Command Line Tools:
+Open Terminal, install Apple's Command Line Tools, and wait for it to finish.
 
 ```sh
 xcode-select --install
 ```
 
-Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
+### 2. Install
 
-On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
-
-## 2. Install Mac tools and settings
-
-The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
-
-Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
+Run each command in order, stopping on errors. Inspect the reviewed revision
+and the installation plan before applying it. The default uses the named
+trusted [Seyal cask](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb);
+Gatekeeper remains enabled.
 
 ```sh
 mkdir -p ~/Developer
 git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
 cd ~/Developer/system-setup
-git rev-parse HEAD
-make bootstrap
+make plan PROFILE=personal
+make install PROFILE=personal
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make dotfiles
-make dev
-make personal
+```
+
+### 3. Configure and finish
+
+On a fresh user account, apply the curated shell and macOS settings. On an
+existing account, keep personal configuration and resolve any Stow conflicts
+before linking. Preview the macOS changes before applying them.
+
+```sh
+make stow
+bash scripts/install_fzf_git.sh
+make macos-plan
 make macos
-exec zsh -l
+make check-profile PROFILE=personal
 ```
 
-Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
-
-The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. The shell uses its linked checkout. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
-
-Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](docs/development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
-
-### Optional desktop OS testing
-
-Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](docs/desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
-
-### Optional AI development toolkit
-
-See [AI toolkit](docs/ai-toolkit.md) for the guest’s pinned Serena installation, optional documentation and memory MCP servers, and explicit project activation. No custom skills or background services are installed.
-
-### Optional Mac preferences
-
-Run after installing your chosen application profile. The default `make macos` preserves pinned Dock apps. Choose the options you want:
-
-| Command | Effect |
-|---|---|
-| `CURATED_DOCK=1 make macos` | Replace pinned apps with Apps (Launchpad on older macOS), Safari, Seyal, Brave and Obsidian where installed; back up existing Dock settings |
-| `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
-| `CURATED_DOCK=1 HOT_CORNERS=1 make macos` | Apply both options |
-| `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true make macos` | Example custom Dock appearance; defaults are size 56, bottom, no autohide |
-| `SCREENSHOT_TARGET=file make macos` | Save screenshots to ~/Screenshots instead of clipboard; verify in Screenshot Options |
-| `make touchid` | Optional Touch ID for sudo |
-
-These commands rerun general macOS preferences; no applications are uninstalled. Log out and back in if necessary.
-
-### Manual macOS checklist
-
-- [ ] Appearance: Light, not Auto; adjust display/accessibility text size.
-- [ ] Network → Firewall: turn on; review incoming exceptions.
-- [ ] Privacy & Security: FileVault on; review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only for specific needs.
-- [ ] Lock Screen: require password immediately after sleep/screensaver; choose a practical idle timeout.
-- [ ] General → Software Update: enable automatic security/system data updates.
-- [ ] General → Sharing: turn off Remote Login, Screen Sharing and other unneeded services.
-- [ ] General → Login Items & Extensions: keep only needed background items.
-- [ ] Spotlight: on personal Macs with Tahoe 26.1+, enable clipboard history and select 7 days. Clear history after accidental secret copies; work Macs follow employer policy. This does not change terminal clipboard permissions.
-- [ ] Battery: select 80% charge limit where supported (Apple Silicon, Tahoe 26.4+), otherwise optimized charging.
-- [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
-- [ ] Menu Bar / Control Center: verify battery percentage, Wi-Fi and essential items.
-- [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).
-- [ ] Finder: add Developer, Documents, Downloads and Screenshots to Favorites.
-- [ ] Focus / Notifications: configure Development, Meetings and Personal as desired; retain urgent contacts and calendar reminders.
-- [ ] Spotlight search privacy: exclude only known disposable caches if necessary, not the entire home or Developer directory.
-- [ ] Browser: separate personal and development profiles; do not store agent credentials in personal browser profiles.
-
-### First launch checklist
-
-- [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
-- [ ] OrbStack (personal): complete initial setup and verify Docker access.
-- [ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
-- [ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.
-- [ ] Obsidian (personal): open or selectively restore your vault.
-- [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
-- [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
-
-Restore documents selectively rather than migrating old system settings wholesale. Xcode, Android Studio, host coding agents and additional clipboard managers remain optional, not prerequisites.
-
-
-```sh
-brew --version
-mise --version
-git --version
-nvim --version | head -n 1
-make check PROFILE=personal
-```
-
-Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
-
-## 3. Git on Mac
-
-```sh
-make stow PACKAGES=ssh
-./scripts/git_setup.sh personal
-```
-
-Enter your name/email and choose a key passphrase. Register the displayed **public** key twice at https://github.com/settings/ssh/new (Authentication and Signing). Never upload the private key. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
-
-```sh
-git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
-git whoami
-git fetch origin
-gh auth login --git-protocol ssh
-```
-
-Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](docs/guide/git.html).
-
-## 4. Lima for Linux agents (optional)
-
-Requires permission to run VMs and Rosetta. New guest sizes are chosen from the Mac’s CPU, RAM, and available storage. A 24 GiB Mac with a 1 TB SSD defaults to 12 GiB RAM and a 200 GiB disk when sufficient space is free. Run `./scripts/devctl sizing` first. Existing guests keep their size until explicitly resized while stopped. Linux agent accounts are separate from the Mac. Isolated mode keeps Mac projects, engine sockets and signing keys outside the VM. Shared mode gives the guest read/write access to the Mac’s `~/Developer/Developer-vm` directory only.
-
-```sh
-softwareupdate --install-rosetta --agree-to-license
-make vm
-devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
-devshell
-```
-
-Use `top`, `podman stats` and `df -h` in Linux for processes, containers and disk use; `btop` covers the Mac.
-
-Wait for `agent: running and ready`. Inside Linux check `whoami` (agent) and the DEVBOX prompt. Then exit back to Mac and qualify before enrolling credentials:
-
-```sh
-exit
-devqualify
-```
-
-Expected: `Guest acceptance passed`. Stop if it fails; use `devstatus` and `devctl logs` on Mac, never run guest commands with sudo. Close existing guest sessions before updating. Check [clipboard isolation](docs/workflow-qualification.md#clipboard-isolation) before autonomous use: reads must be denied and writes must request approval. Basic manual copy is not evidence of that protection. Keep sensitive clipboard contents out of agent sessions until verified.
-
-### GitHub and agent sign-in
-
-Create a [fine-grained GitHub token](https://github.com/settings/personal-access-tokens/new) for selected repositories only, Contents read/write and Pull requests read/write as needed, with an expiry. On Mac, repeat for each resource owner (personal account or approved organization):
-
-```sh
-devctl credentials setup OWNER
-devctl credentials list
-devshell
-```
-
-Replace OWNER with the actual owner. Tokens are stored in Mac Keychain and copied via stdin into seven-day, memory-only guest caches. Normal Mac reconnects and managed runs refresh them. The cache lifetime is independent of GitHub PAT expiry; it is lost on VM restart or cache-daemon exit. All processes sharing the guest agent account can access all enrolled tokens; this is one trust domain. Keep credentials limited. Existing single-token installs may use `devctl credentials migrate OWNER`; `devctl credentials clear` clears guest caches, not the Keychain.
-
-Inside Linux:
-
-```sh
-git config --global user.name "Your Name"
-git config --global user.email "Your GitHub email"
-claude auth login
-codex login --device-auth
-DEVBOX_GITHUB_OWNER=OWNER gh auth status
-```
-
-Enable device-code login in the provider account if required. Follow the browser authentication prompts yourself; do not share codes or tokens. Start `claude` and `codex` separately and send a harmless test prompt; check /model and /status where supported. Claude defaults to opusplan. Codex normal startup must work without --no-daemon. Review cloud GitHub App access separately.
-
-### Remote control from your phone
-
-Guest Claude Code defaults to Remote Control at interactive session startup, subject to account and project policy. Open the Claude mobile app with the same account and select the connected session. Use `/remote-control` inside Claude if it is not connected.
-
-Guest Codex 0.174.0 defaults to remote control enabled in its managed daemon settings (`~/.codex/app-server-daemon/settings.json`). Existing explicit preferences are preserved. Provisioning does not start or restart the daemon or pair a phone. After ChatGPT login and with no active Codex work to interrupt, run:
-
-```sh
-codex remote-control start
-codex remote-control pair
-```
-
-Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Monitor VM-wide resources: daemon-owned work is not tied to any one checkout.
-
-[Codex 0.174.0 daemon lifecycle](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/README.md) · [Claude Remote Control](https://code.claude.com/docs/en/remote-control).
-
-### Codex first-login notice
-
-On Codex 0.174.0, `Running without the shared background server: GCP sign-in requires embedded mode` can appear during initial onboarding when no authentication is saved and the provider setup wizard is enabled. It is not a daemon failure or a requirement to use Google Cloud. Complete ChatGPT sign-in with `codex login --device-auth`, check `codex login status`, then launch plain `codex` and check `/status`. Do not disable the daemon merely to suppress this notice. If normal startup still fails after login, record the exact error and version. [Version-specific startup implementation](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/startup_orchestration.rs).
-
-### Renew expired credentials
-
-From a separate Mac terminal, refresh all enrolled owner caches without opening a guest shell, restarting agents or provisioning:
-
-```sh
-devctl credentials refresh                 # default: 7 days
-devctl credentials refresh --cache-hours 24 # optional: 1–720 hours for this refresh only
-```
-
-The next normal reconnect or managed run uses the seven-day default again. GitHub expiration and revocation still apply. The guest must be running and pass the usual security admission checks.
-
-| Symptom | Recovery |
-|---|---|
-| Guest GitHub cache expired (7 days by default), or VM restarted | Run `devctl credentials refresh` from a separate Mac terminal. Existing agents need not stop; no provisioning occurs. |
-| GitHub token expired, revoked or replaced | Create a new scoped PAT on GitHub, run `devctl credentials setup OWNER` on Mac, then `devctl credentials refresh`. This replaces that owner's token and preserves other profiles. |
-| GitHub 403 or repository access denied | Check owner selection, repository permissions, organization approval and expiry; refreshing a cache cannot fix missing permissions. |
-| Claude login expired | Inside Linux run `claude auth login` and follow the sign-in prompts. |
-| Codex login expired | Inside Linux run `codex login --device-auth` and follow the prompts. |
-
-Verify GitHub access inside Linux with `DEVBOX_GITHUB_OWNER=OWNER gh auth status` and `git fetch` in an authorized checkout. Replace OWNER with the actual resource owner. Never paste tokens into an agent prompt, remote URL or shell history. For a suspected compromise, revoke the token at GitHub first; stop affected tasks, clear guest caches with `devctl credentials clear` on Mac, replace the stored token, and re-enter. Clearing caches alone does not revoke tokens or remove them from Keychain, and cannot remove copies already held by running processes.
-
-## 5. Daily development
-
-### Development architecture
-
-```mermaid
-flowchart TD
-    M["Apple Silicon Mac · human development / Seyal"]
-    M -->|"devshell (default for autonomous agents)"| L["Isolated Linux VM"]
-    M -->|"native tools (on demand)"| N["Native Mac development"]
-    M -->|"provider sign-in (optional)"| C["Cloud development"]
-    L --> A["Claude Code / Codex · backend, web, infrastructure"]
-    A --> T["Rootless containers · Playwright + sandboxed Chrome · tests"]
-    N --> X["Xcode / Swift · iOS Simulator · XCTest · Safari"]
-    C --> Y["Claude / Codex cloud sessions · remote CI"]
-    T --> G["Git repositories and CI"]
-    X --> G
-    Y --> G
-```
-
-| Workload | Execution environment |
-|---|---|
-| Backend, web, infrastructure, autonomous coding | Isolated Linux guest |
-| Native macOS and iOS, Safari, Apple signing and physical devices | Native Mac, human-operated by default |
-| Android | Platform-appropriate SDK/emulator, installed when needed |
-| Remote tasks and CI | Optional cloud environment |
-
-Use native agents only for explicitly authorized trusted work; see [development modes](docs/development-modes.md) for their weaker isolation. No automatic guest-to-host execution bridge, shared host secrets or universal testing service. The diagram shows choices, not additional mandatory installations.
-
-On Mac, `devshell` starts/reuses the guest. Inside Linux:
-
-```sh
-mkdir -p ~/Developer
-cd ~/Developer
-git clone https://github.com/OWNER/REPO.git
-cd REPO
-git switch -c feature/task-one
-claude
-```
-
-Or run `codex`. Herdr is provisioned in the Linux guest for persistent agent sessions; you can also run agents directly in the guest shell. Use separate worktrees for concurrent edits. Git selects credentials by repository URL; gh selects by --repo, origin or explicit DEVBOX_GITHUB_OWNER. Clone with plain Git (`git clone URL ~/Developer/my-project`), `cd` into it and run `claude` or `codex`. For parallel tasks add `/worktrees/` to `.git/info/exclude`, then use `git worktree add worktrees/TASK -b TASK`. Ordinary checkouts require their own backups: push branches, or copy files out with `devctl pull-file` and `devctl pull-dir`. See [clones and worktrees](site/src/content/docs/ai-agents/workspaces.md). Use standard agent permissions first.
-
-For project runtimes review mise configuration before trusting it. For web testing on Linux, install project-pinned Playwright dependencies and use system Chrome with sandboxing:
-
-```js
-// playwright.config.js — merge into existing project configuration
-module.exports = { use: { channel: "chrome", launchOptions: { chromiumSandbox: true } } };
-```
-
-No additional browser download is required for that channel. For macOS/iOS/Safari testing use native Mac tools (Xcode/Simulator when needed), not an automatic guest-to-host execution bridge. See [agent workflow](docs/agent-workflow.md).
-
-### Import a Mac screenshot into Linux
-
-`devctl paste-image` explicitly imports the current Mac clipboard image into the running, admitted Lima guest and prints its guest path. Paste or attach that path in the guest agent. For explicit PNG bytes from another source, use `devctl paste-image --stdin-png`. This is a one-time manual import; there is no terminal-specific image paste relay or automatic clipboard sync.
-
-Only an explicitly requested PNG (up to 20 MiB) is written to the guest's private temporary image directory outside repositories. All processes using the guest agent account can read imported images. Remove sensitive images when finished; stale-image cleanup is best effort.
-
-## 6. Verify the restored setup
-
-- [ ] Mac tools, light terminal, Git identity, private repository fetch and intended profile.
-- [ ] Linux `devqualify` passes; repeat after controlled stop/start; Claude and Codex send a successful request; scoped Git fetch and disposable branch push work.
-- [ ] Guest image import, editor Lazygit shortcut, project runtime and browser smoke; run project-specific tests when needed.
-- [ ] Restore personal files, vaults, unpublished source and required data; verify access; complete a new encrypted backup before retiring the old one.
-
-See [workflow qualification](docs/workflow-qualification.md) and [disposable VM reliability validation](docs/development-reliability.md) for detailed checks and recorded evidence. A green CI run does not replace these operator checks.
-
-## Experimental shared workspace (new guest only)
-
-After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](docs/shared-workspaces.md) for backup and recreation.
-
-## Copy files from Linux to the Mac
-
-From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.pdf ~/Developer/report.pdf` for one generated file, or `devctl pull-dir /home/agent/Developer/project ~/Developer/project.tgz` for an idle directory. Destinations must not exist. These commands never start or provision the guest, never push to Git, and never unpack an archive on the host. Push branches with Git for anything else, including linked worktrees. See [shared workspace proposal](docs/shared-workspaces.md).
-
-## 7. Maintenance and troubleshooting
-
-| Command (Mac) | Purpose |
-|---|---|
-| `devshell` | Enter Linux; reuse an admitted running guest or start a stopped one |
-| `devstatus` | VM readiness and storage |
-| `devctl logs` | Recent provisioning diagnostics |
-| `devqualify` | Security and tool smoke checks |
-| `devctl stop` | Stop after closing sessions |
-| `make health` | Read-only disk and worktree inventory |
-| `make guide` | Terminal learning exercises |
-
-After pulling reviewed changes, update only what changed and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](docs/maintenance-recovery.md).
-
-## References
-
-[Operating guide](docs/operating-guide.md) · [Development modes](docs/development-modes.md) · [Isolation contract](vm/SPEC.md) · [Dotfiles](DOTFILES.md) · [Application choices](docs/applications.md) · [Agent workflow](docs/agent-workflow.md) · [Optional MCP tools](docs/mcp.md)
+Zsh configuration is applied only when Zsh is your login shell. The settings
+summary lists every applied settings command and the backup location; screenshots default to the clipboard.
+`check-profile` checks package installation. [Verify functionality](docs/install.md#functional-verification)
+in a new terminal before relying on the setup.
+
+Open Seyal and start developing. [Configure Git identity](docs/install.md#3-git-on-mac)
+when you are ready to commit.
+
+## Make it yours
+
+The default is a general developer workstation. For web, backend, mobile,
+systems, cloud, DevOps or data work, use a ready-made [developer profile](docs/development-modes.md#selective-development-profiles).
+All customization, skipped tools, alternative editors, runtimes, optional
+AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
+Nothing requires an AI subscription or a VM.
+
+[Contributing](CONTRIBUTING.md)

@@ -1,65 +1,60 @@
 ---
 title: "Install your Mac"
-description: "Install the common workstation tools and the appropriate application profile."
+description: "Install the curated developer workstation on Apple Silicon."
 sidebar:
   order: 2
 ---
 
-**Runs on:** Mac. Use the native ARM64 Terminal.
+Use native Apple Silicon Terminal. No reset is required. Back up existing
+data and settings first; before erasing a Mac, verify a real restore with
+the [recovery runbook](../../reference/full/reset/). On a work Mac, obtain
+approval and use the [work profile](../../mac-setup/profiles/).
 
-:::caution[Before installation]
-A reset is destructive. First complete the [backup and recovery runbook](../../reference/full/reset/), including a real restore. Use only a reviewed, merged setup revision. On a work Mac, obtain approval for the applications and virtualization you intend to use.
-:::
+## 1. Prepare
 
-## 1. Prepare macOS
-
-Complete Setup Assistant, install OS updates, enable FileVault, then install Apple's Command Line Tools.
+Install Apple's Command Line Tools and wait for them to finish.
 
 ```sh
 xcode-select --install
 ```
 
-Wait for completion. Confirm `xcode-select -p` and `git --version`. On macOS 26+, review the unsigned LockMyKeyboard release and its explicit cask-trust instructions before bootstrap; never disable Gatekeeper globally.
+## 2. Install
 
-## 2. Install the common tools
-
-The host Brewfile trusts only the named Seyal cask from its third-party tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. This does not disable Gatekeeper.
-
-Use a fresh checkout, or reuse an existing one after inspecting local changes. Confirm the commit is the reviewed revision before running its scripts. Run each step successfully before proceeding; stop if any command fails. For private repositories, authenticate with a scoped credential or register an SSH key first. Never embed a token in a clone URL.
+Run each command in order; stop on errors. Inspect the reviewed revision
+and package plan before installing. The personal developer profile trusts
+only the named [Seyal cask](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb);
+Gatekeeper remains enabled.
 
 ```sh
 mkdir -p ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git ~/system-setup
-cd ~/system-setup
-git rev-parse HEAD
-make bootstrap
+git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
+cd ~/Developer/system-setup
+make plan PROFILE=personal
+make install PROFILE=personal
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make dotfiles
-make dev
 ```
 
-The setup checkout supplies linked Mac shell and application settings. Keep it outside `~/Developer` when that directory is shared with Lima.
+## 3. Configure and finish
 
-## 3. Choose one profile
-
-**Choose exactly one command**, according to your [approved profile](../../mac-setup/profiles/).
-
-| Profile | Command |
-|---|---|
-| Personal Mac | `make personal` |
-| Approved company Mac | `make work` |
-
-After your selected command succeeds:
+On a fresh account, apply the curated settings. Keep existing personal
+configuration and resolve Stow conflicts before linking; preview macOS
+preferences before applying them.
 
 ```sh
+make stow
+bash scripts/install_fzf_git.sh
+make macos-plan
 make macos
-exec zsh -l
+make check-profile PROFILE=personal
 ```
 
-## 4. Finish and verify
+Zsh files are linked only when your login shell is Zsh. The developer
+preferences default screenshots to the clipboard; the terminal lists every
+successful settings command, backup location and customization choices. `check-profile` checks installed packages;
+[verify functionality](../verify/) before relying on them.
 
-- Follow the [Mac settings and first-launch steps](../../mac-setup/settings/).
-- [Verify your setup](../verify/) and [configure Git](../../mac-setup/git/).
-- If you need an isolated Linux guest, [install it separately](../../development/lima/).
-
-See the [complete installation checklist](../../reference/full/install/) for prerequisites, all manual checks and optional steps.
+Open Seyal and [configure your Git identity](../../mac-setup/git/) when needed.
+[Specialized developer profiles](../../mac-setup/profiles/) and
+[macOS customization](../../mac-setup/settings/) are optional. See the
+[full installation and recovery reference](../../reference/full/install/)
+for advanced workflows.

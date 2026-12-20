@@ -1,0 +1,107 @@
+"""Exercise package-scoped preparation without changing the real account."""
+import os
+from pathlib import Path
+import stat
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class StowSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.home = self.root / "home with spaces"
+        self.home.mkdir()
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        for name, script in {
+            "uname": 'printf "%s\\n" Darwin',
+            "dscl": 'if [ "$LOGIN_SHELL" = unknown ]; then exit 1; fi; printf "UserShell: %s\\n" "$LOGIN_SHELL"',
+            "stow": 'printf "%s\\n" "$@" > "$STOW_LOG"',
+            "curl": 'echo "Unexpected download" >&2; exit 99',
+        }.items():
+            path = self.bin / name
+            path.write_text("#!/bin/sh\n" + script + "\n")
+            path.chmod(0o700)
+        self.log = self.root / "stow.log"
+        self.env = {**os.environ, "HOME": str(self.home), "PATH": str(self.bin) + ":/usr/bin:/bin",
+                    "LOGIN_SHELL": "/bin/zsh", "STOW_LOG": str(self.log), "SHELL": "/bin/bash"}
+
+    def run_stow(self, packages, shell="/bin/zsh", ok=True):
+        result = subprocess.run(["make", "stow", f"PACKAGES={packages}"], cwd=ROOT,
+                                env={**self.env, "LOGIN_SHELL": shell}, capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return result
+
+    def test_git_only_does_not_create_ssh_or_zsh(self):
+        self.run_stow("git")
+        self.assertTrue((self.home / ".config").is_dir())
+        self.assertFalse((self.home / ".ssh").exists())
+        self.assertFalse((self.home / ".config/zsh").exists())
+        self.assertEqual(self.log.read_text().splitlines()[-1], "git")
+
+    def test_git_only_preserves_existing_unrelated_paths(self):
+        ssh = self.home / ".ssh"
+        ssh.mkdir(mode=0o755)
+        local = ssh / "config.local"
+        local.write_text("ssh-local")
+        zsh = self.home / ".config/zsh"
+        zsh.mkdir(parents=True)
+        env = zsh / "env.local.zsh"
+        env.write_text("zsh-local")
+        before = local.stat().st_mtime_ns
+        self.run_stow("git")
+        self.assertEqual(stat.S_IMODE(ssh.stat().st_mode), 0o755)
+        self.assertEqual(local.stat().st_mtime_ns, before)
+        self.assertEqual(local.read_text(), "ssh-local")
+        self.assertEqual(env.read_text(), "zsh-local")
+
+    def test_zsh_uses_account_record_not_inherited_shell(self):
+        self.run_stow("zsh")
+        env = self.home / ".config/zsh/env.local.zsh"
+        self.assertTrue(env.exists())
+        env.write_text("local customization")
+        self.run_stow("zsh")
+        self.assertEqual(env.read_text(), "local customization")
+        self.assertFalse((self.home / ".ssh").exists())
+
+    def test_non_zsh_and_unknown_skip_only_zsh(self):
+        for shell in ("/bin/bash", "unknown"):
+            result = self.run_stow("zsh git", shell=shell)
+            self.assertIn("skipping Zsh setup", result.stdout + result.stderr)
+            self.assertFalse((self.home / ".config/zsh").exists())
+            self.assertEqual(self.log.read_text().splitlines()[-1], "git")
+            self.assertNotIn("zsh", self.log.read_text().splitlines())
+            # The separate shortcut installer must not write/download for a non-Zsh account.
+            result = subprocess.run(["bash", "scripts/install_fzf_git.sh"], cwd=ROOT,
+                                    env={**self.env, "LOGIN_SHELL": shell, "XDG_DATA_HOME": str(self.home / "data")},
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse((self.home / "data").exists())
+
+    def test_ssh_only_is_private_and_repeat_preserves_local_file(self):
+        self.run_stow("ssh")
+        ssh = self.home / ".ssh"
+        self.assertEqual(stat.S_IMODE(ssh.stat().st_mode), 0o700)
+        local = ssh / "config.local"
+        local.write_text("my overrides")
+        before = local.stat().st_mtime_ns
+        self.run_stow("ssh")
+        self.assertEqual(local.read_text(), "my overrides")
+        self.assertEqual(local.stat().st_mtime_ns, before)
+        self.assertFalse((self.home / ".config").exists())
+
+    def test_empty_unknown_and_all_skipped_do_not_prepare_anything(self):
+        self.run_stow("")
+        self.run_stow("zsh", shell="/bin/bash")
+        self.run_stow("git bogus", ok=False)
+        self.assertEqual(list(self.home.iterdir()), [])
+        self.assertFalse(self.log.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

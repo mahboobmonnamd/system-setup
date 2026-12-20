@@ -12,7 +12,7 @@ cd ~/Developer/YOUR_REPO
 git status -sb  # Run inside your project checkout
 ```
 
-From the setup checkout, run `make dev` and open a new Zsh shell, then `make dev-check`. This provisions and validates native Rust, Node, Go and Python defaults without Lima. Use a reviewed project-specific toolchain, then run the project's normal build and test commands. Existing defaults are preserved; project-specific dependencies are still the project's responsibility.
+From the setup checkout, choose the [developer profile](../../mac-setup/profiles/) for your workload; web includes Node, systems includes Rust, and fullstack includes Node and Python. Open a new Zsh shell after installation. Use a reviewed project-specific toolchain, then run the project's normal build and test commands. Existing defaults are preserved; project-specific dependencies are still the project's responsibility.
 
 Native macOS is the right environment for:
 

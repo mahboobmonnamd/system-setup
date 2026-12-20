@@ -42,8 +42,13 @@ export FZF_ALT_C_OPTS="
 "
 
 # fzf-tab: use the same look for tab completion; preview dirs when cd-ing
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --color=always --icons $realpath'
-zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza --color=always --icons $realpath'
+if [[ $OSTYPE == darwin* ]] && (( ! $+commands[eza] )); then
+  zstyle ':fzf-tab:complete:cd:*' fzf-preview 'ls -la -- "$realpath"'
+  zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'ls -la -- "$realpath"'
+else
+  zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --color=always --icons $realpath'
+  zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza --color=always --icons $realpath'
+fi
 
 # Mac previews retain bounded output and the light palette without running a
 # second process until the picker is opened.

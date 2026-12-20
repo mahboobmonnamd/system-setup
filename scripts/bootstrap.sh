@@ -2,8 +2,11 @@
 # Install the core Apple Silicon host shared by every development mode.
 set -euo pipefail
 
-if [[ $# != 0 ]]; then
-  echo "Usage: scripts/bootstrap.sh" >&2
+prerequisites_only=0
+if [[ $# == 1 && $1 == --prerequisites-only ]]; then
+  prerequisites_only=1
+elif [[ $# != 0 ]]; then
+  echo "Usage: scripts/bootstrap.sh [--prerequisites-only]" >&2
   exit 2
 fi
 
@@ -40,6 +43,11 @@ fi
 if [[ ! -x "$BREW" ]]; then
   echo "Could not find native Homebrew at $BREW after installation." >&2
   exit 1
+fi
+
+if (( prerequisites_only )); then
+  info "Native prerequisites ready (no host applications installed)."
+  exit 0
 fi
 
 info "Host packages"

@@ -10,16 +10,41 @@ TO ?= local
 
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
+# Workload selection is distinct from the personal/work machine policy.
+PROFILES ?= developer
+CAPABILITIES ?=
+SKIP ?=
+MACOS_SKIP ?=
+DEV_TERMINAL ?= auto
+DEV_EDITOR ?= auto
+WORK_APPROVED ?= 0
+export PACKAGES PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP
+
+# Legacy install targets have independent Brewfiles. Refuse a skip they
+# cannot honor instead of silently installing the excluded tools.
+ifneq ($(strip $(SKIP)),)
+ifneq ($(filter bootstrap host brew sync shell-tools personal work vm dev utm dotfiles update add,$(MAKECMDGOALS)),)
+$(error SKIP is supported by plan/install/check-profile and curated Dock only; use the selective installer)
+endif
+endif
 
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
-	dotfiles stow unstow macos touchid guide add check utm \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health
+	dotfiles stow unstow macos macos-plan touchid guide add check utm \
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health profiles plan install check-profile
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, Seyal)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
 	@echo "make agent-sandbox  opt-in: merge the Claude Code sandbox policy into ~/.claude/settings.json"
 	@echo "make update       brew update + upgrade (review upgrades first)"
+	@echo ""
+	@echo "Selective setup (docs/development-modes.md)"
+	@echo "make profiles    list curated developer personas and advanced overrides"
+	@echo "make plan        PROFILE=personal PROFILES=fullstack (read-only; no capabilities required)"
+	@echo "make install     same selection as plan; does not link dotfiles or start services"
+	@echo "                 SKIP='atuin flutter' (omit requests, no removal)"
+	@echo "                 DEV_TERMINAL=auto|seyal|existing DEV_EDITOR=auto|neovim|vscode|existing"
+	@echo "make check-profile  check selected Homebrew packages (read-only)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
@@ -41,13 +66,21 @@ help:
 	@echo "make unstow       remove those symlinks"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
-	@echo "make macos        apply macOS defaults (keyboard/Finder/Dock) — run yourself"
+	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
+	@echo "make macos        back up and apply selected user preferences — run yourself"
+	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo "make obsidian-sync            back up the notes vault now"
 	@echo "make obsidian-sync-install    enable hourly vault backup"
 	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
 	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
+
+profiles:
+	@python3 -B scripts/profiles.py profiles
+
+plan install check-profile:
+	@python3 -B scripts/profiles.py $@
 
 agent-sandbox:
 	python3 scripts/agent_sandbox.py
@@ -82,26 +115,9 @@ utm:
 
 dotfiles: shell-tools stow
 
-# --restow = re-link (safe to run repeatedly; picks up new files)
-# --target  = where the symlinks land; --dir = where the packages live
-# Pre-creating ~/.ssh (700) stops stow from symlinking the whole directory
-# into the repo — only the config file inside it gets linked.
-# Touch config.local so `Include ~/.ssh/config.local` always resolves.
+# Prepare/link only the selected packages; Zsh requires a Zsh login shell on Mac.
 stow:
-	@mkdir -p $(HOME)/.config $(HOME)/.config/zsh $(HOME)/.ssh && chmod 700 $(HOME)/.ssh
-	@touch $(HOME)/.ssh/config.local
-	@# Seed machine-local env overrides (gitignored) from the example once
-	@if [ ! -f $(HOME)/.config/zsh/env.local.zsh ]; then \
-		cp stow/zsh/.config/zsh/env.local.zsh.example $(HOME)/.config/zsh/env.local.zsh; \
-	fi
-	@# OrbStack (make personal) may write a real ~/.ssh/config
-	@# before stow runs. This package owns that path — back up and replace.
-	@if [ -n "$(filter ssh,$(PACKAGES))" ] && [ -e $(HOME)/.ssh/config ] && [ ! -L $(HOME)/.ssh/config ]; then \
-		bak="$(HOME)/.ssh/config.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
-		mv $(HOME)/.ssh/config "$$bak"; \
-		echo "Moved existing ~/.ssh/config -> $$bak (merge into ~/.ssh/config.local if needed)"; \
-	fi
-	stow --dir=stow --target=$(HOME) --restow $(PACKAGES)
+	bash scripts/stow_dotfiles.sh
 
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)
@@ -120,6 +136,9 @@ host brew sync: bootstrap
 
 bootstrap:
 	/bin/bash -p scripts/bootstrap.sh
+
+macos-plan:
+	bash scripts/macos.sh --plan
 
 macos:
 	bash scripts/macos.sh

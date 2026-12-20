@@ -5,30 +5,47 @@ sidebar:
   order: 3
 ---
 
-**Runs on:** Mac, in the setup checkout.
+After software selection, review and apply macOS preferences separately, in the
+intended non-root user session:
 
 ```sh
-make dotfiles
+make macos-plan
 make macos
 ```
 
-The default macOS settings preserve pinned Dock apps. Optional choices include:
+The developer policy retains the original curated workstation preferences:
+light appearance, fast key repeat, tap-to-click and three-finger drag,
+developer-oriented Finder (~/Developer, extensions, list/folders first),
+56-point bottom Dock without recents, clipboard screenshots with
+~/Screenshots fallback and no window shadow, expanded local save dialogs,
+legacy fast resize, CPU-oriented Activity Monitor and battery percentage.
+These are our defaults, not Apple's factory defaults. Pinned apps and hot
+corners remain opt-in. The basic policy preserves everything except the
+minimal Finder preferences and explicit options.
 
-| Command | Effect |
+| Choice | Example for preview; repeat with `make macos` to apply |
 |---|---|
-| `CURATED_DOCK=1 make macos` | Pin Apps (or Launchpad), Safari, Seyal, Brave and Obsidian where installed; backs up existing Dock settings |
-| `HOT_CORNERS=1 make macos` | Shift + bottom-right corner shows Desktop |
-| `SCREENSHOT_TARGET=file make macos` | Save screenshots to the Screenshots directory |
-| `make touchid` | Optional Touch ID for sudo |
+| Basic Finder only | `MACOS_SETTINGS=basic make macos-plan` |
+| Preserve selected groups | `make macos-plan MACOS_SKIP="appearance dock"` |
+| Preserve key repeat and accent entry | `KEY_REPEAT=preserve make macos-plan` |
+| Preserve trackpad gestures | `TRACKPAD_GESTURES=0 make macos-plan` |
+| Override Dock size or position | `make macos-plan DOCK_SIZE=48 DOCK_POSITION=left` |
+| Curated Dock | `CURATED_DOCK=1 make macos-plan` |
+| Screenshot folder | `SCREENSHOT_FOLDER=preserve make macos-plan` |
+| Screenshot shadows | `SCREENSHOT_SHADOW=show make macos-plan` |
+| Screenshot destination | `SCREENSHOT_TARGET=file make macos-plan` or `SCREENSHOT_TARGET=preserve make macos-plan` |
 
-## Manual checks
-
-- Turn on the firewall and FileVault; review sharing, security updates, login items and application permissions.
-- Choose Light appearance and check terminal readability.
-- Configure the supported battery charging limit and screenshot destination.
-- Launch Seyal and Neovim once; set up approved container and personal apps as applicable.
-- For Loop, grant Accessibility manually and choose non-conflicting shortcuts.
-
-Complete the [full manual macOS and first-launch checklist](../../reference/full/install/#manual-macos-checklist) and consult the [dotfiles and configuration reference](../../reference/full/dotfiles/).
-
-Reload Zsh after shell changes. Review your existing personal settings before replacing them.
+The terminal prints every successful applied command, preserved groups, the
+backup path and customization guidance. Verify clipboard behavior in
+Cmd+Shift+5 → Options. Skip groups: appearance, finder, text, keyboard, dock,
+trackpad, screenshots, saving, animations, apps and battery. The optional
+curated Dock honors the same profile and `SKIP` selection and only replaces
+pins when explicitly requested. The original Library visibility flag and
+host-specific battery/Photos settings remain manual. Affected preference domains are backed up
+privately and checked for valid property lists before writes. A backup
+failure stops apply. Security settings, sharing, login items and application
+permissions remain manual; do not disable OS protections to improve performance.
+See the [curated preferences and recovery guide](../../reference/full/install/#curated-macos-preferences)
+and [manual macOS checklist](../../reference/full/install/#manual-macos-checklist).
+Keys vary with macOS version; verify the real UI. Touch ID for sudo remains a
+separate explicit action.

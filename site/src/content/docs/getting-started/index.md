@@ -20,7 +20,7 @@ Do not erase the Mac based on a green CI run or a successful Git push. Follow th
 
 ## Your next steps
 
-1. [Install](install/) the common Mac tools and choose a personal or work profile.
+1. [Install](install/) the curated Mac developer workstation.
 2. [Verify](verify/) your installation, then read the [daily workflow](daily/).
 3. Configure [Git and SSH](../mac-setup/git/).
 4. Explore [development](../development/) or [terminal tools](../tools/) as needed.

@@ -7,7 +7,7 @@ sidebar:
 
 **Runs on:** Mac or Linux independently.
 
-On the Mac, `make dev` installs mise (Node 24, stable Go and Python 3.13 user defaults), uv, Rustup (stable Rust, Cargo, Clippy and Rustfmt) and native build utilities. Existing user defaults are preserved. Open a new Zsh shell and run `make dev-check` for native compile/run smoke tests. The optional Linux guest provisions its own mise and tool binaries; install project runtimes separately. Review the project's mise configuration and lockfile before trusting it; never auto-trust every checkout.
+On the Mac, [developer profiles](../../mac-setup/profiles/) provision the selected runtimes through mise (Node 24, stable Go and Python 3.13 user defaults) and Rustup (stable Rust, Cargo, Clippy and Rustfmt). The general developer profile does not install language runtimes by default. Existing user defaults are preserved. Open a new Zsh shell and run the project's normal build and tests. The legacy `make dev` / `make dev-check` pair provisions and checks all four runtimes. The optional Linux guest provisions its own mise and tool binaries; install project runtimes separately. Review the project's mise configuration and lockfile before trusting it; never auto-trust every checkout.
 
 Inside the intended project:
 
