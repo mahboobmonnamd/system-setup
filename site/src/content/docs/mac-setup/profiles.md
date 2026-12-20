@@ -5,22 +5,7 @@ sidebar:
   order: 2
 ---
 
-Personal/work determines machine policy. Choose a developer persona
-independently. Each developer persona is a ready-made recommendation, not
-a list of tools for users to choose. The foundation includes Seyal on personal
-Macs (existing terminal on work Macs), Neovim and the curated Zsh toolset.
-
-| Persona | Recommended stack in addition to the foundation |
-|---|---|
-| developer | Terminal, editor, Git and Zsh foundation |
-| web | Node, project-managed frontend/testing tools |
-| backend | Python, uv, HTTP and PostgreSQL clients |
-| fullstack | Node and Python, HTTP and PostgreSQL clients |
-| mobile | Android Studio, Flutter, manual Xcode setup |
-| systems | Rust, C/C++, cmake, profiling |
-| cloud | IaC, AWS CLI, YAML |
-| devops | Kubernetes, Helm, shell and YAML tools |
-| data | Python, uv, DuckDB |
+Choose Personal, Work or Minimal, then any developer profiles (Web, Backend, Mobile, Cloud, DevOps, Data...). Each profile is a preset of tools from one catalogue; see [what each setup installs](../profile-contents/) for the tables.
 
 Profiles preselect tools; they never restrict you. Choose several at once and
 add or remove individual tools by category:

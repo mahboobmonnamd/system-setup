@@ -90,7 +90,7 @@ Choice: Obsidian over a folder of plain Markdown, with core plugins only (daily 
 
 Logseq was not chosen: its Markdown edition now receives only security and dependency fixes, and the main edition stores a database whose Markdown export loses properties ([announcement](https://logseq.io/p/e3YDyX5AYr)). Cloud-first tools keep the data with the vendor.
 
-Notes about people, performance and risks at work are the employer's data: keep them in a separate vault on approved storage, use only an employer-approved AI account on it, and never back it up with `make obsidian-sync`. The workspace design itself (structure, note types, templates, views, review rhythm, retention and AI workflow) is a separate piece of work.
+Notes about people, performance and risks at work are the employer's data: keep them in a separate vault on approved storage, use only an employer-approved AI account on it, and do not back it up to a personal account. The workspace design itself (structure, note types, templates, views, review rhythm, retention and AI workflow) is a separate piece of work.
 
 ## Earlier work profile
 

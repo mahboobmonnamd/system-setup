@@ -41,14 +41,20 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 
 ### 3. Choose and confirm
 
-`make setup` is interactive. It asks whether this is a personal or work Mac
-and which profiles you want (combine as many as you like), then lets you accept
-their recommended selection or customize the foundation parts and optional tools,
-grouped by category. The foundation is Seyal, Mise, curated Zsh, Git/SSH configuration
-and macOS developer preferences; all are preselected and all can be excluded.
+`make setup` is interactive and uses plain words and menu numbers, not internal
+names. It asks, in order: the machine setup (Personal, Work or Minimal), your
+developer profiles (Web, Backend, Mobile and so on), optional individual tools
+(choose several), then whether to set up your Git identity and SSH key and
+whether to apply the previewed macOS preferences (a separate confirmation). It
+ends with one summary and asks before installing anything. What each choice
+installs is listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
+Personal includes Seyal, Brave, Bitwarden and the developer foundation; Work
+omits them and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
+Lima, UTM, Claude Code and Codex are optional tools. Foundation parts and
+configuration can be changed under "advanced"; exclude parts in automation with
+`SKIP='mise macos'`. Homebrew and GNU Stow are installed automatically.
 
-It then prints the complete plan (packages, configuration links and macOS
-preferences) and changes nothing until you confirm. Existing files are never
+Nothing is installed until you confirm the summary (`make plan` shows the full plan). Existing files are never
 replaced; a conflict stops only that configuration and is reported. macOS
 preferences are previewed and applied only with your explicit consent. Git
 identity, SSH key and signing setup is offered at the end.

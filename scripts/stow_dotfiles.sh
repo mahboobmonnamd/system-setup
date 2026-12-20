@@ -11,6 +11,10 @@ if [[ -z ${requested[0]:-} ]]; then
   exit 0
 fi
 for package in "${requested[@]}"; do
+  if [[ $package == herdr && $(uname -s) == Darwin ]]; then
+    echo "The herdr package configures the Lima guest only; it is not linked on macOS." >&2
+    exit 2
+  fi
   if [[ ! $package =~ ^[a-zA-Z0-9_-]+$ || ! -d "$root/stow/$package" ]]; then
     echo "Unknown dotfile package: $package" >&2
     exit 2

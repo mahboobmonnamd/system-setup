@@ -31,7 +31,7 @@ endif
 
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos macos-plan touchid guide add check utm \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health profiles plan install check-profile \
+	health profiles plan install check-profile \
 	setup configure verify update
 
 help:
@@ -60,7 +60,6 @@ help:
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make vm           Lima, for the isolated agent guest"
 	@echo "make utm          optional desktop OS testing (docs/desktop-vms.md)"
-	@echo "Paperclip VM      bash scripts/paperclip-vm.sh create (opt-in; docs/paperclip.md)"
 	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
 	@echo ""
 	@echo "Optional host setup"
@@ -78,9 +77,6 @@ help:
 	@echo "make macos        back up and apply selected user preferences — run yourself"
 	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
-	@echo "make obsidian-sync            back up the notes vault now"
-	@echo "make obsidian-sync-install    enable hourly vault backup"
-	@echo "make obsidian-sync-uninstall  disable hourly vault backup"
 	@echo ""
 	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
 
@@ -158,15 +154,6 @@ health:
 
 guide:
 	open docs/guide/index.html
-
-obsidian-sync:
-	bash scripts/obsidian_vault_sync.sh
-
-obsidian-sync-install:
-	bash scripts/obsidian_sync_install.sh install
-
-obsidian-sync-uninstall:
-	bash scripts/obsidian_sync_install.sh uninstall
 
 # Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit

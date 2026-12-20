@@ -151,9 +151,9 @@ class ResolverTests(unittest.TestCase):
         # Catalogue intentionally selects a subset of legacy declarations, not arbitrary Ruby.
         mapping = {
             "minimal": ("", ("shell",)),
-            "developer": ("", ("host", "shell", "dev")),
-            "systems": ("", ("host", "shell", "dev")),
-            "devops": ("", ("host", "shell", "dev")),
+            "developer": ("", ("host", "shell", "dev", "personal")),
+            "systems": ("", ("host", "shell", "dev", "personal")),
+            "devops": ("", ("host", "shell", "dev", "personal")),
             "minimal:containers": ("containers", ("shell", "personal")),
             "minimal:lima": ("lima", ("shell", "vm")),
             "minimal:utm": ("utm", ("shell", "utm")),

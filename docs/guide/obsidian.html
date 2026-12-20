@@ -50,7 +50,7 @@
           </p>
           <div class="launch">
             <span class="launch-label">Try</span>
-            <code>obs</code> · <code>odaily</code> · <code>ocd</code> · <code>obsync</code>
+            <code>obs</code> · <code>odaily</code> · <code>ocd</code>
           </div>
         </header>
 
@@ -97,13 +97,10 @@
               <tr data-bind-row><td class="keys"><code>obs</code></td><td>Open the vault in Obsidian</td></tr>
               <tr data-bind-row><td class="keys"><code>odaily</code></td><td>Open today’s daily note (creates it if needed)</td></tr>
               <tr data-bind-row><td class="keys"><code>ocd</code></td><td>Jump into the vault folder (handy before starting an agent)</td></tr>
-              <tr data-bind-row><td class="keys"><code>obsync</code></td><td>Save and push the vault to GitHub now</td></tr>
-              <tr data-bind-row><td class="keys"><code>make obsidian-sync</code></td><td>Same backup, run from this repo</td></tr>
-              <tr data-bind-row><td class="keys"><code>make obsidian-sync-install</code></td><td>Turn on automatic hourly backup</td></tr>
             </tbody>
           </table>
-          <p class="tip"><strong>Personal vault only:</strong> <code>make obsidian-sync</code> (like <code>obsync</code> and the hourly backup) pushes to a private GitHub repository. Never point it at a work vault. Keep Obsidian’s Restricted mode on (no community plugins).</p>
-          <p class="tip">For a different vault or daily-note folder, set <code>OBSIDIAN_VAULT</code> and <code>OBSIDIAN_DAILY_DIR</code> in <code>~/.config/zsh/env.local.zsh</code>, then run <code>make obsidian-sync-install</code> again.</p>
+          <p class="tip">system-setup does not sync or back up the vault; use your own approved backup, and keep Obsidian’s Restricted mode on (no community plugins).</p>
+          <p class="tip">For a different vault or daily-note folder, set <code>OBSIDIAN_VAULT</code> and <code>OBSIDIAN_DAILY_DIR</code> in <code>~/.config/zsh/env.local.zsh</code>.</p>
         </section>
 
         <section>
@@ -113,10 +110,6 @@
               <strong>Start the day</strong>
               <p class="steps"><code>odaily</code> → write in today’s note.</p>
             </li>
-            <li>
-              <strong>Back up before you leave</strong>
-              <p class="steps">Run <code>obsync</code>, or let the hourly backup handle it.</p>
-            </li>
           </ol>
         </section>
 
@@ -124,7 +117,6 @@
           <h2 id="quick-checks">Quick checks</h2>
           <ul class="drills">
             <li><code>ocd</code> then <code>pwd</code> should show your vault.</li>
-            <li><code>make obsidian-sync</code> should either say nothing to commit or push cleanly.</li>
           </ul>
         </section>
       </div>

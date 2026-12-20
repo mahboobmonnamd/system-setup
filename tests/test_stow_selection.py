@@ -38,6 +38,12 @@ class StowSelectionTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
+    def test_herdr_is_guest_only_and_never_linked_on_macos(self):
+        result = self.run_stow("herdr", ok=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Lima guest only", result.stderr)
+        self.assertFalse(self.log.exists())
+
     def test_git_only_does_not_create_ssh_or_zsh(self):
         self.run_stow("git")
         self.assertTrue((self.home / ".config").is_dir())

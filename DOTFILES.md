@@ -32,7 +32,7 @@ It starts with a progressive path and points to each tool's built-in help.
 | `Ctrl-G b / h / f` | fzf-pick git branches / hashes / tracked, changed or untracked files into the command line (Mac) |
 | `git switch` + space, then Ctrl-G b | choose a branch; Enter inserts it, Enter again runs the command |
 | `gpr` / `gundo` | create PR with gh / soft-undo last commit(s) |
-| `obs` / `odaily` / `ocd` / `obsync` | open vault / today’s note / jump to vault / backup vault |
+| `obs` / `odaily` / `ocd` | open vault / today’s note / jump to vault |
 
 On macOS, `make shell-tools` installs Homebrew-managed shell plugins and a checksum-pinned [fzf-git.sh](https://github.com/junegunn/fzf-git.sh/tree/57ef995e245923ae05721e876c42100a1896ad6c) (MIT) script. Plugins and fzf-git are sourced locally; no plugin manager or plugin downloads at shell startup. Starship is retained; the Mac prompt avoids repeated host identity subprocesses. `make dotfiles` also links the configuration. Lima's existing package and shell setup is unchanged.
 
@@ -42,13 +42,12 @@ The shell also *trains* you: type a command that has an alias and
 ## Obsidian (personal)
 
 Your notes vault is a private git repository kept outside this tree, by default
-`~/Documents/Notes`. The app is installed by `make personal`. To use another
+`~/Documents/Notes`. The app is an optional tool (`make setup`). To use another
 vault or daily-note folder, export `OBSIDIAN_VAULT` and `OBSIDIAN_DAILY_DIR` in the
 ignored `~/.config/zsh/env.local.zsh` (see `env.local.zsh.example`).
 
-`make obsidian-sync` is for the personal vault only: it pushes to a private GitHub
-repository, so never point it at a work vault. Keep Obsidian's Restricted mode on
-(no community plugins).
+Keep Obsidian's Restricted mode on (no community plugins). system-setup does not
+sync or back up the vault; use your own approved backup.
 
 After `make stow`:
 
@@ -57,13 +56,8 @@ After `make stow`:
 | `obs` | Open the vault in Obsidian |
 | `odaily` | Open today’s daily note |
 | `ocd` | cd into the vault |
-| `obsync` | Commit and push the vault to GitHub |
 
-Turn on hourly backup with `make obsidian-sync-install`. It records the vault
-path set at install time, so install again after moving the vault. A sync agent
-installed by an earlier revision has another label and no recorded path: unload
-it, delete its plist from `~/Library/LaunchAgents`, then install again. Short
-cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
+Short cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
 
 ## Seyal and Herdr (host / guest)
 

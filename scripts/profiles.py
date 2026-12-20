@@ -20,6 +20,7 @@ APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "ia
                     "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
+DOCS_URL = "https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/"
 
 
 def catalogue():
@@ -105,7 +106,7 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         entry = data["profiles"][name]
         for child in entry.get("profiles", []):
             expand(child, active | {name})
-        modules.update(entry.get("tools", []))
+        modules.update(entry.get("tools", []) + entry.get(machine, []))
         selected.add(name)
 
     for name in profiles:
@@ -670,25 +671,73 @@ def confirm(prompt):
 
 
 def ask_names(prompt, valid, default=""):
+    """Names or their menu numbers (1-based, in the order of `valid`), each optionally prefixed + or -."""
+    order = list(valid)
     while True:
-        names = words(ask(prompt, default))
+        names = []
+        for token in words(ask(prompt, default)):
+            sign, body = (token[0], token[1:]) if token[0] in "+-" else ("", token)
+            names.append(sign + (order[int(body) - 1] if body.isdigit() and 0 < int(body) <= len(order) else body))
         bad = [n.lstrip("+-") for n in names if n.lstrip("+-") not in valid]
         if not bad:
             return names
         print(f"  Unknown: {', '.join(bad)}")
 
 
+def menu(items, selected=()):
+    for number, (name, text) in enumerate(items.items(), 1):
+        print(f"  {number:2}. [{'x' if name in selected else ' '}] {text}")
+
+
 def prompt_selection(data, sel, installed):
-    print("==> Machine policy")
-    while sel["machine"] not in ("personal", "work"):
-        sel["machine"] = ask("Is this a personal or a work Mac", sel["machine"] or "personal")
-    print("==> Developer profiles (combine freely; they preselect tools and never limit you)")
-    for name, info in data["profiles"].items():
-        print(f"  {name:10} {info['description']}")
-    sel["profiles"] = ask_names("Profiles", data["profiles"], " ".join(sel["profiles"]))
-    if ask("Accept the recommended selection for these profiles, or customize? (accept/customize)",
-           "accept").lower().startswith("a"):
-        return sel
+    print(f"What each choice installs: {DOCS_URL}")
+    print("==> 1. Machine setup")
+    machines = data["machines"]
+    current = "minimal" if sel["profiles"] == ["minimal"] else sel["machine"] or "personal"
+    for number, (name, text) in enumerate(machines.items(), 1):
+        print(f"  {number}. {name.capitalize():9} {text}")
+    choice = ask_names("Choose one", machines, current)[0]
+    if choice not in machines:
+        raise ValueError("Choose personal, work or minimal.")
+    if choice == "minimal":
+        sel["profiles"] = ["minimal"]
+        while sel["machine"] not in ("personal", "work"):
+            sel["machine"] = ask("Approval policy for optional tools: personal or work", "personal")
+    else:
+        sel["machine"] = choice
+        if sel["profiles"] == ["minimal"]:
+            sel["profiles"] = ["developer"]
+        print("==> 2. Developer profiles (choose any number; each adds to the developer foundation)")
+        profiles_ = {n: i["description"] for n, i in data["profiles"].items() if n != "minimal"}
+        menu({n: f"{data['profiles'][n]['title']:10} {text}" for n, text in profiles_.items()}, sel["profiles"])
+        chosen = ask_names("Profiles by number or name, Enter to keep", profiles_, " ".join(sel["profiles"]))
+        sel["profiles"] = [n.lstrip("+-") for n in chosen] or ["developer"]
+    plan = plan_from(data, sel, True)
+    print("==> 3. Optional tools ([x] is already included by your choices; Lima, UTM and the AI agents are optional)")
+    options = [name for names in data["categories"].values() for name in names]
+    number = 0
+    for category, names in data["categories"].items():
+        print(f" {category}")
+        for name in names:
+            number += 1
+            item = data["modules"][name]
+            print(f"  {number:2}. [{'x' if name in plan['modules'] else ' '}] {item['title']:28} {item['purpose']}")
+    for token in ask_names("Add by number or name (several allowed), -N removes, Enter for none", options):
+        name = token.lstrip("+-")
+        if token.startswith("-"):
+            sel["tools"] = [t for t in sel["tools"] if t != name]
+            if name in plan_from(data, sel, True)["modules"]:  # still in a profile preset: exclude it
+                sel["skip"].append(name)
+        else:
+            sel["skip"] = [t for t in sel["skip"] if t != name]
+            sel["tools"] = sorted(set(sel["tools"]) | {name})
+    sel["skip"] = sorted(set(sel["skip"]))
+    if confirm("Review foundation and configuration choices (advanced)"):
+        prompt_advanced(data, sel, installed)
+    return sel
+
+
+def prompt_advanced(data, sel, installed):
     print("==> Foundation (preselected; exclude what you do not want)")
     for name, text in data["foundation"].items():
         print(f"  {name:8} {text}")
@@ -696,21 +745,6 @@ def prompt_selection(data, sel, installed):
     excluded = ask_names("Exclude foundation components", data["foundation"], " ".join(
         t for t in sel["skip"] if t in data["foundation"]))
     sel["skip"] = kept + excluded
-    for category, items in data["categories"].items():
-        plan = plan_from(data, sel, True)
-        print(f"==> {category}")
-        for name, text in items.items():
-            mark = "x" if name in plan["modules"] else " "
-            print(f"  [{mark}] {name:16} {text}")
-        for token in ask_names("Add NAME or remove -NAME, Enter to keep", items):
-            name = token.lstrip("+-")
-            if token.startswith("-"):
-                sel["tools"] = [t for t in sel["tools"] if t != name]
-                if name in plan_from(data, sel, True)["modules"]:  # still in a profile preset: exclude it
-                    sel["skip"].append(name)
-            else:
-                sel["skip"] = [t for t in sel["skip"] if t != name]
-                sel["tools"] = sorted(set(sel["tools"]) | {name})
     plan = plan_from(data, sel, True, installed)
     print("==> Configurations (curated Stow packages; applied to tools you already have too)")
     for name, info in data["configs"].items():
@@ -724,7 +758,6 @@ def prompt_selection(data, sel, installed):
         else:
             sel["configs"] = sorted(set(sel["configs"]) | {name})
     sel["skip"] = sorted(set(sel["skip"]))
-    return sel
 
 
 # --- Setup steps after packages and configuration -----------------------------------------
@@ -745,27 +778,53 @@ def git_check(plan):
                           env=git_setup_env(plan)).returncode
 
 
-def identity_step(plan, interactive):
+def identity_consent(plan, interactive):
+    if "git" not in plan["configs"] or git_check(plan) == 0:
+        return False
+    return interactive and confirm(f"Set up your {plan['machine']} Git identity, SSH key and signing after installation")
+
+
+def identity_step(plan, consent):
     if "git" not in plan["configs"] or git_check(plan) == 0:
         return
-    if interactive and confirm(f"Set up your {plan['machine']} Git identity, SSH key and signing now"):
+    if consent:
         subprocess.run(["/bin/bash", str(ROOT / "scripts/git_setup.sh"), plan["machine"]],
                        env=git_setup_env(plan), check=True)
     else:
         print(f"Next: bash scripts/git_setup.sh {plan['machine']}  (Git identity, SSH key and signing)")
 
 
-def macos_step(plan, sel, interactive):
+def macos_consent(plan, sel, interactive):
+    """Preview the macOS preferences and ask separately whether to apply them after installation."""
+    if not plan["macos"] or not native_mac():
+        return False
+    subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
+    return confirm("Apply these macOS preferences after installation") if interactive else os.environ.get("MACOS_APPLY") == "1"
+
+
+def macos_step(plan, sel, consent):
     if not plan["macos"] or not native_mac():
         return
-    env = selection_env(sel)
-    script = str(ROOT / "scripts/macos.sh")
-    subprocess.run(["/bin/bash", script, "--plan"], env=env, check=True)
-    consent = confirm("Apply these macOS preferences now") if interactive else os.environ.get("MACOS_APPLY") == "1"
     if consent:
-        subprocess.run(["/bin/bash", script], env=env, check=True)
+        subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh")], env=selection_env(sel), check=True)
     else:
         print("macOS preferences not changed. Apply later with: make macos")
+
+
+def summary(data, plan, identity, macos, conflicts):
+    print("==> Summary")
+    print(f"Machine: {plan['machine'].capitalize()}   Profiles: {', '.join(data['profiles'][n]['title'] for n in plan['profiles'])}")
+    print("Software:", "; ".join(data["modules"][m]["title"] for m in plan["modules"]) or "(none)")
+    if plan["skip"]:
+        print("Left out:", " ".join(plan["skip"]))
+    if plan["manual"]:
+        print(f"Follow-up notes: {len(plan['manual'])} (run make plan to read them)")
+    print("Settings: configuration for", ", ".join(plan["configs"]) or "(none)")
+    print("  Git identity and SSH:", "set up after installation" if identity else "not now (bash scripts/git_setup.sh)")
+    print("  macOS preferences:", "applied after installation" if macos else "not changed")
+    for conflict in conflicts:
+        print("  BLOCKED:", conflict)
+    print(f"What each profile includes: {DOCS_URL}")
 
 
 def setup(data, environ):
@@ -783,10 +842,16 @@ def setup(data, environ):
         sel = prompt_selection(data, sel, installed)
     approved = approval()
     plan = plan_from(data, sel, approved, installed)
-    describe(plan, installed)
-    if plan["blockers"] or engine_conflicts(plan, installed):
+    identity = identity_consent(plan, interactive)
+    macos = macos_consent(plan, sel, interactive)
+    conflicts = plan["blockers"] + engine_conflicts(plan, installed)
+    if interactive:
+        summary(data, plan, identity, macos, conflicts)
+    else:
+        describe(plan, installed)
+    if conflicts:
         raise ValueError("Resolve the blocker above before applying.")
-    if interactive and not confirm("Apply this plan"):
+    if interactive and not confirm("Install this selection"):
         print("Nothing changed.")
         return
     print("Selection saved:", save_selection(sel))
@@ -794,8 +859,8 @@ def setup(data, environ):
     after = brew_inventory()
     plan = plan_from(data, sel, approved, after)
     run_configuration(plan, after)
-    identity_step(plan, interactive)
-    macos_step(plan, sel, interactive)
+    identity_step(plan, identity)
+    macos_step(plan, sel, macos)
     print("==> Done. Reapply any time with make setup; add tools with make setup ADD='aws mobile'; check with make verify.")
 
 

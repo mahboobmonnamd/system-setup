@@ -302,7 +302,8 @@ class SetupFlowTests(Home):
             patcher = patch.object(profiles, name, side_effect=lambda *a, _n=name, **k: self.order.append(_n))
             patcher.start()
             self.addCleanup(patcher.stop)
-        for name, value in (("brew_inventory", None), ("describe", ([], []))):
+        for name, value in (("brew_inventory", None), ("describe", ([], [])), ("identity_consent", False),
+                            ("macos_consent", False)):
             patcher = patch.object(profiles, name, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -346,23 +347,30 @@ class SetupFlowTests(Home):
         self.assertEqual(self.order.count("run_configuration"), 2)
         self.assertEqual(profiles.load_selection()["profiles"], ["backend"])
 
-    def test_interactive_choices_are_grouped_resolved_and_confirmed(self):
-        categories = len(self.data["categories"])
-        answers = ["work", "web backend", "customize", "mise macos", "-python"] + [""] * (categories - 1) + ["-nvim lazygit", "y"]
+    def test_interactive_choices_are_resolved_and_confirmed(self):
+        answers = ["work", "web backend", "-python go", "y", "mise macos", "-nvim lazygit", "y"]
         shown, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
-        self.assertEqual((saved["machine"], saved["profiles"]), ("work", ["backend", "web"]))
+        self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]), ("work", ["backend", "web"], ["go"]))
         self.assertEqual(saved["skip"], ["config:nvim", "macos", "mise", "python"])
         self.assertEqual(saved["configs"], ["lazygit"])
-        self.assertEqual(sum("Add NAME" in prompt for prompt in shown), categories + 1)
+        self.assertEqual(sum("Add by number" in prompt for prompt in shown), 1)
         self.assertEqual(self.order[0], "install")
 
-    def test_interactive_additions_extend_recommendations_and_removals_stick(self):
-        categories = len(self.data["categories"])
-        answers = ["personal", "backend", "customize", ""] + ["node go rust"] + [""] * (categories - 1) + ["", "y"]
-        _, patched = self.interactive(answers)
+    def test_menu_numbers_and_names_are_interchangeable(self):
+        with patch("builtins.input", return_value="2 -1 c"):
+            self.assertEqual(profiles.ask_names("x", {"a": 1, "b": 2, "c": 3}), ["-a", "b", "c"])
+        _, patched = self.interactive(["2", "2 3", "", "n", "y"])  # work; the 2nd and 3rd profiles
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        names = [n for n in self.data["profiles"] if n != "minimal"]
+        saved = profiles.load_selection()
+        self.assertEqual((saved["machine"], saved["profiles"]), ("work", names[1:3]))
+
+    def test_additions_extend_recommendations_and_removals_stick(self):
+        _, patched = self.interactive(["personal", "backend", "node go rust", "n", "y"])
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
@@ -370,24 +378,39 @@ class SetupFlowTests(Home):
         result = profiles.plan_from(self.data, saved, True)
         self.assertEqual(result["runtimes"], ["rust", "node", "go", "python"])  # python stays recommended
         # Removing a recommended tool, and one that was both added and recommended, sticks.
-        answers = ["", "customize", ""] + ["-python -rust"] + [""] * (categories - 1) + ["", "y"]
-        _, patched = self.interactive(answers)
+        _, patched = self.interactive(["", "", "-python -rust", "n", "y"])
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         result = profiles.plan_from(self.data, profiles.load_selection(), True)
         self.assertEqual(result["runtimes"], ["node", "go"])
 
-    def test_accepting_the_recommended_selection_skips_every_category(self):
-        shown, patched = self.interactive(["personal", "minimal", "", "y"])
+    def test_minimal_and_default_users_answer_four_questions(self):
+        shown, patched = self.interactive(["minimal", "personal", "", "", "y"])
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
         self.assertEqual((saved["profiles"], saved["tools"], saved["skip"], saved["configs"]), (["minimal"], [], [], []))
-        self.assertEqual(len(shown), 4)  # machine, profiles, accept/customize, confirm
-        self.assertEqual(self.order[0], "install")
+        self.assertEqual(len(shown), 5)  # machine, policy, tools, advanced, confirm
+        shown, patched = self.interactive(["personal", "", "", "", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        self.assertEqual(len(shown), 5)  # machine, profiles, tools, advanced, confirm
+        self.assertEqual(profiles.load_selection()["profiles"], ["developer"])
+
+    def test_summary_is_concise_and_links_the_profile_tables(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            profiles.summary(self.data, plan("backend", "lima"), True, False, [])
+        text = out.getvalue()
+        self.assertIn("Lima", text)
+        self.assertIn("Seyal terminal", text)
+        self.assertIn("Git identity and SSH: set up after installation", text)
+        self.assertIn("macOS preferences: not changed", text)
+        self.assertIn(profiles.DOCS_URL, text)
+        self.assertNotIn("brew:", text)
 
     def test_declining_the_plan_changes_nothing(self):
-        answers = ["personal", "", "", "n"]
+        answers = ["personal", "", "", "", "n"]
         _, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
@@ -497,19 +520,24 @@ class MacosConsentTests(Home):
             return MagicMock(returncode=0)
 
         with patch.object(profiles, "native_mac", return_value=True), patch.object(profiles.subprocess, "run", fake):
-            profiles.macos_step(plan(), sel, interactive=False)
+            self.assertFalse(profiles.macos_consent(plan(), sel, interactive=False))
             self.assertEqual(runs, [["--plan"]])
             runs.clear()
             with patch.dict(os.environ, {"MACOS_APPLY": "1"}):
-                profiles.macos_step(plan(), sel, interactive=False)
-            self.assertEqual(runs, [["--plan"], []])
-            runs.clear()
-            with patch("builtins.input", return_value="n"):
-                profiles.macos_step(plan(), sel, interactive=True)
+                self.assertTrue(profiles.macos_consent(plan(), sel, interactive=False))
             self.assertEqual(runs, [["--plan"]])
             runs.clear()
-            profiles.macos_step(plan("minimal"), sel, interactive=True)
-            profiles.macos_step(plan(skip="macos"), sel, interactive=True)
+            with patch("builtins.input", return_value="n"):
+                self.assertFalse(profiles.macos_consent(plan(), sel, interactive=True))
+            with patch("builtins.input", return_value="y"):
+                self.assertTrue(profiles.macos_consent(plan(), sel, interactive=True))
+            runs.clear()
+            profiles.macos_step(plan(), sel, True)
+            self.assertEqual(runs, [[]])
+            runs.clear()
+            profiles.macos_step(plan(), sel, False)
+            self.assertFalse(profiles.macos_consent(plan("minimal"), sel, interactive=True))
+            self.assertFalse(profiles.macos_consent(plan(skip="macos"), sel, interactive=True))
             self.assertEqual(runs, [])
 
 
@@ -713,3 +741,47 @@ class MakeInterfaceTests(Home):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopeTests(unittest.TestCase):
+    def test_removed_integrations_stay_removed(self):
+        for path in ("docs/paperclip.md", "scripts/paperclip-vm.sh", "scripts/obsidian_vault_sync.sh",
+                     "scripts/obsidian_sync_install.sh"):
+            self.assertFalse((ROOT / path).exists(), path)
+        makefile = (ROOT / "Makefile").read_text().lower()
+        self.assertNotIn("paperclip", makefile)
+        self.assertNotIn("obsidian-sync", makefile)
+        self.assertNotIn("obsync", (ROOT / "stow/zsh/.config/zsh/functions.zsh").read_text())
+
+    def test_profile_documentation_comes_from_the_catalogue(self):
+        spec = importlib.util.spec_from_file_location("prepare", ROOT / "site/scripts/prepare.py")
+        prepare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prepare)
+        with tempfile.TemporaryDirectory() as temp:
+            prepare.PROFILE_PAGE = Path(temp) / "page.md"
+            prepare.profile_contents()
+            page = prepare.PROFILE_PAGE.read_text()
+        data = profiles.catalogue()
+        for heading in ("Personal", "Work", "Minimal"):
+            self.assertIn(f"## {heading}\n", page)
+        for info in data["profiles"].values():
+            if info["title"] not in ("Developer", "Minimal"):
+                self.assertIn(f"### {info['title']}\n", page)
+        self.assertEqual(page.count("| Software / tool | Purpose |"), 3 + len(data["profiles"]) - 1)
+        work = page.split("## Work")[1].split("## Minimal")[0]
+        for agent in ("Claude Code", "Codex", "Lima", "UTM"):
+            self.assertNotIn(agent, work)
+            self.assertIn(f"| {agent} (optional) |", page)
+        self.assertNotIn("brew:", page)
+        self.assertIn("Seyal", page.split("## Work")[0])
+        self.assertTrue(profiles.DOCS_URL.endswith("/mac-setup/profile-contents/"))
+        self.assertEqual({m for m, i in data["modules"].items() if "title" not in i or "purpose" not in i}, set())
+
+    def test_personal_includes_a_browser_and_work_and_minimal_do_not(self):
+        personal = plan("developer")["packages"]
+        self.assertTrue({profiles.SEYAL, "cask:brave-browser", "cask:bitwarden"} <= set(personal))
+        self.assertFalse({"brew:lima", "cask:utm", "cask:claude-code", "cask:codex"} & set(personal))
+        work = plan("developer", machine="work")
+        self.assertFalse({"cask:brave-browser", "cask:claude-code", "cask:codex"} & set(work["packages"]))
+        self.assertEqual(work["blockers"], [])
+        self.assertFalse(set(plan("minimal")["packages"]) & {"cask:brave-browser", "cask:bitwarden"})
