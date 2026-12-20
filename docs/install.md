@@ -327,7 +327,7 @@ Substitute PROFILE=work as appropriate. The check is a read-only inventory, not 
 ./scripts/git_setup.sh personal
 ```
 
-The script links the managed SSH configuration directly (no GNU Stow or shell bundle required), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+The script links the managed SSH configuration through GNU Stow, included in the minimal profile, creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
 
 ```sh
 git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
