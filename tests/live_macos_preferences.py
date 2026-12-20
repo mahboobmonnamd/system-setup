@@ -3,30 +3,58 @@
 Never run on a personal Mac. No UI restart, personal data upload or guest VM.
 """
 import os
+import math
 from pathlib import Path
 import plistlib
+import shlex
 import stat
 import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+ALL_GROUPS = "appearance finder text keyboard dock trackpad screenshots saving animations apps battery"
 EXPECTED = {
     "NSGlobalDomain": {
+        "AppleInterfaceStyleSwitchesAutomatically": False, "AppleReduceDesktopTinting": True,
         "AppleShowAllExtensions": True, "NSAutomaticCapitalizationEnabled": False,
         "NSAutomaticQuoteSubstitutionEnabled": False, "NSAutomaticDashSubstitutionEnabled": False,
         "NSAutomaticSpellingCorrectionEnabled": False, "NSAutomaticPeriodSubstitutionEnabled": False,
-        "AppleKeyboardUIMode": 3,
+        "AppleKeyboardUIMode": 3, "ApplePressAndHoldEnabled": False, "KeyRepeat": 2,
+        "InitialKeyRepeat": 15, "com.apple.mouse.tapBehavior": 1,
+        "NSNavPanelExpandedStateForSaveMode": True, "NSNavPanelExpandedStateForSaveMode2": True,
+        "NSDocumentSaveNewDocumentsToCloud": False, "NSAutomaticWindowAnimationsEnabled": True,
+        "NSWindowResizeTime": 0.001,
     },
     "com.apple.finder": {
         "FXEnableExtensionChangeWarning": True, "ShowPathbar": True, "ShowStatusBar": True,
         "FXPreferredViewStyle": "Nlsv", "_FXSortFoldersFirst": True, "FXDefaultSearchScope": "SCcf",
+        "NewWindowTarget": "PfLo", "NewWindowTargetPath": f"file://{Path.home()}/Developer/",
+        "ShowExternalHardDrivesOnDesktop": True, "ShowRemovableMediaOnDesktop": True,
+        "ShowMountedServersOnDesktop": True,
     },
-    "com.apple.dock": {"show-recents": False, "mru-spaces": False, "show-process-indicators": True},
-    "com.apple.screencapture": {"target": "clipboard", "target-screenshot": "clipboard"},
+    "com.apple.desktopservices": {"DSDontWriteNetworkStores": True, "DSDontWriteUSBStores": True},
+    "com.apple.dock": {
+        "show-recents": False, "mru-spaces": False, "show-process-indicators": True,
+        "autohide-delay": 0.0, "autohide-time-modifier": 0.4, "showhidden": True,
+        "magnification": False, "minimize-to-application": True, "tilesize": 56,
+        "orientation": "bottom", "autohide": False,
+    },
+    "com.apple.driver.AppleBluetoothMultitouch.trackpad": {"Clicking": True, "TrackpadThreeFingerDrag": True},
+    "com.apple.AppleMultitouchTrackpad": {"TrackpadThreeFingerDrag": True},
+    "com.apple.screencapture": {
+        "target": "clipboard", "target-screenshot": "clipboard", "disable-shadow": True,
+        "location": str(Path.home() / "Screenshots"),
+    },
+    "com.apple.ActivityMonitor": {
+        "OpenMainWindow": True, "IconType": 5, "ShowCategory": 0,
+        "SortColumn": "CPUUsage", "SortDirection": 0,
+    },
+    "com.apple.print.PrintingPrefs": {"Quit When Finished": True},
+    "com.apple.menuextra.battery": {"ShowPercent": "YES"},
 }
 KEYS = {domain: set(values) for domain, values in EXPECTED.items()}
-KEYS["com.apple.screencapture"].add("location")
+KEYS["NSGlobalDomain"].add("AppleInterfaceStyle")
 
 
 def defaults(*args, check=True):
@@ -50,8 +78,10 @@ def managed():
 
 def restore(directory, domain, absent):
     if absent:
-        if snapshot(domain) is not None:
-            defaults("delete", domain)
+        # On the runner, just as for real user recovery, remove only introduced
+        # keys, not an entire previously absent domain.
+        for key in KEYS[domain] & (snapshot(domain) or {}).keys():
+            defaults("delete", domain, key)
     else:
         path = directory / f"{domain}.plist"
         saved = plistlib.loads(path.read_bytes())
@@ -87,7 +117,7 @@ def assert_same(before):
 
 def assert_domain_same(domain, actual, expected):
     mismatched = sorted(k for k in actual.keys() | expected.keys()
-                        if k not in actual or k not in expected or actual[k] != expected[k])
+                        if k not in actual or k not in expected or actual[k] != expected[k] or type(actual[k]) is not type(expected[k]))
     assert not mismatched, f"Managed preference mismatch: {domain}: {', '.join(mismatched)}"
 
 
@@ -104,15 +134,18 @@ def main():
         for d, data in original.items():
             if data is not None:
                 (originals / f"{d}.plist").write_bytes(plistlib.dumps(data))
-        original_managed = managed()
+        original_managed = {d: {k: v for k, v in (original[d] or {}).items() if k in KEYS[d]} for d in KEYS}
+        new_dirs = [Path.home() / name for name in ("Developer", "Screenshots")
+                    if not (Path.home() / name).exists()]
         state = root / "state"
         env = {**os.environ, "XDG_STATE_HOME": str(state)}
         # Explicit neutral fixture settings, not caller preferences.
         for var in ("MACOS_SETTINGS", "MACOS_SKIP", "SCREENSHOT_TARGET", "KEY_REPEAT", "HOT_CORNERS",
                     "TRACKPAD_GESTURES", "CURATED_DOCK", "DOCK_SIZE", "DOCK_POSITION", "DOCK_AUTOHIDE",
-                    "RELOAD_UI"):
+                    "RELOAD_UI", "SCREENSHOT_FOLDER", "SCREENSHOT_SHADOW"):
             env.pop(var, None)
         try:
+            defaults("write", "NSGlobalDomain", "AppleInterfaceStyle", "-string", "Dark")
             defaults("write", "com.apple.finder", "ShowPathbar", "-bool", "false")
             defaults("write", "com.apple.dock", "show-recents", "-bool", "true")
             defaults("write", "NSGlobalDomain", "NSAutomaticQuoteSubstitutionEnabled", "-bool", "true")
@@ -121,6 +154,7 @@ def main():
             sentinel = str(root / "original-screenshot-location")
             defaults("write", "com.apple.screencapture", "location", "-string", sentinel)
             before = managed()
+            before_domains = {d: snapshot(d) is not None for d in KEYS}
             preview = apply(env, preview=True)
             assert "Screenshot destination: clipboard" in preview
             assert_same(before)
@@ -129,18 +163,44 @@ def main():
             assert "Screenshot destination: clipboard" in result
             first, = backups(state)
             assert stat.S_IMODE(first.stat().st_mode) == 0o700
+            absent_file = first / "absent-domains.txt"
+            absent = set(absent_file.read_text().splitlines()) if absent_file.exists() else set()
+            assert absent == {d for d in KEYS if not before_domains[d]}
+            # Every managed key must be listed as a successful actual command.
+            report = result.split("==> All successful setup commands", 1)[1]
+            commands = [shlex.split(line.strip()) for line in report.splitlines()
+                        if line.strip().startswith("defaults ")]
+            assert {tuple(cmd[2:4]) for cmd in commands if cmd[1] == "write"} == {
+                (d, k) for d, values in EXPECTED.items() for k in values}
+            assert ["defaults", "delete", "NSGlobalDomain", "AppleInterfaceStyle"] in commands
             for domain, expected in EXPECTED.items():
-                saved = plistlib.loads((first / f"{domain}.plist").read_bytes())
-                assert {k: v for k, v in saved.items() if k in KEYS[domain]} == before[domain]
+                if domain in absent:
+                    assert not (first / f"{domain}.plist").exists()
+                    assert not before[domain]
+                else:
+                    saved = plistlib.loads((first / f"{domain}.plist").read_bytes())
+                    assert_domain_same(domain, {k: v for k, v in saved.items() if k in KEYS[domain]}, before[domain])
                 current = snapshot(domain)
                 for k, v in expected.items():
-                    assert current[k] == v and type(current[k]) is type(v), f"Unexpected value/type: {domain}/{k}"
+                    observed = current[k]
+                    matches = math.isclose(observed, v, rel_tol=1e-6) if isinstance(v, float) else observed == v
+                    assert matches and type(observed) is type(v), f"Unexpected value/type: {domain}/{k}"
             after = managed()
-            assert after["com.apple.screencapture"]["location"] == sentinel
+            assert "AppleInterfaceStyle" not in after["NSGlobalDomain"]
+            assert after["com.apple.screencapture"]["location"] == str(Path.home() / "Screenshots")
+            assert (Path.home() / "Screenshots").is_dir()
             apply(env)
             assert_same(after)
             assert len(backups(state)) == 2
-            print("PASS preview, actual preference application, private backups, repeat, clipboard and original file location")
+            print("PASS preview, all actual curated preference writes, deletion, summary, private backups and repeat")
+
+            # Override individual recommended values without altering the original file folder.
+            defaults("write", "com.apple.screencapture", "location", "-string", sentinel)
+            apply(env, "MACOS_SKIP=" + " ".join(group for group in ALL_GROUPS.split() if group != "screenshots"),
+                  "SCREENSHOT_FOLDER=preserve", "SCREENSHOT_SHADOW=show")
+            assert managed()["com.apple.screencapture"]["location"] == sentinel
+            assert managed()["com.apple.screencapture"]["disable-shadow"] is False
+            print("PASS clipboard file-folder and shadow overrides")
 
             # Seed contradictory values in each excluded group; verify they stay.
             defaults("write", "com.apple.dock", "show-recents", "-bool", "true")
@@ -154,7 +214,7 @@ def main():
             assert managed()["NSGlobalDomain"]["NSAutomaticQuoteSubstitutionEnabled"] is True
             before = managed()
             count = len(backups(state))
-            apply(env, "MACOS_SKIP=finder text keyboard dock trackpad screenshots")
+            apply(env, "MACOS_SKIP=" + ALL_GROUPS)
             assert_same(before)
             assert len(backups(state)) == count
             blocked = root / "not-a-directory"
@@ -165,11 +225,11 @@ def main():
 
             # Exercise the documented rollback on the first actual script backup.
             for domain in KEYS:
-                restore(first, domain, absent=False)
-            for domain in KEYS:
-                saved = plistlib.loads((first / f"{domain}.plist").read_bytes())
-                assert_domain_same(domain, managed()[domain],
-                                   {k: v for k, v in saved.items() if k in KEYS[domain]})
+                restore(first, domain, absent=domain in absent)
+            assert_same({
+                d: {} if d in absent else {k: v for k, v in
+                    plistlib.loads((first / f"{d}.plist").read_bytes()).items() if k in KEYS[d]}
+                for d in KEYS})
             print("PASS restore from the actual script backup")
         finally:
             errors = []
@@ -181,6 +241,9 @@ def main():
             if errors:
                 raise RuntimeError("Runner preference restore failed: " + "; ".join(errors))
             assert_same(original_managed)
+            for directory in new_dirs:
+                if directory.is_dir() and not directory.is_symlink() and not any(directory.iterdir()):
+                    directory.rmdir()
             print("PASS original runner preferences restored")
     print("Live defaults qualification passed; GUI semantics still require manual verification.")
 

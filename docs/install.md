@@ -182,13 +182,23 @@ make macos-plan
 make macos
 ```
 
-| Common developer setting | Reason |
+The developer policy retains the repository's original opinionated
+workstation preferences. It is **not** a reset to Apple's factory defaults.
+
+| Curated developer setting | Default |
 |---|---|
-| Show filename extensions; keep extension-change warning | Understand real file types and avoid accidental changes |
-| Finder path and status bars, list view, folders first, search current folder | Navigate projects more predictably |
-| Disable smart quotes/dashes, auto-capitalization, spelling correction and double-space period | Preserve literal code, commands and identifiers |
-| Keyboard navigation, stable Spaces ordering, hide recent Dock apps, show process indicators | Keyboard-first work and predictable window locations |
-| Screenshots to clipboard (preserve existing file-save location) | Paste screenshots directly into reviews, messages and editors |
+| Appearance | Light, no automatic switching, reduced desktop tinting |
+| Keyboard | Fast repeat (disables press-and-hold accents), full keyboard navigation |
+| Text input | Disable smart quotes/dashes, auto-capitalize, spelling correction and double-space period |
+| Trackpad | Tap to click, three-finger drag |
+| Finder | Extensions and warning, path/status bars, list/folders first, current-folder search, new windows in ~/Developer, mounted drives and servers visible |
+| External/network storage | No .DS_Store writes on USB/network stores |
+| Dock | Size 56, bottom, always visible, fast auto-hide timing, translucent hidden apps, no magnification, minimize into app, no recents, stable Spaces, process indicators; preserve pins and hot corners |
+| Screenshots | Clipboard, ~/Screenshots file fallback, no window shadow |
+| Save dialogs | Expanded dialogs, prefer local documents rather than defaulting to iCloud |
+| Window animations | Original legacy fast resize value, animations enabled (best effort) |
+| Activity Monitor/printing | Open window, CPU Dock icon, all processes sorted by CPU; quit printer queue when finished |
+| Battery | Legacy percentage preference; verify/enable the visible modern Menu Bar setting manually |
 
 Apple describes the user-facing [Finder extension settings](https://support.apple.com/guide/mac-help/mchlp2304/mac),
 [text substitutions](https://support.apple.com/guide/mac-help/mh35735/mac) and
@@ -197,28 +207,37 @@ Underlying preference keys are implementation details, not stable Apple APIs;
 verify the actual UI after applying. The script does not claim to enforce them
 on managed machines.
 
-Other personal preferences are preserved unless explicitly requested. The
-terminal prints the effective settings (including preserved groups) and a link
-to customization. Repeat identical
-options with plan and apply:
+The setup preview lists proposed commands. The terminal prints every successful
+actual preference write/deletion and directory action after apply, plus effective
+settings, preserved groups and the backup location. On failure it reports
+partial progress. Reapplying a value may not change an existing preference.
+Users do not need to choose options to get this curated setup. Repeat identical
+options with plan and apply if customization is needed:
 
 | Option | Effect |
 |---|---|
-| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only; keep text input, Dock and screenshot behavior |
-| `MACOS_SKIP="dock text"` | Preserve selected groups, overriding their defaults and explicit flags. Groups: finder, text, keyboard, dock, trackpad, screenshots |
-| `KEY_REPEAT=fast` | Fast repeat; disables press-and-hold accent entry, so opt in only if wanted |
-| `TRACKPAD_GESTURES=1` | Tap-to-click and three-finger drag; verify accessibility/gesture needs |
+| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only, other preferences preserved unless explicitly selected |
+| `MACOS_SKIP="appearance dock"` | Preserve selected groups, overriding all defaults and explicit flags |
+| `KEY_REPEAT=preserve` | Keep existing key repeat and accent entry (fast is the developer default) |
+| `TRACKPAD_GESTURES=0` | Preserve existing gestures (tap and three-finger drag are the developer default) |
 | `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
-| `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true` | Explicit Dock geometry; otherwise preserve current choices |
+| `DOCK_SIZE=48 DOCK_POSITION=left DOCK_AUTOHIDE=true` | Override the original geometry; each also accepts `preserve` |
 | `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
-| `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve. File mode uses ~/Screenshots; clipboard preserves any existing file location. Verify Screenshot Options. |
+| `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve (no screenshot writes) |
+| `SCREENSHOT_FOLDER=preserve` | Keep the existing file destination rather than the developer's ~/Screenshots fallback |
+| `SCREENSHOT_SHADOW=show` or `preserve` | Override the no-window-shadow developer default |
 | `RELOAD_UI=1` | Reload only affected Finder/Dock after changes; otherwise log out/in later if needed |
+
+Valid skip groups: `appearance finder text keyboard dock trackpad screenshots saving animations apps battery`.
+Use `MACOS_SKIP` to keep a personal group or override it manually in System
+Settings afterwards. Skips take precedence over explicit options.
 
 For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
 previews the mobile-oriented Dock with the selected installed editor and SDK app.
 For screenshots, `make macos-plan SCREENSHOT_TARGET=file` previews saving to
-`~/Screenshots`; `SCREENSHOT_TARGET=preserve` or `MACOS_SKIP=screenshots` leaves the
-destination unchanged. This is our developer default, not Apple's factory
+`~/Screenshots`; `SCREENSHOT_FOLDER=preserve` retains an existing file location
+even with clipboard mode. `SCREENSHOT_TARGET=preserve` or `MACOS_SKIP=screenshots`
+leaves all screenshot preferences unchanged. This is our developer default, not Apple's factory
 default. Verify in Cmd+Shift+5 → Options → Clipboard; take a non-sensitive
 screenshot and paste it. If the setting is not respected on your macOS version,
 choose Clipboard in Screenshot Options manually, or hold Control with the
@@ -248,13 +267,17 @@ only the specific newly created keys, not the entire domain. Verify the
 restored values and UI. Do not delete unrelated preferences or overwrite a
 newer personal change without review.
 An interrupted apply may be partial. Close System Settings manually before apply.
-No application removal, privilege grants, forced UI restart, appearance change,
-global animation speed changes, power policy or personal account changes occur
-by default. `make touchid` remains a separate optional privileged action.
+The original ~/Developer and ~/Screenshots directories are created only for
+selected settings; recovery does not delete directories or their contents.
+No application removal, privilege grants, forced UI restart, power policy or
+personal account/security changes occur by default. The original Library
+visibility filesystem flag and host-specific (ByHost) battery/Photos toggles
+remain manual: ordinary user preference backups do not qualify their recovery.
+`make touchid` remains a separate optional privileged action.
 
 ### Manual macOS checklist
 
-- [ ] Appearance: choose light/dark/auto and display/accessibility text size.
+- [ ] Appearance: developer defaults to Light; use the appearance skip or System Settings to choose dark/auto and display/accessibility text size.
 - [ ] Network → [Firewall](https://support.apple.com/guide/mac-help/mh11783/mac): enable as approved; review incoming exceptions.
 - [ ] Privacy & Security: [FileVault](https://support.apple.com/guide/mac-help/mh11785/mac) on with recovery access; keep Gatekeeper/SIP intact and review Full Disk Access, Accessibility, Screen Recording and Automation. Grant only specific needs.
 - [ ] Lock Screen: require password immediately after sleep/screensaver; choose a practical idle timeout.
@@ -264,7 +287,9 @@ by default. `make touchid` remains a separate optional privileged action.
 - [ ] Spotlight clipboard history: optional and potentially exposes copied secrets; review retention, clear accidental secret copies, and follow employer policy.
 - [ ] Battery: choose charging behavior appropriate to the hardware and usage, using supported System Settings options.
 - [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
-- [ ] Menu Bar / Control Center: verify battery percentage, Wi-Fi and essential items.
+- [ ] Menu Bar / Control Center: enable/verify battery percentage, Wi-Fi and essential items (modern battery toggle is manual).
+- [ ] Finder: show ~/Library manually if wanted (old setting, not covered by plist backups).
+- [ ] Image Capture: choose not to auto-open Photos for connected devices if wanted; current-host settings are manual.
 - [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).
 - [ ] Finder: add Developer, Documents, Downloads and (if used) Screenshots to Favorites.
 - [ ] Focus / Notifications: configure Development, Meetings and Personal as desired; retain urgent contacts and calendar reminders.

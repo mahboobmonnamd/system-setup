@@ -7,6 +7,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/macos.sh"
+ALL_GROUPS = "appearance finder text keyboard dock trackpad screenshots saving animations apps battery"
 
 
 class SettingsPlanTests(unittest.TestCase):
@@ -25,11 +26,21 @@ class SettingsPlanTests(unittest.TestCase):
         for item in ("AppleShowAllExtensions -bool true", "FXEnableExtensionChangeWarning -bool true",
                      "ShowPathbar -bool true", "NSAutomaticQuoteSubstitutionEnabled -bool false",
                      "NSAutomaticDashSubstitutionEnabled -bool false", "mru-spaces -bool false",
-                     "show-recents -bool false", "screencapture target -string clipboard"):
+                     "show-recents -bool false", "screencapture target -string clipboard",
+                     "AppleInterfaceStyleSwitchesAutomatically -bool false", "AppleInterfaceStyle (if present)",
+                     "AppleReduceDesktopTinting -bool true", "ApplePressAndHoldEnabled -bool false",
+                     "KeyRepeat -int 2", "InitialKeyRepeat -int 15", "TrackpadThreeFingerDrag -bool true",
+                     "NewWindowTarget -string PfLo", "NewWindowTargetPath -string file://",
+                     "DSDontWriteNetworkStores -bool true", "DSDontWriteUSBStores -bool true",
+                     "ShowMountedServersOnDesktop -bool true", "tilesize -int 56",
+                     "orientation -string bottom", "autohide -bool false", "showhidden -bool true",
+                     "minimize-to-application -bool true", "autohide-time-modifier -float 0.4",
+                     "screencapture location", "disable-shadow -bool true",
+                     "NSNavPanelExpandedStateForSaveMode -bool true", "NSDocumentSaveNewDocumentsToCloud -bool false",
+                     "NSWindowResizeTime -float 0.001", "SortColumn -string CPUUsage", "ShowPercent -string YES"):
             self.assertIn(item, r.stdout)
-        for key in ("AppleInterfaceStyle", "ApplePressAndHoldEnabled", "persistent-apps -array",
-                    "AppleReduceDesktopTinting", "NSDocumentSaveNewDocumentsToCloud", "disableHotPlug",
-                    "screencapture location", "killall", "osascript", "chflags"):
+        for key in ("persistent-apps -array", "defaults -currentHost", "disableHotPlug",
+                    "killall", "osascript", "chflags"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("No security, network, login, account or privacy controls are changed", r.stdout)
 
@@ -40,6 +51,11 @@ class SettingsPlanTests(unittest.TestCase):
         self.assertNotIn("NSAutomaticQuoteSubstitutionEnabled", r.stdout)
         self.assertNotIn("defaults write com.apple.dock", r.stdout)
         self.assertNotIn("defaults write com.apple.screencapture", r.stdout)
+        for key in ("AppleInterfaceStyleSwitchesAutomatically", "ApplePressAndHoldEnabled",
+                    "defaults write com.apple.desktopservices", "TrackpadThreeFingerDrag",
+                    "NSDocumentSaveNewDocumentsToCloud", "defaults write com.apple.ActivityMonitor",
+                    "defaults write com.apple.menuextra.battery"):
+            self.assertNotIn(key, r.stdout)
 
     def test_explicit_preferences_show_only_when_requested(self):
         r = self.plan(KEY_REPEAT="fast", TRACKPAD_GESTURES="1", SCREENSHOT_TARGET="file",
@@ -51,25 +67,40 @@ class SettingsPlanTests(unittest.TestCase):
             self.assertIn(key, r.stdout)
 
     def test_skip_settings_groups_overrides_even_opt_in_and_narrows_backups(self):
-        r = self.plan(MACOS_SKIP="dock text keyboard trackpad screenshots", CURATED_DOCK="1",
+        r = self.plan(MACOS_SKIP="appearance dock text keyboard trackpad screenshots saving animations apps battery", CURATED_DOCK="1",
                       TRACKPAD_GESTURES="1", KEY_REPEAT="fast", SCREENSHOT_TARGET="file", RELOAD_UI="1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("Back up these preference domains before apply: NSGlobalDomain com.apple.finder", r.stdout)
+        self.assertIn("Back up these preference domains before apply: NSGlobalDomain com.apple.finder com.apple.desktopservices\n", r.stdout)
         for key in ("defaults write com.apple.dock", "NSAutomatic", "AppleKeyboardUIMode",
                     "ApplePressAndHoldEnabled", "TrackpadThreeFingerDrag", "defaults write com.apple.screencapture", "killall Dock"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("killall Finder", r.stdout)
-        r = self.plan(MACOS_SKIP="finder text keyboard dock screenshots")
+        r = self.plan(MACOS_SKIP=ALL_GROUPS)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("No preference domains selected", r.stdout)
         self.assertNotIn("defaults write", r.stdout)
 
-    def test_clipboard_does_not_change_file_destination(self):
-        r = self.plan(SCREENSHOT_TARGET="clipboard")
+    def test_clipboard_can_preserve_file_destination(self):
+        r = self.plan(SCREENSHOT_TARGET="clipboard", SCREENSHOT_FOLDER="preserve", SCREENSHOT_SHADOW="show")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("screencapture target -string clipboard", r.stdout)
         self.assertNotIn("screencapture location", r.stdout)
-        self.assertNotIn("mkdir -p", r.stdout)
+        self.assertNotIn("/Screenshots", r.stdout)
+        self.assertIn("disable-shadow -bool false", r.stdout)
+
+    def test_selective_preserve_overrides_original_defaults(self):
+        r = self.plan(KEY_REPEAT="preserve", TRACKPAD_GESTURES="0", DOCK_SIZE="preserve",
+                      DOCK_POSITION="preserve", DOCK_AUTOHIDE="preserve",
+                      MACOS_SKIP="appearance saving animations apps battery")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for key in ("ApplePressAndHoldEnabled", "TrackpadThreeFingerDrag", "tilesize -int",
+                    "orientation -string", "autohide -bool", "AppleInterfaceStyleSwitchesAutomatically",
+                    "NSDocumentSaveNewDocumentsToCloud", "NSWindowResizeTime", "defaults write com.apple.ActivityMonitor",
+                    "defaults write com.apple.menuextra.battery"):
+            self.assertNotIn(key, r.stdout)
+        for label in ("Appearance", "Key repeat", "Trackpad gestures", "Save dialogs", "Window animations",
+                      "Activity Monitor and printing", "Battery percentage"):
+            self.assertIn(f"{label}: preserved", r.stdout)
 
     def test_summary_and_explicit_preserve(self):
         r = self.plan(SCREENSHOT_TARGET="preserve")
@@ -91,7 +122,7 @@ class SettingsPlanTests(unittest.TestCase):
 
     def test_invalid_options_fail_before_plan_or_apply(self):
         for option in ({"DOCK_SIZE": "008"}, {"DOCK_SIZE": "999"}, {"RELOAD_UI": "yes"},
-                       {"MACOS_SETTINGS": "unknown"}, {"SCREENSHOT_TARGET": "bad"}, {"MACOS_SKIP": "typo"}):
+                       {"MACOS_SETTINGS": "unknown"}, {"SCREENSHOT_TARGET": "bad"}, {"SCREENSHOT_FOLDER": "bad"}, {"SCREENSHOT_SHADOW": "bad"}, {"MACOS_SKIP": "typo"}):
             with self.subTest(option=option):
                 r = self.plan(**option)
                 self.assertNotEqual(r.returncode, 0)

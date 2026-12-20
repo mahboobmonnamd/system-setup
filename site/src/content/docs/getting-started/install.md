@@ -49,8 +49,8 @@ make check-profile PROFILE=personal
 ```
 
 Zsh files are linked only when your login shell is Zsh. The developer
-preferences default screenshots to the clipboard; the terminal summarizes
-changes and customization choices. `check-profile` checks installed packages;
+preferences default screenshots to the clipboard; the terminal lists every
+successful settings command, backup location and customization choices. `check-profile` checks installed packages;
 [verify functionality](../verify/) before relying on them.
 
 Open Seyal and [configure your Git identity](../../mac-setup/git/) when needed.

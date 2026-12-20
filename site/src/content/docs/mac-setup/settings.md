@@ -13,29 +13,35 @@ make macos-plan
 make macos
 ```
 
-The developer defaults show file extensions and their change warning, Finder
-path/status bars, list view, code-safe text input, stable Spaces ordering and
-Dock running-app indicators while hiding recent Dock apps. Screenshots default
-to the clipboard while preserving the current file-save location. Other
-preferences, including appearance, accent behavior, trackpad gestures, Dock pins, cloud
-saving, notifications, battery or accessibility preferences.
+The developer policy retains the original curated workstation preferences:
+light appearance, fast key repeat, tap-to-click and three-finger drag,
+developer-oriented Finder (~/Developer, extensions, list/folders first),
+56-point bottom Dock without recents, clipboard screenshots with
+~/Screenshots fallback and no window shadow, expanded local save dialogs,
+legacy fast resize, CPU-oriented Activity Monitor and battery percentage.
+These are our defaults, not Apple's factory defaults. Pinned apps and hot
+corners remain opt-in. The basic policy preserves everything except the
+minimal Finder preferences and explicit options.
 
 | Choice | Example for preview; repeat with `make macos` to apply |
 |---|---|
 | Basic Finder only | `MACOS_SETTINGS=basic make macos-plan` |
-| Preserve selected groups | `make macos-plan MACOS_SKIP="dock text"` |
-| Fast key repeat | `KEY_REPEAT=fast make macos-plan` |
-| Trackpad gestures | `TRACKPAD_GESTURES=1 make macos-plan` |
+| Preserve selected groups | `make macos-plan MACOS_SKIP="appearance dock"` |
+| Preserve key repeat and accent entry | `KEY_REPEAT=preserve make macos-plan` |
+| Preserve trackpad gestures | `TRACKPAD_GESTURES=0 make macos-plan` |
+| Override Dock size or position | `make macos-plan DOCK_SIZE=48 DOCK_POSITION=left` |
 | Curated Dock | `CURATED_DOCK=1 make macos-plan` |
-| Mobile Dock with VS Code | `make macos-plan PROFILES=mobile CAPABILITIES=ios DEV_EDITOR=vscode CURATED_DOCK=1` |
-| Screenshot folder / preserve existing destination | `SCREENSHOT_TARGET=file make macos-plan` or `SCREENSHOT_TARGET=preserve make macos-plan` |
+| Screenshot folder | `SCREENSHOT_FOLDER=preserve make macos-plan` |
+| Screenshot shadows | `SCREENSHOT_SHADOW=show make macos-plan` |
+| Screenshot destination | `SCREENSHOT_TARGET=file make macos-plan` or `SCREENSHOT_TARGET=preserve make macos-plan` |
 
-The terminal summarizes applied/preserved settings and links to customization.
-Verify clipboard behavior in Cmd+Shift+5 → Options.
-Skip groups are finder, text, keyboard, dock, trackpad and screenshots.
-The optional curated Dock honors the same profile and `SKIP` selection
-and only replaces pins when explicitly requested. Clipboard screenshot mode
-preserves the file-save location. Affected preference domains are backed up
+The terminal prints every successful applied command, preserved groups, the
+backup path and customization guidance. Verify clipboard behavior in
+Cmd+Shift+5 → Options. Skip groups: appearance, finder, text, keyboard, dock,
+trackpad, screenshots, saving, animations, apps and battery. The optional
+curated Dock honors the same profile and `SKIP` selection and only replaces
+pins when explicitly requested. The original Library visibility flag and
+host-specific battery/Photos settings remain manual. Affected preference domains are backed up
 privately and checked for valid property lists before writes. A backup
 failure stops apply. Security settings, sharing, login items and application
 permissions remain manual; do not disable OS protections to improve performance.

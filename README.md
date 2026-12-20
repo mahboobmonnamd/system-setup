@@ -55,7 +55,7 @@ make check-profile PROFILE=personal
 ```
 
 Zsh configuration is applied only when Zsh is your login shell. The settings
-summary explains the applied defaults; screenshots default to the clipboard.
+summary lists every applied settings command and the backup location; screenshots default to the clipboard.
 `check-profile` checks package installation. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
 

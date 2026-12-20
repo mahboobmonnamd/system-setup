@@ -186,8 +186,10 @@ Deliberately minimal: Spotlight stays as the launcher.
 - **Loop** (default personal install; work opt-in) — window snapping; needs
   Accessibility permission
 - `make macos-plan` / `make macos` — preview then explicitly back up and apply
-  developer input, Finder and Dock navigation preferences. Fast repeat, trackpad
-  gestures and Dock pins are optional; developer screenshots default to clipboard and can be changed to file or preserved. See [curated macOS preferences](docs/install.md#curated-macos-preferences).
+  original curated developer preferences, including fast repeat, trackpad gestures,
+  Finder, Dock geometry and clipboard screenshots; use group skips or
+  individual overrides. Pinned apps and hot corners remain optional. Every
+  successful command is printed; see [curated macOS preferences](docs/install.md#curated-macos-preferences).
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
 ## Finicky (browser routing)

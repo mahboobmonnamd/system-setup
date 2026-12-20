@@ -12,19 +12,36 @@ elif [[ $# != 0 ]]; then
 fi
 
 MACOS_SETTINGS=${MACOS_SETTINGS:-developer}
-DOCK_SIZE=${DOCK_SIZE:-preserve}
-DOCK_POSITION=${DOCK_POSITION:-preserve}
-DOCK_AUTOHIDE=${DOCK_AUTOHIDE:-preserve}
+# Retain the original opinionated workstation defaults. The basic policy
+# preserves preferences except the small Finder foundation and explicit flags.
+if [[ $MACOS_SETTINGS == developer ]]; then
+  developer=1
+  DOCK_SIZE=${DOCK_SIZE:-56}
+  DOCK_POSITION=${DOCK_POSITION:-bottom}
+  DOCK_AUTOHIDE=${DOCK_AUTOHIDE:-false}
+  KEY_REPEAT=${KEY_REPEAT:-fast}
+  TRACKPAD_GESTURES=${TRACKPAD_GESTURES:-1}
+  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-clipboard}
+  SCREENSHOT_FOLDER=${SCREENSHOT_FOLDER:-screenshots}
+  SCREENSHOT_SHADOW=${SCREENSHOT_SHADOW:-hide}
+else
+  developer=0
+  DOCK_SIZE=${DOCK_SIZE:-preserve}
+  DOCK_POSITION=${DOCK_POSITION:-preserve}
+  DOCK_AUTOHIDE=${DOCK_AUTOHIDE:-preserve}
+  KEY_REPEAT=${KEY_REPEAT:-preserve}
+  TRACKPAD_GESTURES=${TRACKPAD_GESTURES:-0}
+  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-preserve}
+  # Explicit file mode retains its original location choice in basic mode.
+  if [[ $SCREENSHOT_TARGET == file ]]; then
+    SCREENSHOT_FOLDER=${SCREENSHOT_FOLDER:-screenshots}
+  else
+    SCREENSHOT_FOLDER=${SCREENSHOT_FOLDER:-preserve}
+  fi
+  SCREENSHOT_SHADOW=${SCREENSHOT_SHADOW:-preserve}
+fi
 CURATED_DOCK=${CURATED_DOCK:-0}
 HOT_CORNERS=${HOT_CORNERS:-0}
-KEY_REPEAT=${KEY_REPEAT:-preserve}
-TRACKPAD_GESTURES=${TRACKPAD_GESTURES:-0}
-# This is our developer preference, not the factory macOS default.
-if [[ $MACOS_SETTINGS == developer ]]; then
-  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-clipboard}
-else
-  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-preserve}
-fi
 RELOAD_UI=${RELOAD_UI:-0}
 DEV_TERMINAL=${DEV_TERMINAL:-auto}
 DEV_EDITOR=${DEV_EDITOR:-auto}
@@ -47,6 +64,8 @@ fi
 case "$DOCK_POSITION" in preserve|bottom|left|right) ;; *) invalid DOCK_POSITION;; esac
 case "$DOCK_AUTOHIDE" in preserve|true|false) ;; *) invalid DOCK_AUTOHIDE;; esac
 case "$SCREENSHOT_TARGET" in preserve|clipboard|file) ;; *) invalid SCREENSHOT_TARGET;; esac
+case "$SCREENSHOT_FOLDER" in preserve|screenshots) ;; *) invalid SCREENSHOT_FOLDER;; esac
+case "$SCREENSHOT_SHADOW" in preserve|show|hide) ;; *) invalid SCREENSHOT_SHADOW;; esac
 case "$KEY_REPEAT" in preserve|fast) ;; *) invalid KEY_REPEAT;; esac
 case "$PROFILE" in personal|work) ;; *) invalid PROFILE;; esac
 case "$DEV_TERMINAL" in auto|seyal|existing) ;; *) invalid DEV_TERMINAL;; esac
@@ -59,7 +78,7 @@ done
 read -r -a skip_groups <<< "$MACOS_SKIP"
 if [[ -n ${skip_groups[0]:-} ]]; then
   for group in "${skip_groups[@]}"; do
-    case "$group" in finder|text|keyboard|dock|trackpad|screenshots) ;; *) invalid "MACOS_SKIP=$group";; esac
+    case "$group" in appearance|finder|text|keyboard|dock|trackpad|screenshots|saving|animations|apps|battery) ;; *) invalid "MACOS_SKIP=$group";; esac
   done
 fi
 enabled() { [[ " $MACOS_SKIP " != *" $1 "* ]]; }
@@ -70,11 +89,28 @@ if [[ $mode == apply ]]; then
   }
 fi
 
-run() {
-  if [[ $mode == plan ]]; then
-    printf '  '; printf '%q ' "$@"; printf '\n'
+# Report exact successful writes/actions after applying, not merely a coarse
+# summary. On failure, report partial progress; do not claim a complete apply.
+applied=()
+print_applied() {
+  if [[ -n ${applied[0]:-} ]]; then
+    printf '  %s\n' "${applied[@]}"
   else
-    "$@"
+    echo "  None."
+  fi
+}
+run() {
+  local command
+  printf -v command '%q ' "$@"
+  if [[ $mode == plan ]]; then
+    printf '  %s\n' "$command"
+  elif "$@"; then
+    applied+=("$command")
+  else
+    echo "Failed: $command" >&2
+    echo "Completed before failure:" >&2
+    print_applied >&2
+    return 1
   fi
 }
 
@@ -106,6 +142,15 @@ select_curated_dock() {
 # Compute the effective preference groups once. A skipped group overrides
 # both the recommended values and any explicit options in that group.
 finder=0; text_input=0; keyboard=0; repeat=0; dock=0; gestures=0; screenshot=0; pins=0
+appearance=0; saving=0; animations=0; apps=0; battery=0; finder_extra=0
+if (( developer )); then
+  if enabled appearance; then appearance=1; fi
+  if enabled saving; then saving=1; fi
+  if enabled animations; then animations=1; fi
+  if enabled apps; then apps=1; fi
+  if enabled battery; then battery=1; fi
+  if enabled finder; then finder_extra=1; fi
+fi
 if enabled finder; then finder=1; fi
 if [[ $MACOS_SETTINGS == developer ]] && enabled text; then text_input=1; fi
 if [[ $MACOS_SETTINGS == developer ]] && enabled keyboard; then keyboard=1; fi
@@ -132,11 +177,14 @@ fi
 
 # Back up only the domains that can be changed by this invocation.
 domains=()
-if (( finder || text_input || keyboard || repeat || gestures )); then domains+=(NSGlobalDomain); fi
+if (( finder || text_input || keyboard || repeat || gestures || appearance || saving || animations )); then domains+=(NSGlobalDomain); fi
 if (( finder )); then domains+=(com.apple.finder); fi
+if (( finder_extra )); then domains+=(com.apple.desktopservices); fi
 if (( dock )); then domains+=(com.apple.dock); fi
 if (( gestures )); then domains+=(com.apple.driver.AppleBluetoothMultitouch.trackpad com.apple.AppleMultitouchTrackpad); fi
 if (( screenshot )); then domains+=(com.apple.screencapture); fi
+if (( apps )); then domains+=(com.apple.ActivityMonitor com.apple.print.PrintingPrefs); fi
+if (( battery )); then domains+=(com.apple.menuextra.battery); fi
 
 # Backup helper: only a confirmed absent domain may be skipped.
 backup_domain() {
@@ -178,16 +226,36 @@ else
   echo "No preference changes selected."
 fi
 
+if (( appearance )); then
+  echo "==> Light appearance and reduced desktop tinting"
+  run defaults write NSGlobalDomain AppleInterfaceStyleSwitchesAutomatically -bool false
+  if [[ $mode == plan ]]; then
+    echo "  defaults delete NSGlobalDomain AppleInterfaceStyle (if present)"
+  elif [[ -f "$backup/NSGlobalDomain.plist" ]] && \
+       /usr/libexec/PlistBuddy -c 'Print :AppleInterfaceStyle' "$backup/NSGlobalDomain.plist" >/dev/null 2>&1; then
+    run defaults delete NSGlobalDomain AppleInterfaceStyle
+  fi
+  run defaults write NSGlobalDomain AppleReduceDesktopTinting -bool true
+fi
+
 if (( finder )); then
   echo "==> Common Finder preferences"
   run defaults write NSGlobalDomain AppleShowAllExtensions -bool true
   run defaults write com.apple.finder FXEnableExtensionChangeWarning -bool true
   run defaults write com.apple.finder ShowPathbar -bool true
   run defaults write com.apple.finder ShowStatusBar -bool true
-  if [[ $MACOS_SETTINGS == developer ]]; then
+  if (( finder_extra )); then
     run defaults write com.apple.finder FXPreferredViewStyle -string Nlsv
     run defaults write com.apple.finder _FXSortFoldersFirst -bool true
     run defaults write com.apple.finder FXDefaultSearchScope -string SCcf
+    run mkdir -p "${HOME}/Developer"
+    run defaults write com.apple.finder NewWindowTarget -string PfLo
+    run defaults write com.apple.finder NewWindowTargetPath -string "file://${HOME}/Developer/"
+    run defaults write com.apple.desktopservices DSDontWriteNetworkStores -bool true
+    run defaults write com.apple.desktopservices DSDontWriteUSBStores -bool true
+    run defaults write com.apple.finder ShowExternalHardDrivesOnDesktop -bool true
+    run defaults write com.apple.finder ShowRemovableMediaOnDesktop -bool true
+    run defaults write com.apple.finder ShowMountedServersOnDesktop -bool true
   fi
 fi
 
@@ -205,18 +273,23 @@ if enabled dock && [[ $MACOS_SETTINGS == developer ]]; then
   run defaults write com.apple.dock show-recents -bool false
   run defaults write com.apple.dock mru-spaces -bool false
   run defaults write com.apple.dock show-process-indicators -bool true
+  run defaults write com.apple.dock autohide-delay -float 0
+  run defaults write com.apple.dock autohide-time-modifier -float 0.4
+  run defaults write com.apple.dock showhidden -bool true
+  run defaults write com.apple.dock magnification -bool false
+  run defaults write com.apple.dock minimize-to-application -bool true
 fi
 
 if (( repeat )); then
-  # Explicit because disabling press-and-hold also disables accent entry.
-  echo "==> Optional fast key repeat"
+  # Disabling press-and-hold also disables accent entry; opt out with preserve.
+  echo "==> Fast key repeat"
   run defaults write NSGlobalDomain ApplePressAndHoldEnabled -bool false
   run defaults write NSGlobalDomain KeyRepeat -int 2
   run defaults write NSGlobalDomain InitialKeyRepeat -int 15
 fi
 
 if (( gestures )); then
-  echo "==> Optional trackpad gestures"
+  echo "==> Trackpad gestures"
   run defaults write com.apple.driver.AppleBluetoothMultitouch.trackpad Clicking -bool true
   run defaults write NSGlobalDomain com.apple.mouse.tapBehavior -int 1
   run defaults write com.apple.AppleMultitouchTrackpad TrackpadThreeFingerDrag -bool true
@@ -246,12 +319,41 @@ fi
 
 if (( screenshot )); then
   echo "==> Screenshot destination: $SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
-  if [[ $SCREENSHOT_TARGET == file ]]; then
+  if [[ $SCREENSHOT_FOLDER == screenshots ]]; then
     run mkdir -p "${HOME}/Screenshots"
     run defaults write com.apple.screencapture location -string "${HOME}/Screenshots"
   fi
   run defaults write com.apple.screencapture target -string "$SCREENSHOT_TARGET"
   run defaults write com.apple.screencapture target-screenshot -string "$SCREENSHOT_TARGET"
+  case "$SCREENSHOT_SHADOW" in
+    hide) run defaults write com.apple.screencapture disable-shadow -bool true;;
+    show) run defaults write com.apple.screencapture disable-shadow -bool false;;
+  esac
+fi
+
+if (( saving )); then
+  echo "==> Expanded save dialogs, local documents preferred"
+  run defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode -bool true
+  run defaults write NSGlobalDomain NSNavPanelExpandedStateForSaveMode2 -bool true
+  run defaults write NSGlobalDomain NSDocumentSaveNewDocumentsToCloud -bool false
+fi
+if (( animations )); then
+  echo "==> Legacy window animation preferences (best effort)"
+  run defaults write NSGlobalDomain NSAutomaticWindowAnimationsEnabled -bool true
+  run defaults write NSGlobalDomain NSWindowResizeTime -float 0.001
+fi
+if (( apps )); then
+  echo "==> Activity Monitor and printing"
+  run defaults write com.apple.ActivityMonitor OpenMainWindow -bool true
+  run defaults write com.apple.ActivityMonitor IconType -int 5
+  run defaults write com.apple.ActivityMonitor ShowCategory -int 0
+  run defaults write com.apple.ActivityMonitor SortColumn -string CPUUsage
+  run defaults write com.apple.ActivityMonitor SortDirection -int 0
+  run defaults write com.apple.print.PrintingPrefs "Quit When Finished" -bool true
+fi
+if (( battery )); then
+  echo "==> Battery percentage (legacy user preference; verify modern Menu Bar)"
+  run defaults write com.apple.menuextra.battery ShowPercent -string YES
 fi
 
 if [[ $RELOAD_UI == 1 ]]; then
@@ -266,12 +368,14 @@ choice() {
   if (( selected )); then printf '  %s: %s\n' "$label" "$value"; else printf '  %s: preserved\n' "$label"; fi
 }
 echo "==> Settings summary ($mode)"
-choice "Finder" "$finder" "$MACOS_SETTINGS defaults (extensions, paths, status)"
+choice "Appearance" "$appearance" "light, reduced desktop tinting"
+choice "Finder" "$finder" "extensions, extension warning, path/status bars"
+choice "Finder extras" "$finder_extra" "list/folders first, current-folder search, ~/Developer, mounted drives, no USB/network .DS_Store"
 choice "Text input" "$text_input" "literal coding punctuation, no automatic corrections"
 choice "Keyboard navigation" "$keyboard" "enabled"
 choice "Key repeat" "$repeat" "fast (accent entry disabled)"
 if enabled dock && [[ $MACOS_SETTINGS == developer ]]; then dock_defaults=1; else dock_defaults=0; fi
-choice "Dock navigation" "$dock_defaults" "recent apps hidden, stable Spaces, indicators"
+choice "Dock navigation" "$dock_defaults" "recent apps hidden, stable Spaces, indicators, fast auto-hide, translucent hidden apps, no magnification, minimize into app"
 choice "Dock pins" "$pins" "curated installed apps"
 if enabled dock; then
   printf '  Dock size / position / autohide: %s / %s / %s\n' "$DOCK_SIZE" "$DOCK_POSITION" "$DOCK_AUTOHIDE"
@@ -282,10 +386,26 @@ if enabled dock && [[ $HOT_CORNERS == 1 ]]; then corners=1; else corners=0; fi
 choice "Hot corners" "$corners" "Shift + bottom-right shows desktop"
 choice "Trackpad gestures" "$gestures" "tap to click and three-finger drag"
 choice "Screenshot destination" "$screenshot" "$SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
-echo "  Appearance, cloud saves, battery, notifications, sharing and privacy: unchanged"
+if (( screenshot )); then
+  printf '  Screenshot file folder / window shadow: %s / %s\n' "$SCREENSHOT_FOLDER" "$SCREENSHOT_SHADOW"
+else
+  echo "  Screenshot file folder / window shadow: preserved"
+fi
+choice "Save dialogs" "$saving" "expanded, prefer local documents (not iCloud)"
+choice "Window animations" "$animations" "legacy faster resize, animations enabled (best effort)"
+choice "Activity Monitor and printing" "$apps" "CPU view, all processes, quit printer queue when done"
+choice "Battery percentage" "$battery" "legacy user preference enabled; verify modern Menu Bar"
+echo "  Library visibility, camera/Photos auto-open, current-host battery toggle: manual, unchanged."
+echo "  Charging, notifications, sharing and security/privacy controls: unchanged."
+if [[ $mode == apply ]]; then
+  echo "==> All successful setup commands (may reapply an existing value)"
+  print_applied
+  if [[ -n ${backup:-} ]]; then echo "  Recovery backup: $backup"; fi
+fi
 echo "  Customize: docs/install.md#curated-macos-preferences"
 echo "  Preview a different destination: make macos-plan SCREENSHOT_TARGET=file"
 echo "  Preserve a group: make macos-plan MACOS_SKIP=screenshots"
+echo "  Keep clipboard but preserve file folder: make macos-plan SCREENSHOT_FOLDER=preserve"
 echo "  Repeat with make macos only after reviewing your complete plan."
 
 cat <<'CHECKLIST'
@@ -303,7 +423,10 @@ Review in System Settings (manual; labels vary by macOS release).
     choose according to your needs, privacy and employer policy. Avoid retaining
     secrets in clipboard history; review Spotlight privacy exclusions individually.
   Appearance, Keyboard, Trackpad, Accessibility, Menu Bar / Control Center, Battery:
-    choose personal/hardware-specific preferences; optimized charging where supported.
+    verify selected preferences and battery percentage; optimized charging where supported.
+  Finder: show ~/Library manually if wanted (filesystem hidden flag is not changed).
+  Image Capture: configure camera/phone auto-open manually; host-specific preferences
+    are not written because recovery is not qualified.
   Desktop & Dock, Finder and Screenshot Options: verify the selected changes visibly.
 
 No security, network, login, account or privacy controls are changed by this script.
