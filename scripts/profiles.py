@@ -46,11 +46,20 @@ def package_line(value):
     return f'{kind} "{name}"{options}'
 
 
+def known_packages(data):
+    return {package for item in data["modules"].values()
+            for field in ("packages", "personal", "work") for package in item.get(field, [])}
+
+
+def match_package(data, token):
+    """Catalogue packages named by an exact identity or an unambiguous short name."""
+    return {p for p in known_packages(data) if token in (p, package_identity(p)[1],
+                                                         package_identity(p)[1].rsplit("/", 1)[-1])}
+
+
 def exclusions(data, tokens):
     """Match reviewed module IDs or unambiguous top-level package names."""
     modules, packages = set(), set()
-    known = {package for item in data["modules"].values()
-             for field in ("packages", "personal", "work") for package in item.get(field, [])}
     for token in tokens:
         if token in data["modules"]:
             modules.add(token)
@@ -61,8 +70,7 @@ def exclusions(data, tokens):
             if token[7:] not in data["configs"]:
                 raise ValueError(f"Unknown configuration in SKIP: {token}")
             continue
-        matches = {p for p in known if token in (p, package_identity(p)[1],
-                                                package_identity(p)[1].rsplit("/", 1)[-1])}
+        matches = match_package(data, token)
         if len(matches) != 1:
             raise ValueError(f"Unknown or ambiguous SKIP entry {token!r}; use a tool, module or exact brew:/cask:/tap: item from the plan.")
         packages.update(matches)
@@ -75,12 +83,18 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
     if not profiles:
         raise ValueError("Choose at least one profile (e.g. PROFILES=developer).")
-    unknown = (set(profiles) - data["profiles"].keys()) | (set(tools) - data["modules"].keys())
+    # A tool is a catalogue entry or, to take one package without its bundle, a catalogue package name.
+    single = {}
+    for token in set(tools) - data["modules"].keys():
+        matches = match_package(data, token)
+        if len(matches) == 1:
+            single[token] = matches.pop()
+    unknown = (set(profiles) - data["profiles"].keys()) | (set(tools) - data["modules"].keys() - single.keys())
     if unknown:
-        raise ValueError(f"Unknown profiles/tools: {', '.join(sorted(unknown))}")
+        raise ValueError(f"Unknown or ambiguous profiles/tools: {', '.join(sorted(unknown))}")
     if "minimal" in profiles and set(profiles) != {"minimal"}:
         raise ValueError("Minimal is a standalone utility-host profile; choose developer profiles instead of mixing it.")
-    modules = {"base"} | set(tools)
+    modules = {"base"} | (set(tools) - single.keys())
     selected = set()
 
     def expand(name, active):
@@ -119,6 +133,17 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         runtimes.update(item.get("runtimes", []))
         manual.update(item.get("manual", []))
     modules = effective_modules
+    gated = set(modules)
+    for package in single.values():
+        if package in skip_packages:
+            continue
+        packages.add(package)
+        parts = package_identity(package)[1].split("/")
+        if package_identity(package)[0] != "tap" and len(parts) == 3 and f"tap:{parts[0]}/{parts[1]}" in known_packages(data):
+            packages.add(f"tap:{parts[0]}/{parts[1]}")
+        # A package keeps the policy of every bundle that offers it.
+        gated |= {name for name, item in data["modules"].items()
+                  if package in item.get("packages", []) + item.get(machine, [])}
     config_plan = resolve_configs(data, modules, packages, installed, set(configs), skip, skip_packages,
                                   skip_modules, detect)
     for package in packages:
@@ -133,12 +158,12 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
             runtimes -= managed
     blockers = []
     mac = platform.mac_ver()[0]
-    for name in sorted(modules):
+    for name in sorted(gated):
         floor = data["modules"][name].get("min_macos")
         if floor and native_mac() and mac and int(mac.split(".")[0]) < floor:
             blockers.append(f"{name} requires macOS {floor} or later.")
-    if machine == "work" and modules & APPROVAL_MODULES and not approved:
-        blockers.append("Work policy: " + ", ".join(sorted(modules & APPROVAL_MODULES))
+    if machine == "work" and gated & APPROVAL_MODULES and not approved:
+        blockers.append("Work policy: " + ", ".join(sorted(gated & APPROVAL_MODULES))
                         + " require employer approval; set WORK_APPROVED=1 only after approval.")
     if "cask:orbstack" in packages and packages & {"brew:docker", "brew:docker-compose", "brew:docker-buildx"}:
         raise ValueError("Choose OrbStack or independent Docker clients, not both.")
@@ -545,8 +570,16 @@ def run_configuration(plan, installed):
 
 
 # --- Remembered selection -------------------------------------------------------
-LISTS = {"PROFILES": "profiles", "TOOLS": "tools", "CAPABILITIES": "tools", "SKIP": "skip", "CONFIGS": "configs",
-         "MACOS_SKIP": "macos_skip"}
+LISTS = {"PROFILES": "profiles", "TOOLS": "tools", "SKIP": "skip", "CONFIGS": "configs", "MACOS_SKIP": "macos_skip"}
+REMOVED = {"DEV_TERMINAL": "keep your terminal with SKIP=seyal",
+           "DEV_EDITOR": "keep your editor with SKIP=neovim, or add Visual Studio Code with TOOLS=vscode",
+           "CAPABILITIES": "use TOOLS, which adds to a profile (SKIP removes a profile default); it no longer replaces"}
+
+
+def reject_removed(environ):
+    for name, hint in REMOVED.items():
+        if environ.get(name, "").strip():
+            raise ValueError(f"{name} was removed: {hint}.")
 SCALARS = {"PROFILE": "machine"}
 DEFAULTS = {"machine": "", "profiles": ["developer"], "tools": [], "skip": [], "configs": [], "macos_skip": []}
 
@@ -563,7 +596,7 @@ def load_selection():
     try:
         saved = json.loads(path.read_text())
         if not isinstance(saved, dict) or set(saved) - set(DEFAULTS):
-            raise ValueError("unexpected fields")
+            raise ValueError("unexpected fields; capabilities/add became tools, terminal/editor were removed")
         for key, value in saved.items():
             if not isinstance(value, type(DEFAULTS[key])):
                 raise ValueError(f"invalid {key}")
@@ -587,6 +620,7 @@ def save_selection(sel):
 
 def build_selection(data, environ):
     """Defaults < saved selection < variables given now. `none` clears a list; ADD extends it."""
+    reject_removed(environ)
     sel = {key: list(value) if isinstance(value, list) else value for key, value in DEFAULTS.items()}
     inherited = {}
     if environ.get("FRESH") != "1":
@@ -598,6 +632,12 @@ def build_selection(data, environ):
     for name, key in SCALARS.items():
         if environ.get(name, "").strip():
             sel[key] = environ[name].strip()
+    # A fresh minimal host must not silently inherit another selection's extras.
+    leftovers = {key: sel[key] for key in ("tools", "skip", "configs")
+                 if inherited.get(key) and not environ.get(key.upper(), "").strip()}
+    if environ.get("PROFILES", "").strip() and sel["profiles"] == ["minimal"] and leftovers:
+        raise ValueError(f"The remembered selection also has {leftovers}. For a fresh minimal host use FRESH=1; "
+                         "to keep or clear them say so (TOOLS=none SKIP=none CONFIGS=none).")
     for token in words(environ.get("ADD", "")):
         if token in data["profiles"]:
             sel["profiles"] = sorted(set(sel["profiles"]) | {token})
@@ -605,6 +645,8 @@ def build_selection(data, environ):
             sel["tools"] = sorted(set(sel["tools"]) | {token})
         elif token in data["configs"]:
             sel["configs"] = sorted(set(sel["configs"]) | {token})
+        elif len(match_package(data, token)) == 1:
+            sel["tools"] = sorted(set(sel["tools"]) | {token})
         else:
             raise ValueError(f"ADD: unknown profile, tool or configuration {token!r}")
         sel["skip"] = [t for t in sel["skip"] if t not in (token, f"config:{token}")]
@@ -644,6 +686,9 @@ def prompt_selection(data, sel, installed):
     for name, info in data["profiles"].items():
         print(f"  {name:10} {info['description']}")
     sel["profiles"] = ask_names("Profiles", data["profiles"], " ".join(sel["profiles"]))
+    if ask("Accept the recommended selection for these profiles, or customize? (accept/customize)",
+           "accept").lower().startswith("a"):
+        return sel
     print("==> Foundation (preselected; exclude what you do not want)")
     for name, text in data["foundation"].items():
         print(f"  {name:8} {text}")
@@ -728,7 +773,11 @@ def setup(data, environ):
     if interactive and not sys.stdin.isatty():
         raise ValueError("make setup is interactive. For automation use make setup YES=1 PROFILE=personal "
                          "[PROFILES=...] (add MACOS_APPLY=1 to consent to macOS preferences), or make plan/install.")
-    sel, _ = build_selection(data, environ)
+    sel, inherited = build_selection(data, environ)
+    if inherited:
+        print(f"Using remembered selection {selection_path()} (FRESH=1 ignores it); variables given now take precedence.")
+        print("  profiles:", " ".join(sel["profiles"]), "| tools:", " ".join(sel["tools"]) or "none",
+              "| skip:", " ".join(sel["skip"]) or "none", "| configs:", " ".join(sel["configs"]) or "none")
     installed = brew_inventory()
     if interactive:
         sel = prompt_selection(data, sel, installed)

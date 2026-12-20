@@ -291,7 +291,7 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(list(home.iterdir()), before)
             self.assertEqual(local.read_text(), 'raise "local manifest must not run"\n')
             default = subprocess.run(["make", "plan", "PROFILE=personal"], cwd=repo,
-                                     env={**env, "PROFILES": "developer", "DEV_TERMINAL": "auto", "DEV_EDITOR": "auto"},
+                                     env={**env, "PROFILES": "developer"},
                                      capture_output=True, text=True, timeout=30)
             self.assertEqual(default.returncode, 0, default.stderr)
             self.assertIn(profiles.SEYAL, default.stdout)

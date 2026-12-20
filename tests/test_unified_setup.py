@@ -1,5 +1,7 @@
 """Unified setup: one selection model, resolved configuration, remembered choices, setup flow."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -346,7 +348,7 @@ class SetupFlowTests(Home):
 
     def test_interactive_choices_are_grouped_resolved_and_confirmed(self):
         categories = len(self.data["categories"])
-        answers = ["work", "web backend", "mise macos", "-python"] + [""] * (categories - 1) + ["-nvim lazygit", "y"]
+        answers = ["work", "web backend", "customize", "mise macos", "-python"] + [""] * (categories - 1) + ["-nvim lazygit", "y"]
         shown, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
@@ -359,7 +361,7 @@ class SetupFlowTests(Home):
 
     def test_interactive_additions_extend_recommendations_and_removals_stick(self):
         categories = len(self.data["categories"])
-        answers = ["personal", "backend", ""] + ["node go rust"] + [""] * (categories - 1) + ["", "y"]
+        answers = ["personal", "backend", "customize", ""] + ["node go rust"] + [""] * (categories - 1) + ["", "y"]
         _, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
@@ -368,20 +370,121 @@ class SetupFlowTests(Home):
         result = profiles.plan_from(self.data, saved, True)
         self.assertEqual(result["runtimes"], ["rust", "node", "go", "python"])  # python stays recommended
         # Removing a recommended tool, and one that was both added and recommended, sticks.
-        answers = ["", ""] + ["-python -rust"] + [""] * (categories - 1) + ["", "y"]
+        answers = ["", "customize", ""] + ["-python -rust"] + [""] * (categories - 1) + ["", "y"]
         _, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         result = profiles.plan_from(self.data, profiles.load_selection(), True)
         self.assertEqual(result["runtimes"], ["node", "go"])
 
+    def test_accepting_the_recommended_selection_skips_every_category(self):
+        shown, patched = self.interactive(["personal", "minimal", "", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        saved = profiles.load_selection()
+        self.assertEqual((saved["profiles"], saved["tools"], saved["skip"], saved["configs"]), (["minimal"], [], [], []))
+        self.assertEqual(len(shown), 4)  # machine, profiles, accept/customize, confirm
+        self.assertEqual(self.order[0], "install")
+
     def test_declining_the_plan_changes_nothing(self):
-        answers = ["personal"] + [""] * (2 + len(self.data["categories"]) + 1) + ["n"]
+        answers = ["personal", "", "", "n"]
         _, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         self.assertEqual(self.order, [])
         self.assertFalse(profiles.selection_path().exists())
+
+
+class RemovedOptionTests(Home):
+    data = profiles.catalogue()
+
+    def test_removed_options_fail_with_replacement_guidance(self):
+        for name, hint in (("DEV_TERMINAL", "SKIP=seyal"), ("DEV_EDITOR", "SKIP=neovim"), ("CAPABILITIES", "TOOLS")):
+            with self.assertRaisesRegex(ValueError, f"{name} was removed.*{hint}"):
+                profiles.build_selection(self.data, {name: "auto" if name != "CAPABILITIES" else "go"})
+        with patch.dict(os.environ, {"DEV_EDITOR": "vscode", "PROFILE": "personal"}), \
+                patch.object(profiles.sys, "argv", ["profiles.py", "plan"]):
+            self.assertEqual(profiles.main(), 1)
+
+    def test_old_saved_selection_fields_explain_the_rename(self):
+        profiles.selection_path().parent.mkdir(parents=True)
+        profiles.selection_path().write_text('{"machine": "personal", "capabilities": ["go"], "terminal": "auto"}')
+        with self.assertRaisesRegex(ValueError, "capabilities/add became tools"):
+            profiles.load_selection()
+
+    def test_macos_script_rejects_removed_options_instead_of_ignoring_them(self):
+        for name in ("DEV_TERMINAL", "DEV_EDITOR", "CAPABILITIES"):
+            result = subprocess.run(["bash", str(ROOT / "scripts/macos.sh"), "--plan"], capture_output=True,
+                                    text=True, env={**os.environ, name: "x"})
+            self.assertEqual(result.returncode, 2, name)
+            self.assertIn("was removed", result.stderr)
+
+
+class IndividualToolTests(Home):
+    data = profiles.catalogue()
+
+    def test_one_package_can_be_chosen_without_its_bundle(self):
+        result = plan("minimal", "lazygit")
+        self.assertEqual(set(result["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow", "brew:lazygit"})
+        self.assertNotIn("lazygit", result["configs"])  # its delta prerequisite was not requested
+        self.assertEqual(plan("minimal", "brew:lazygit")["packages"], result["packages"])
+
+    def test_individual_package_keeps_bundle_policy_and_its_tap(self):
+        for package in ("codex", "obsidian", "terraform"):
+            self.assertTrue(plan("minimal", package, machine="work")["blockers"], package)
+            self.assertFalse(plan("minimal", package, machine="work", approved=True)["blockers"], package)
+        work = plan("minimal", "terraform", machine="work", approved=True)
+        self.assertIn("tap:hashicorp/tap", work["packages"])
+        self.assertNotIn("brew:opentofu", work["packages"])
+
+    def test_unknown_ambiguous_and_skipped_single_packages(self):
+        with self.assertRaises(ValueError):
+            plan("minimal", "not-a-tool")
+        self.assertNotIn("brew:lazygit", plan("minimal", "lazygit", skip="lazygit")["packages"])
+
+    def test_add_accepts_a_single_package_but_prefers_configurations(self):
+        sel, _ = profiles.build_selection(self.data, {"ADD": "lazygit", "PROFILE": "personal"})
+        self.assertEqual((sel["tools"], sel["configs"]), ([], ["lazygit"]))
+        sel, _ = profiles.build_selection(self.data, {"ADD": "gitleaks"})
+        self.assertEqual(sel["tools"], ["gitleaks"])
+
+
+class FreshVersusRememberedTests(Home):
+    data = profiles.catalogue()
+
+    def remember(self, **fields):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", **fields})
+
+    def test_minimal_does_not_silently_inherit_remembered_extras(self):
+        self.remember(profiles=["developer"], tools=["aws"], skip=["atuin"])
+        with self.assertRaisesRegex(ValueError, "FRESH=1"):
+            profiles.build_selection(self.data, {"PROFILES": "minimal"})
+        fresh, inherited = profiles.build_selection(self.data, {"PROFILES": "minimal", "FRESH": "1", "PROFILE": "personal"})
+        self.assertEqual((fresh["tools"], fresh["skip"], inherited), ([], [], False))
+        kept, _ = profiles.build_selection(self.data, {"PROFILES": "minimal", "TOOLS": "aws", "SKIP": "none"})
+        self.assertEqual((kept["tools"], kept["skip"]), (["aws"], []))
+        cleared, _ = profiles.build_selection(self.data, {"PROFILES": "minimal", "TOOLS": "none", "SKIP": "none",
+                                                           "CONFIGS": "none"})
+        self.assertEqual((cleared["tools"], cleared["skip"], cleared["configs"]), ([], [], []))
+
+    def test_remembered_minimal_and_non_minimal_requests_are_unaffected(self):
+        self.remember(profiles=["minimal"])
+        self.assertEqual(profiles.build_selection(self.data, {"PROFILES": "minimal"})[0]["profiles"], ["minimal"])
+        self.remember(profiles=["developer"], tools=["aws"])
+        self.assertEqual(profiles.build_selection(self.data, {"PROFILES": "web"})[0]["tools"], ["aws"])
+
+    def test_setup_states_what_it_inherited(self):
+        self.remember(profiles=["backend"], tools=["aws"])
+        out = io.StringIO()
+        with patch.dict(os.environ, {"YES": "1"}), patch.object(profiles, "describe", return_value=([], [])), \
+                patch.object(profiles, "brew_inventory", return_value=None), \
+                patch.object(profiles, "install"), patch.object(profiles, "run_configuration"), \
+                patch.object(profiles, "identity_step"), patch.object(profiles, "macos_step"), \
+                contextlib.redirect_stdout(out):
+            profiles.setup(self.data, os.environ)
+        self.assertIn("Using remembered selection", out.getvalue())
+        self.assertIn("tools: aws", out.getvalue())
+        self.assertIn("FRESH=1", out.getvalue())
 
 
 class MacosConsentTests(Home):

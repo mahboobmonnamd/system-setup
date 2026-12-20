@@ -71,8 +71,9 @@ make verify
 ```
 
 `make setup` is interactive. It asks for the machine policy (personal or
-work), one or more developer profiles, the foundation parts to keep and
-optional tools grouped by category, then prints the resolved plan and waits
+work) and one or more profiles, then whether to accept the profiles'
+recommended selection (the default) or customize the foundation parts and the
+optional tools grouped by category. It then prints the resolved plan and waits
 for confirmation. Profiles preselect recommended tools and never restrict
 your choices. The foundation is Seyal (personal Macs), Mise, curated Zsh,
 Git/SSH configuration and macOS developer preferences; each can be excluded
@@ -106,6 +107,8 @@ line override the remembered values:
 | `make verify` | Packages, configuration links and the effective Git identity, signing and SSH key selection (read-only). Exit 0 verified, 1 failed, 2 incomplete because Git identity is not set up |
 | `make update` | Upgrade only selected, installed packages after listing them. Any explicit or remembered selection stays scoped to it; only with no selection at all does it keep the old whole-Homebrew upgrade |
 | `FRESH=1`, `SKIP=none` | Ignore the remembered selection, or clear a remembered list |
+
+`TOOLS=lazygit` adds just that package, without the rest of its bundle (a work-policy bundle keeps its approval requirement). `PROFILES=minimal` never silently inherits a remembered selection's tools, exclusions or configurations: use `FRESH=1`, or clear them with `TOOLS=none SKIP=none CONFIGS=none`. `DEV_TERMINAL`, `DEV_EDITOR` and `CAPABILITIES` were removed and fail with guidance (`SKIP=seyal`, `SKIP=neovim`, `TOOLS`).
 
 Omitted tools are never uninstalled, and no service, VM or agent is started.
 If setup is interrupted, rerun `make setup`; the selection was saved before

@@ -52,6 +52,13 @@ MACOS_SKIP=${MACOS_SKIP:-}
 MACOS_SKIP=${MACOS_SKIP//$'\t'/ }
 MACOS_SKIP=${MACOS_SKIP//$'\n'/ }
 
+for removed in DEV_TERMINAL DEV_EDITOR CAPABILITIES; do
+  if [[ -n ${!removed:-} ]]; then
+    echo "$removed was removed: use TOOLS to add tools and SKIP to remove them (SKIP=seyal keeps your terminal)." >&2
+    exit 2
+  fi
+done
+
 invalid() { echo "Invalid setting: $1" >&2; exit 2; }
 case "$MACOS_SETTINGS" in developer|basic) ;; *) invalid MACOS_SETTINGS;; esac
 if [[ $DOCK_SIZE != preserve ]]; then

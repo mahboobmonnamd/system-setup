@@ -186,6 +186,24 @@ jobs:
           printf 'CI User\nci@example.com\ny\n' | bash scripts/git_setup.sh personal
           make verify
           rm -f stow/git/.config/git/identity-*.gitconfig stow/git/.config/git/allowed_signers
+      - name: One tool without its bundle, remembered selections and removed options
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:$PATH"
+          export HOMEBREW_CACHE="$(brew --cache)"
+          export HOME="$RUNNER_TEMP/individual" XDG_CONFIG_HOME="$RUNNER_TEMP/individual/.config"
+          mkdir -p "$HOME"
+          make setup YES=1 PROFILE=personal PROFILES=minimal TOOLS=lazygit
+          command -v lazygit
+          if command -v delta; then exit 1; fi
+          # Minimal never silently inherits remembered extras.
+          if make plan PROFILES=minimal; then exit 1; fi
+          make plan PROFILE=personal PROFILES=minimal FRESH=1
+          make plan PROFILES=minimal TOOLS=none
+          # Removed options fail with guidance instead of being ignored.
+          for option in DEV_TERMINAL=auto DEV_EDITOR=vscode CAPABILITIES=go; do
+            if make plan "$option"; then exit 1; fi
+          done
       - name: Foundation exclusions and an excluded configuration
         run: |
           set -euo pipefail

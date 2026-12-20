@@ -41,10 +41,10 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 
 ### 3. Choose and confirm
 
-`make setup` is interactive. It asks whether this is a personal or work Mac,
-which developer profiles you want (combine as many as you like), which parts
-of the foundation to keep and which optional tools to add, grouped by
-category. The foundation is Seyal, Mise, curated Zsh, Git/SSH configuration
+`make setup` is interactive. It asks whether this is a personal or work Mac
+and which profiles you want (combine as many as you like), then lets you accept
+their recommended selection or customize the foundation parts and optional tools,
+grouped by category. The foundation is Seyal, Mise, curated Zsh, Git/SSH configuration
 and macOS developer preferences; all are preselected and all can be excluded.
 
 It then prints the complete plan (packages, configuration links and macOS
