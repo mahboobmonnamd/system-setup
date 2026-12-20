@@ -190,6 +190,11 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
     }
 
 
+def requires(entry):
+    """Packages a configuration needs: its own tools and Stow; other configurations come from `needs`."""
+    return [*entry.get("tools", []), "brew:stow"]
+
+
 def resolve_configs(data, modules, packages, installed, explicit, skip, skip_packages,
                     skip_modules=frozenset(), detect=False, targeted=False):
     """Select curated Stow packages.
@@ -207,7 +212,7 @@ def resolve_configs(data, modules, packages, installed, explicit, skip, skip_pac
                  if entry.get("modules") and not entry.get("tools") and set(entry["modules"]) <= set(skip_modules)}
     # An excluded tool (or one a configuration needs) excludes that configuration, even if installed.
     skipped_tools = set(skip_packages) - {"brew:stow"}
-    excluded |= {name for name, entry in table.items() if set(entry["requires"]) & skipped_tools}
+    excluded |= {name for name, entry in table.items() if set(requires(entry)) & skipped_tools}
     unknown = explicit - table.keys()
     if unknown:
         raise ValueError(f"Unknown configuration: {', '.join(sorted(unknown))}")
@@ -233,7 +238,7 @@ def resolve_configs(data, modules, packages, installed, explicit, skip, skip_pac
 
     if not targeted:
         for name in wanted:
-            packages.update(table[name]["requires"])
+            packages.update(requires(table[name]))
 
     def triggered(entry):
         if set(entry.get("modules", [])) & modules:
@@ -254,7 +259,7 @@ def resolve_configs(data, modules, packages, installed, explicit, skip, skip_pac
         changed = False
         for name in sorted(candidates):
             entry = table[name]
-            missing = [r for r in entry["requires"] if not has(r)]
+            missing = [r for r in requires(entry) if not has(r)]
             missing += [f"config:{n}" for n in entry.get("needs", []) if n not in candidates]
             if missing:
                 if targeted and name in wanted:
@@ -551,7 +556,7 @@ def run_configuration(plan, installed):
     table = catalogue()["configs"]
     if installed is not None:
         for name in plan["configs"]:
-            absent = [r for r in table[name]["requires"] if not is_present(r, installed)]
+            absent = [r for r in requires(table[name]) if not is_present(r, installed)]
             if absent:
                 raise ValueError(f"Configuration {name} needs {', '.join(absent)}; run make install or make setup first.")
     env = {**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"}

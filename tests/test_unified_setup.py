@@ -53,7 +53,7 @@ class CatalogueTests(unittest.TestCase):
                  for p in m.get(f, [])}
         for name, entry in self.data["configs"].items():
             self.assertTrue((ROOT / "stow" / name).is_dir(), name)
-            self.assertLessEqual(set(entry["requires"]), known, name)
+            self.assertLessEqual(set(profiles.requires(entry)) - {"brew:stow"}, known, name)
             self.assertLessEqual(set(entry.get("needs", [])), set(self.data["configs"]), name)
             self.assertLessEqual(set(entry.get("modules", [])), set(self.data["modules"]), name)
             self.assertTrue(entry.get("modules") or entry.get("tools"), name)

@@ -39,15 +39,15 @@
     "Applications": ["bitwarden", "brave", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"]
   },
   "configs": {
-    "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"], "requires": ["brew:stow"]},
-    "ssh": {"description": "SSH host aliases for each Git account", "modules": ["git-ssh"], "requires": ["brew:stow"]},
-    "git-delta": {"description": "delta diff pager for Git", "tools": ["brew:git-delta"], "requires": ["brew:git-delta", "brew:stow"], "needs": ["git"]},
-    "zsh": {"description": "Curated Zsh (applied only when Zsh is your login shell)", "modules": ["shell"], "requires": ["brew:stow"]},
-    "nvim": {"description": "Neovim (LazyVim) configuration", "tools": ["brew:neovim"], "requires": ["brew:neovim", "brew:stow"]},
-    "starship": {"description": "Starship prompt", "tools": ["brew:starship"], "requires": ["brew:starship", "brew:stow"]},
-    "atuin": {"description": "Atuin shell history", "tools": ["brew:atuin"], "requires": ["brew:atuin", "brew:stow"]},
-    "finicky": {"description": "Finicky URL routing rules", "modules": ["finicky"], "tools": ["cask:finicky"], "requires": ["cask:finicky", "brew:stow"]},
-    "lazygit": {"description": "lazygit with delta diffs", "tools": ["brew:lazygit"], "requires": ["brew:lazygit", "brew:git-delta", "brew:stow"], "needs": ["git-delta"]}
+    "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"]},
+    "ssh": {"description": "SSH host aliases for each Git account", "modules": ["git-ssh"]},
+    "git-delta": {"description": "delta diff pager for Git", "tools": ["brew:git-delta"], "needs": ["git"]},
+    "zsh": {"description": "Curated Zsh (applied only when Zsh is your login shell)", "modules": ["shell"]},
+    "nvim": {"description": "Neovim (LazyVim) configuration", "tools": ["brew:neovim"]},
+    "starship": {"description": "Starship prompt", "tools": ["brew:starship"]},
+    "atuin": {"description": "Atuin shell history", "tools": ["brew:atuin"]},
+    "finicky": {"description": "Finicky URL routing rules", "modules": ["finicky"], "tools": ["cask:finicky"]},
+    "lazygit": {"description": "lazygit with delta diffs", "tools": ["brew:lazygit"], "needs": ["git-delta"]}
   },
   "modules": {
     "git-ssh": {"title": "Git and SSH setup", "purpose": "Per-account Git identities, signed commits and SSH keys, set up by this installer", "packages": ["brew:git", "brew:stow"], "manual": ["Git identity, SSH key and signing are completed by make setup or scripts/git_setup.sh; no unrelated developer tools are required."]},
