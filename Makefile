@@ -32,12 +32,11 @@ endif
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos macos-plan touchid guide add check utm \
 	health profiles plan install check-profile \
-	setup configure verify update
+	setup configure verify update help-guest
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, Seyal)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
-	@echo "make agent-sandbox  opt-in: merge the Claude Code sandbox policy into ~/.claude/settings.json"
 	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
 	@echo ""
 	@echo "Setup (docs/install.md)"
@@ -54,13 +53,7 @@ help:
 	@echo "                 SKIP='atuin macos' (omit; nothing is uninstalled; 'none' clears a saved list)"
 	@echo "make check-profile  package inventory only (read-only)"
 	@echo ""
-	@echo "Development modes (docs/development-modes.md)"
-	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
-	@echo "make dev          native development tools and default language toolchains"
-	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
-	@echo "make vm           Lima, for the isolated agent guest"
-	@echo "make utm          optional desktop OS testing (docs/desktop-vms.md)"
-	@echo "Guest VM          scripts/devctl up | status | shell | run | exec | archive | stop | qualify"
+	@echo "Isolated agent guest, AI tools and VMs are separate from setup: make help-guest"
 	@echo ""
 	@echo "Optional host setup"
 	@echo "make dotfiles     install shell tools and link dotfiles"
@@ -71,6 +64,8 @@ help:
 	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
 	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
 	@echo "make unstow       remove those symlinks"
+	@echo "make dev          native development tools and default language toolchains"
+	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
@@ -79,6 +74,15 @@ help:
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo ""
 	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
+
+# Optional and independent of `make setup` (Lima itself is a tool you can select there).
+help-guest:
+	@echo "Isolated agent guest (docs/isolated-development.md, docs/development-modes.md)"
+	@echo "make vm           install Lima (or select Lima in make setup)"
+	@echo "make utm          install UTM for desktop OS testing (docs/desktop-vms.md)"
+	@echo "scripts/devctl    up | status | shell | run | exec | archive | stop | qualify"
+	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
+	@echo "make agent-sandbox  merge the Claude Code sandbox policy into ~/.claude/settings.json"
 
 profiles:
 	@python3 -B scripts/profiles.py profiles
