@@ -11,40 +11,51 @@ TO ?= local
 # Which machine `make check` compares against: work or personal.
 PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
-PROFILES ?= developer
+# Empty means "use the remembered selection, then the default" (scripts/profiles.py).
+PROFILES ?=
 CAPABILITIES ?=
+CONFIGS ?=
+ADD ?=
 SKIP ?=
 MACOS_SKIP ?=
-DEV_TERMINAL ?= auto
-DEV_EDITOR ?= auto
+DEV_TERMINAL ?=
+DEV_EDITOR ?=
 WORK_APPROVED ?= 0
-export PACKAGES PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP
+export PACKAGES PROFILE PROFILES CAPABILITIES CONFIGS ADD DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP YES FRESH MACOS_APPLY
 
 # Legacy install targets have independent Brewfiles. Refuse a skip they
 # cannot honor instead of silently installing the excluded tools.
 ifneq ($(strip $(SKIP)),)
-ifneq ($(filter bootstrap host brew sync shell-tools personal work vm dev utm dotfiles update add,$(MAKECMDGOALS)),)
+ifneq ($(filter bootstrap host brew sync shell-tools personal work vm dev utm dotfiles add,$(MAKECMDGOALS)),)
 $(error SKIP is supported by plan/install/check-profile and curated Dock only; use the selective installer)
 endif
 endif
 
 .PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
 	dotfiles stow unstow macos macos-plan touchid guide add check utm \
-	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health profiles plan install check-profile
+	obsidian-sync obsidian-sync-install obsidian-sync-uninstall health profiles plan install check-profile \
+	setup configure verify update
 
 help:
 	@echo "make bootstrap    core host for every mode (CLT, Homebrew, Seyal)"
 	@echo "make host         alias for make bootstrap (also: brew, sync)"
 	@echo "make agent-sandbox  opt-in: merge the Claude Code sandbox policy into ~/.claude/settings.json"
-	@echo "make update       brew update + upgrade (review upgrades first)"
+	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
 	@echo ""
-	@echo "Selective setup (docs/development-modes.md)"
-	@echo "make profiles    list curated developer personas and advanced overrides"
-	@echo "make plan        PROFILE=personal PROFILES=fullstack (read-only; no capabilities required)"
-	@echo "make install     same selection as plan; does not link dotfiles or start services"
-	@echo "                 SKIP='atuin flutter' (omit requests, no removal)"
+	@echo "Setup (docs/install.md)"
+	@echo "make setup       interactive: profiles, foundation, tools, configuration; shows the plan, then applies"
+	@echo "                 automation: make setup YES=1 PROFILE=personal PROFILES='web mobile' [MACOS_APPLY=1]"
+	@echo "                 add later: make setup ADD='aws mobile'   start over: FRESH=1"
+	@echo "make plan        read-only resolved plan: packages, configuration, macOS (uses the saved selection)"
+	@echo "make install     packages and runtimes only"
+	@echo "make configure   link curated configuration for selected or already installed tools"
+	@echo "                 CONFIGS=lazygit adds one; SKIP=config:nvim excludes one"
+	@echo "make verify      packages, configuration links and Git identity (read-only)"
+	@echo "make profiles    list profiles, foundation, tool categories and configurations"
+	@echo "                 PROFILE=personal|work PROFILES='web backend' CAPABILITIES='aws containers'"
+	@echo "                 SKIP='atuin macos' (omit; nothing is uninstalled; 'none' clears a saved list)"
 	@echo "                 DEV_TERMINAL=auto|seyal|existing DEV_EDITOR=auto|neovim|vscode|existing"
-	@echo "make check-profile  check selected Homebrew packages (read-only)"
+	@echo "make check-profile  package inventory only (read-only)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
@@ -79,15 +90,14 @@ help:
 profiles:
 	@python3 -B scripts/profiles.py profiles
 
-plan install check-profile:
+plan install configure setup verify check-profile:
 	@python3 -B scripts/profiles.py $@
 
 agent-sandbox:
 	python3 scripts/agent_sandbox.py
 
 update:
-	brew update
-	brew upgrade
+	@python3 -B scripts/profiles.py update
 
 shell-tools:
 	brew bundle --file=brew/Brewfile.shell

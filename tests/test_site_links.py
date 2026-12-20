@@ -21,8 +21,7 @@ class PagesTests(unittest.TestCase):
                      ROOT / "docs/start.html"):
             with self.subTest(path=path.name):
                 text = path.read_text()
-                for command in ("make plan PROFILE=personal", "make install PROFILE=personal",
-                                "make check-profile PROFILE=personal", "make macos-plan"):
+                for command in ("make setup", "make verify"):
                     self.assertIn(command, text)
                 for legacy in ("make bootstrap", "make personal", "make dev\n"):
                     self.assertNotIn(legacy, text)

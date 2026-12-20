@@ -22,25 +22,33 @@ Macs (existing terminal on work Macs), Neovim and the curated Zsh toolset.
 | devops | Kubernetes, Helm, shell and YAML tools |
 | data | Python, uv, DuckDB |
 
+Profiles preselect tools; they never restrict you. Choose several at once and
+add or remove individual tools by category:
+
 ```sh
-make profiles
-make plan PROFILE=personal PROFILES=fullstack
-make install PROFILE=personal PROFILES=fullstack
-eval "$(/opt/homebrew/bin/brew shellenv)"
-make check-profile PROFILE=personal PROFILES=fullstack
+make profiles                                   # profiles, foundation, categories, configurations
+make setup                                      # interactive
+make setup YES=1 PROFILE=personal PROFILES="web mobile"   # automation
+make plan                                       # read-only preview of the remembered selection
+make verify
 ```
+
+`make install` (packages only) and `make configure` (configuration only) remain
+separate. `make configure` applies our Zsh, Git, SSH, Neovim, Starship, Atuin
+and lazygit configuration to tools you already installed; `CONFIGS=lazygit`
+adds one and `SKIP=config:nvim` excludes one. Dependencies (for example Git
+configuration for the delta pager) follow automatically.
 
 The general developer persona intentionally installs no language runtime; specialized profiles select mise or Rustup as needed. Package inventory is separate from [functional verification](../../getting-started/verify/).
 
-Review the plan's curated configuration commands for Zsh, Git, Neovim and
-macOS preferences before applying them. No per-tool selection is needed.
+Review the plan's configuration section and macOS preview before confirming. No per-tool selection is needed.
 Advanced overrides are optional: `PROFILES=backend CAPABILITIES=go` replaces
 Python; `PROFILES=mobile CAPABILITIES=ios` replaces the broad mobile stack;
 `PROFILES=cloud CAPABILITIES=gcp` replaces AWS. You can combine personas.
 `DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep your existing choices.
 Skip exceptions with `SKIP="atuin libpq"` on plan/install/check; this
-omits top-level requests, never uninstalls. Follow the filtered configuration
-command displayed by the plan. Mise manages Node, Go and Python; Rustup
+omits top-level requests, never uninstalls. Foundation parts (`seyal`, `mise`,
+`shell`, `git-ssh`, `macos`) can be excluded the same way. Mise manages Node, Go and Python; Rustup
 manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a
 special utility/service-host option.
@@ -59,9 +67,9 @@ The legacy application bundles below remain available for the maintainer's broad
 Inspect your installed packages from the setup checkout:
 
 ```sh
-make check-profile PROFILE=personal
+make verify
 ```
 
-Repeat your original selectors, including `PROFILE=work` for a company laptop. Machine-specific additions belong in the untracked local Brewfile. The older `make check` command compares the legacy bundles.
+`make verify` reuses your remembered selection (`PROFILE=work` for a company laptop is remembered by `make setup`; employer approval is never remembered). Machine-specific additions belong in the untracked local Brewfile. The older `make check` command compares the legacy bundles.
 
 See the [complete application inventory and licensing decisions](../../reference/full/applications/) and [dotfiles reference](../../reference/full/dotfiles/).

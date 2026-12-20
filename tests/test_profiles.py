@@ -154,8 +154,8 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
         self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
         self.assertEqual(profiles.dock_apps(plan), ["seyal"])
-        self.assertEqual(profiles.configuration_commands(plan),
-                         ["make stow PACKAGES='zsh git nvim lazygit'", "bash scripts/install_fzf_git.sh"])
+        self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "nvim", "lazygit"])
+        self.assertEqual(profiles.config_steps(plan)[1:], ["install the reviewed fzf-git script (only with a Zsh login shell)"])
 
     def test_skip_manager_excludes_managed_runtimes_and_retains_unrelated_tools(self):
         plan = self.plan("fullstack systems", "go", skip="mise")
@@ -170,13 +170,16 @@ class ResolverTests(unittest.TestCase):
         plan = self.plan("developer", skip="neovim cask:seyal-org/tap/seyal fzf-git")
         self.assertEqual((plan["terminal"], plan["editor"]), ("existing", "existing"))
         self.assertNotIn("tap:seyal-org/tap", plan["packages"])
-        self.assertEqual(profiles.configuration_commands(plan), ["make stow PACKAGES='zsh starship atuin lazygit'"])
+        self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "starship", "atuin", "lazygit"])
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
         no_delta = self.plan("developer", skip="git-delta")
-        self.assertNotIn(" git ", profiles.configuration_commands(no_delta)[0])
-        self.assertNotIn("lazygit", profiles.configuration_commands(no_delta)[0])
-        self.assertEqual(profiles.configuration_commands(self.plan("developer", skip="stow")), [])
-        self.assertNotIn("bash scripts/install_fzf_git.sh", profiles.configuration_commands(self.plan("developer", skip="fzf")))
+        self.assertEqual(no_delta["configs"], ["git", "ssh", "zsh", "nvim", "starship", "atuin"])
+        self.assertTrue(any("lazygit" in n for n in no_delta["config_notes"]))
+        with self.assertRaises(ValueError):
+            self.plan("developer", skip="stow")
+        every = " ".join(f"config:{name}" for name in profiles.catalogue()["configs"])
+        self.assertEqual(self.plan("developer", skip=every)["configs"], [])
+        self.assertFalse(profiles.config_steps(self.plan("developer", skip="fzf"))[1:])
 
     def test_skip_filters_sensitive_choices_without_bypassing_other_work_policy(self):
         plan = self.plan("cloud", "lima ai", machine="work", skip="iac ai")
@@ -212,7 +215,7 @@ class ResolverTests(unittest.TestCase):
         # Catalogue intentionally selects a subset of legacy declarations, not arbitrary Ruby.
         mapping = {
             "minimal": ("", ("shell",)),
-            "developer": ("", ("host", "shell")),
+            "developer": ("", ("host", "shell", "dev")),
             "systems": ("", ("host", "shell", "dev")),
             "devops": ("", ("host", "shell", "dev")),
             "minimal:containers": ("containers", ("shell", "personal")),
@@ -339,6 +342,7 @@ class ExecutionTests(unittest.TestCase):
                                     "return False")
             (repo / "scripts/profiles.py").write_text(source)
             shutil.copy(ROOT / "brew/profiles.json", repo / "brew/profiles.json")
+            shutil.copytree(ROOT / "stow", repo / "stow")
             local = repo / "brew/Brewfile.local"
             local.write_text('raise "local manifest must not run"\n')
             before = list(home.iterdir())
@@ -356,8 +360,11 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(default.returncode, 0, default.stderr)
             self.assertIn(profiles.SEYAL, default.stdout)
             self.assertIn("brew:neovim", default.stdout)
-            self.assertIn("make stow PACKAGES='zsh git nvim starship atuin lazygit'", default.stdout)
-            self.assertIn("bash scripts/install_fzf_git.sh", default.stdout)
+            for name in ("git", "ssh", "git-delta", "zsh", "nvim", "starship", "atuin", "lazygit"):
+                self.assertRegex(default.stdout, rf"\n  {name}\s+(will link|linked|stow not installed yet)")
+            self.assertIn("reviewed fzf-git script", default.stdout)
+            self.assertIn("applied only after explicit consent", default.stdout)
+            self.assertEqual(list(home.iterdir()), before)
             skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin mise"],
                                      cwd=repo, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(skipped.returncode, 0, skipped.stderr)

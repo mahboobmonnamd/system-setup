@@ -184,34 +184,32 @@ run Homebrew as root or automatically change prefix ownership. In the checkout:
 
 ```sh
 make profiles
-make plan PROFILE=personal
-make install PROFILE=personal
+make setup
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make check-profile PROFILE=personal
+make verify
 ```
 
-The default `PROFILES=developer` gives a useful daily terminal/editor setup,
-without language runtimes or a runtime manager. Specialized personas select
-mise for Node/Go/Python or Rustup for Rust.
-Select a persona when you need specialized tools; its recommended stack is
-automatic. Repeat the same selection when checking or installing. On a fresh
-account, after reviewing the planned configuration, use the recommended
-commands with the default editor:
+`make setup` combines the steps below: choose profiles, foundation parts and
+optional tools, review the complete plan, then install, configure and (only
+with your consent) apply macOS preferences. The choices are remembered in
+`~/.config/system-setup/selection.json`. The individual steps remain
+available and read the same selection: `make plan`, `make install` (packages
+and runtimes), `make configure` (curated configuration only, also for tools
+you installed yourself) and `make verify`. Variables given on the command
+line override the remembered values; `ADD='aws mobile'` extends it,
+`FRESH=1` ignores it and `none` clears a list (`SKIP=none`).
 
-```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-```
+The default `PROFILES=developer` is the foundation: Seyal (personal Macs),
+Mise, Neovim, curated Zsh, Git/SSH configuration and macOS preferences, and
+no language runtime. Specialized profiles add Node/Go/Python (Mise) or Rust
+(Rustup). Profiles can be combined and never limit individual choices.
+`PROFILES=minimal` stays small, with only Git, GNU Stow, jq, ripgrep and the
+Git/SSH configuration.
 
 On macOS the Zsh files and fzf-git helper are configured only if the actual
-login shell is Zsh; a different or unverifiable shell is preserved. Stow
-prepares only selected package paths. These activate the tracked Zsh
-configuration (when eligible), local history, prompt, Git and
-Neovim settings, pinned fzf-git shortcuts, and curated macOS preferences.
-On an established account, review existing files and resolve conflicts before
-linking; use the plan's exact Stow package list with an alternate editor.
+login shell is Zsh; a different or unverifiable shell is preserved. Stow never
+replaces existing files: a conflict stops only that package (and those that
+need it) and is listed. Keep local Git settings in `~/.gitconfig.local`.
 The macOS preview and settings apply remain explicit, because they modify
 personal preferences. Review Neovim's configuration before launching it;
 LazyVim bootstraps its plugins separately.
@@ -268,10 +266,11 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   if another selected language needs it. `SKIP=mise` omits mise and all
   selected mise-managed runtime provisioning; `SKIP=rustup` omits Rust
   provisioning. A skipped manager will not be invoked even if installed.
-- Follow the plan's filtered Stow command, not the broad `make stow` default:
-  excluded Neovim/delta/Git/secret guard dependencies prevent recommending the
-  related Git config; skipping delta also omits the delta-dependent LazyGit
-  configuration. `SKIP=fzf-git` omits that explicit helper step.
+- The plan lists the configuration it will link. Each configuration needs its
+  tool: skipping delta omits the delta pager configuration and the
+  delta-dependent LazyGit one, while Git/SSH configuration needs no developer
+  tools. `SKIP=config:nvim` excludes one configuration, `CONFIGS=lazygit` adds
+  one (with its tools), and `SKIP=macos` or `SKIP=fzf-git` omit those steps.
   Skipping packages does not deactivate existing plugins, change configuration
   or remove any software.
 - This filters top-level requests only; Homebrew may still install a skipped
@@ -324,18 +323,16 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   Runtime installation invokes the existing mise/Rustup logic only for selected
   languages. Missing runtime defaults are explicitly created without replacing
   existing defaults. Continue to use project version files and reviewed projects.
-- `make check-profile` reports whether the selected top-level Homebrew packages
+- `make verify` adds configuration links and Git identity to the package inventory of `make check-profile`, which reports whether the selected top-level Homebrew packages
   are installed; it does not certify SDKs, runtime versions, VM isolation or app
   behavior. Follow [functional verification](install.md#functional-verification) for the shell, editor, terminal and selected runtimes. Manual steps remain visible. `make check PROFILE=personal|work`
   retains its old machine-bundle drift report and may show selective-only
   packages outside its legacy inventory.
-- Profile selection does not link Stow packages, change macOS defaults, execute
+- `make install` does not link Stow packages or change macOS defaults (use
+  `make setup` or `make configure`); nothing here executes
   `Brewfile.local`, log in to agents/clouds, approve SDK licences, set up signing
   or start VMs. Personal tools and local overrides remain explicit. Use
-  `make add` or reviewed local manifests separately. Review dotfiles and their
-  dependencies before explicitly linking them with `make stow PACKAGES="..."`;
-  the existing Git config expects delta and Neovim, so do not link it on a
-  minimal machine or an alternate-editor setup unless those dependencies are present.
+  `make add` or reviewed local manifests separately. `make stow PACKAGES="..."` still links any package directly.
   Curated macOS user preferences are a separate explicit step; start with
   `make macos-plan` and see [the settings guide](install.md#curated-macos-preferences).
 - Installing `ai`, `claude` or `codex` on the host does not enable broad
@@ -344,7 +341,7 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   UTM capability does not qualify privileged guest automation; see
   [desktop VM qualification](desktop-vms.md#qualification-proposal-privileged-automated-testing).
 - Switching selection is additive; never uninstall packages automatically.
-  After an interrupted install use the same plan/install/check sequence and
+  After an interrupted setup rerun `make setup` (the selection is already saved) and
   complete listed manual steps; inspect partial effects first. No rollback of
   third-party installer effects is promised.
 

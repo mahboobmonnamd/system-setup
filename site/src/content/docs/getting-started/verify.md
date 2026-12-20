@@ -13,10 +13,10 @@ Open Seyal or a new Terminal window. From the setup checkout:
 brew --version
 git --version
 nvim --version
-make check-profile PROFILE=personal
+make verify
 ```
 
-Repeat the same profile, persona and optional selectors used during installation. The package inventory is read-only; it is not a functional or security qualification.
+`make verify` uses your remembered selection (or the same `PROFILE`/`PROFILES` selectors) and checks packages, configuration links and that your Git identity resolves. It is read-only; it is not a functional or security qualification.
 Use the [functional verification guide](../../reference/full/install/#functional-verification)
 to exercise the selected shell, editor, terminal and language runtimes. The
 general developer profile intentionally installs no language runtime.

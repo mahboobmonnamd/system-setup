@@ -61,49 +61,60 @@ On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](h
 
 ## 2. Install Mac tools and settings
 
-**Prefer the developer persona** for a new workstation. After cloning the
-repository and installing Apple Silicon Command Line Tools, run:
+**Use `make setup`.** After cloning the repository and installing Apple
+Silicon Command Line Tools, run:
 
 ```sh
-make profiles
-make plan PROFILE=personal PROFILES=fullstack
-make install PROFILE=personal PROFILES=fullstack
+make setup
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make check-profile PROFILE=personal PROFILES=fullstack
+make verify
 ```
 
-Choose a persona and personal/work policy; the persona already includes its
-recommended tools. No separate selections are required. The example installs
-a frontend and backend toolchain (Node, Python, HTTP and PostgreSQL clients),
-Seyal, Neovim and the curated Zsh tools. Omit `PROFILES` for the general
-developer baseline. Backend, mobile, systems, cloud, DevOps and data are also
-ready-made bundles. After reviewing the plan and existing configuration,
-activate the recommended settings in a new account:
+`make setup` is interactive. It asks for the machine policy (personal or
+work), one or more developer profiles, the foundation parts to keep and
+optional tools grouped by category, then prints the resolved plan and waits
+for confirmation. Profiles preselect recommended tools and never restrict
+your choices. The foundation is Seyal (personal Macs), Mise, curated Zsh,
+Git/SSH configuration and macOS developer preferences; each can be excluded
+(`SKIP='mise macos'`). Homebrew and GNU Stow are installed automatically.
+`PROFILES=minimal` stays small: Git, Stow, jq, ripgrep and the Git/SSH
+configuration, with no GUI applications or runtimes.
 
-```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-```
+Order of application: Homebrew prerequisites, packages, runtimes, Stow
+configuration (Git before the configurations that depend on it), fzf-git, an
+offer to set up your Git identity, SSH key and signing, then the macOS
+preview with an explicit consent question. Existing files are never replaced.
+A conflict stops that package and the ones that need it, and is listed. Keep
+local Git settings in `~/.gitconfig.local`; it is included last. Zsh
+configuration and fzf-git apply only when Zsh is the account's login shell;
+nothing changes the login shell.
 
-The plan prints the relevant dotfile command if you chose another editor.
-On macOS, Zsh configuration and its fzf-git helper are applied only when the
-account's configured login shell is Zsh (not merely the current process or
-`$SHELL`). Otherwise they are skipped; no login shell is changed. Only selected
-Stow packages prepare their directories and local overrides.
-Terminal/editor and stack overrides are advanced options; for example
-`make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"` omits those
-requests. Repeat the same options for install/check and use the plan's
-filtered configuration command (not the broad default Stow list). Mise
-manages Node, Go and Python; Rustup manages Rust. The general developer persona installs no language runtime or runtime manager by default; a language-specific persona or capability selects the appropriate tools. Skipping mise or rustup
-also omits that manager's runtime provisioning. Homebrew may install
-dependencies, and skipping never removes existing tools. The installer
-never replaces existing settings or uninstalls software. AI, containers and
-virtualization remain opt-in; Xcode and account/SDK onboarding are manual.
-The specialized `PROFILES=minimal` is for utility/service hosts, not the
-normal workstation default. See [selective profiles and examples](development-modes.md#selective-development-profiles).
-The complete legacy setup remains available below; do not run it in addition to the selective installer unless you intentionally want the broader tools.
+The selection is remembered in `~/.config/system-setup/selection.json`
+(mode 0600, outside the repository). Employer approval is never remembered:
+set `WORK_APPROVED=1` for each run that needs it. Variables on the command
+line override the remembered values:
+
+| Command | Use |
+|---|---|
+| `make plan` | Read-only plan: packages, configuration status, macOS preview |
+| `make setup` | Interactive; reapplication is safe and idempotent |
+| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection |
+| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; add `MACOS_APPLY=1` to consent to macOS preferences |
+| `make install` | Packages and runtimes only |
+| `make configure` | Curated configuration only, including for tools you already installed (`CONFIGS=lazygit`, `SKIP=config:nvim`) |
+| `make verify` | Packages, configuration links and Git identity (read-only) |
+| `make update` | Upgrade only selected, installed packages after listing them |
+| `FRESH=1`, `SKIP=none` | Ignore the remembered selection, or clear a remembered list |
+
+Omitted tools are never uninstalled, and no service, VM or agent is started.
+If setup is interrupted, rerun `make setup`; the selection was saved before
+anything was applied and every step is repeatable. AI, containers and
+virtualization remain opt-in; Xcode and account/SDK onboarding are manual. The
+older `make bootstrap`, `make dotfiles`, `make dev`, `make personal`,
+`make work` and `make stow` commands still work independently; `profiles.json`
+is the authoritative selection catalogue and those legacy Brewfiles are
+frozen compatibility bundles. Do not run both unless you want the broader tools.
+See [selective profiles and examples](development-modes.md#selective-development-profiles).
 
 The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
 
@@ -327,7 +338,7 @@ Substitute PROFILE=work as appropriate. The check is a read-only inventory, not 
 ./scripts/git_setup.sh personal
 ```
 
-The script links the managed SSH configuration through GNU Stow, included in the minimal profile, creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+`make setup` offers this step. The script links the managed Git and SSH configuration through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, move it to `~/.gitconfig.local`. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
 
 ```sh
 git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git

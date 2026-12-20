@@ -29,29 +29,31 @@ Gatekeeper remains enabled.
 mkdir -p ~/Developer
 git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
 cd ~/Developer/system-setup
-make plan PROFILE=personal
-make install PROFILE=personal
+make setup
 eval "$(/opt/homebrew/bin/brew shellenv)"
 ```
 
-## 3. Configure and finish
+## 3. Choose, review and confirm
 
-On a fresh account, apply the curated settings. Keep existing personal
-configuration and resolve Stow conflicts before linking; preview macOS
-preferences before applying them.
+`make setup` asks for a personal or work Mac, one or more developer profiles,
+the foundation parts to keep (Seyal, Mise, curated Zsh, Git/SSH configuration
+and macOS preferences) and optional tools grouped by category. It prints the
+complete plan and applies nothing until you confirm. Existing configuration
+is never replaced: a conflict stops only that package and is listed. macOS
+preferences are previewed and applied only with your consent; Git identity,
+SSH key and signing setup is offered at the end. Choices are remembered in
+`~/.config/system-setup/selection.json`.
 
 ```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-make check-profile PROFILE=personal
+make verify
+make setup ADD='aws mobile'
+make configure
+make update
 ```
 
-Zsh files are linked only when your login shell is Zsh. The developer
-preferences default screenshots to the clipboard; the terminal lists every
-successful settings command, backup location and customization choices. `check-profile` checks installed packages;
-[verify functionality](../verify/) before relying on them.
+Zsh files are linked only when your login shell is Zsh. `make verify` checks
+packages, configuration links and Git identity; [verify functionality](../verify/)
+before relying on them.
 
 Open Seyal and [configure your Git identity](../../mac-setup/git/) when needed.
 [Specialized developer profiles](../../mac-setup/profiles/) and

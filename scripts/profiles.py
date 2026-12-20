@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -53,8 +54,12 @@ def exclusions(data, tokens):
         if token in data["capabilities"]:
             modules.update(data["capabilities"][token])
             continue
-        if token == "fzf-git":
-            continue  # separately downloaded configuration helper
+        if token in ("fzf-git", "macos"):
+            continue  # separately handled configuration steps
+        if token.startswith("config:"):
+            if token[7:] not in data["configs"]:
+                raise ValueError(f"Unknown configuration in SKIP: {token}")
+            continue
         matches = {p for p in known if token in (p, package_identity(p)[1],
                                                 package_identity(p)[1].rsplit("/", 1)[-1])}
         if len(matches) != 1:
@@ -63,7 +68,8 @@ def exclusions(data, tokens):
     return modules, packages
 
 
-def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto', skip=()):
+def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto', skip=(),
+            configs=(), installed=None):
     if machine not in ("personal", "work"):
         raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
     if not profiles:
@@ -137,6 +143,7 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         runtimes.update(item.get("runtimes", []))
         manual.update(item.get("manual", []))
     modules = effective_modules
+    config_plan = resolve_configs(data, modules, packages, installed, set(configs), skip, skip_packages)
     for package in packages:
         kind, name = package_identity(package)
         parts = name.split("/")
@@ -176,8 +183,74 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         "skipped_packages": sorted(requested_packages - packages),
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
         "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
-        "blockers": blockers,
+        "blockers": blockers, **config_plan,
+        "macos": "macos" not in skip and any(data["profiles"][p].get("macos") for p in selected),
     }
+
+
+def resolve_configs(data, modules, packages, installed, explicit, skip, skip_packages):
+    """Select curated Stow packages and add the tools an explicit request needs.
+
+    A configuration applies when a selected module or a planned/installed tool
+    calls for it. Configurations it needs (for example git for git-delta) follow
+    automatically; one whose tool is absent is dropped with a note, never half-applied.
+    """
+    table = data["configs"]
+    excluded = {t[7:] for t in skip if t.startswith("config:")}
+    unknown = explicit - table.keys()
+    if unknown:
+        raise ValueError(f"Unknown configuration: {', '.join(sorted(unknown))}")
+    if explicit & excluded:
+        raise ValueError(f"Configuration both requested and excluded: {', '.join(sorted(explicit & excluded))}")
+
+    def closure(names):
+        out = set()
+        for name in names:
+            if name not in out:
+                out.add(name)
+                out |= closure(table[name].get("needs", []))
+        return out
+
+    wanted = closure(explicit)
+    if wanted & excluded:
+        raise ValueError("A requested configuration needs an excluded one: " + ", ".join(sorted(wanted & excluded)))
+    for name in wanted:
+        for package in table[name]["requires"]:
+            if package in skip_packages:
+                raise ValueError(f"Configuration {name} needs {package}, which SKIP removes.")
+            packages.add(package)
+
+    def has(package):
+        return package in packages or (installed is not None and is_present(package, installed))
+
+    candidates = set(wanted)
+    for name, entry in table.items():
+        if set(entry.get("modules", [])) & modules or any(has(t) for t in entry.get("tools", [])):
+            candidates |= closure([name])
+    candidates -= excluded
+    if candidates and "brew:stow" in skip_packages:
+        raise ValueError("GNU Stow is required to apply configurations; keep it, or exclude them with SKIP='config:NAME'.")
+    notes = []
+    changed = True
+    while changed:
+        changed = False
+        for name in sorted(candidates):
+            entry = table[name]
+            missing = [r for r in entry["requires"] if not has(r)]
+            missing += [f"config:{n}" for n in entry.get("needs", []) if n not in candidates]
+            if missing:
+                candidates.discard(name)
+                notes.append(f"{name}: skipped, needs {', '.join(missing)}")
+                changed = True
+    ordered = []
+    def visit(name):
+        if name in candidates and name not in ordered:
+            for dependency in table[name].get("needs", []):
+                visit(dependency)
+            ordered.append(name)
+    for name in table:
+        visit(name)
+    return {"configs": ordered, "config_notes": sorted(set(notes)), "excluded_configs": sorted(excluded)}
 
 
 def native_mac():
@@ -310,24 +383,37 @@ def dock_apps(plan):
     return apps
 
 
-def configuration_commands(plan):
-    packages = set(plan["packages"])
-    if "shell" not in plan["modules"] or "brew:stow" not in packages:
-        return []
-    configs = ["zsh"]
-    if plan["editor"] == "neovim" and {"brew:neovim", "brew:git", "brew:git-delta", "brew:gitleaks"} <= packages:
-        configs.append("git")
-    if plan["editor"] == "neovim" and "brew:neovim" in packages:
-        configs.append("nvim")
-    for tool in ("starship", "atuin"):
-        if f"brew:{tool}" in packages:
-            configs.append(tool)
-    if {"brew:lazygit", "brew:git-delta"} <= packages:
-        configs.append("lazygit")
-    commands = [f"make stow PACKAGES='{' '.join(configs)}'"]
-    if "brew:fzf" in packages and "fzf-git" not in plan["skip"]:
-        commands.append("bash scripts/install_fzf_git.sh")
-    return commands
+def stow_bin():
+    for candidate in (shutil.which("stow"), str(BREW.parent / "stow")):
+        if candidate and Path(candidate).exists():
+            return candidate
+    return None
+
+
+def config_status(name):
+    """Read-only preview of one Stow package: linked, will link or a conflict."""
+    stow = stow_bin()
+    if not (ROOT / "stow" / name).is_dir():
+        return "CONFLICT: package missing from this checkout"
+    if not stow:
+        return "stow not installed yet"
+    if name == "ssh" and (Path.home() / ".ssh/config").is_file() and not (Path.home() / ".ssh/config").is_symlink():
+        return "existing ~/.ssh/config will be moved aside to a timestamped backup"
+    result = subprocess.run([stow, "-n", "-v", f"--dir={ROOT / 'stow'}", f"--target={Path.home()}", name],
+                            capture_output=True, text=True, cwd="/")
+    if result.returncode:
+        detail = next((line.strip() for line in result.stderr.splitlines() if "existing target" in line
+                       or "conflict" in line.lower()), result.stderr.strip().splitlines()[0] if result.stderr.strip() else "")
+        return f"CONFLICT, nothing will be replaced: {detail}"
+    return "will link" if "LINK:" in result.stdout + result.stderr else "linked"
+
+
+def config_steps(plan):
+    """Configuration actions in dependency order."""
+    steps = [f"link Stow packages: {' '.join(plan['configs'])}"] if plan["configs"] else []
+    if plan["configs"] and "zsh" in plan["configs"] and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
+        steps.append("install the reviewed fzf-git script (only with a Zsh login shell)")
+    return steps
 
 
 def describe(plan, installed):
@@ -339,9 +425,9 @@ def describe(plan, installed):
             print("Prerequisite: install Xcode Command Line Tools before applying.")
     else:
         print("Preview only: installation requires native Apple Silicon macOS.")
-    print("Workloads:", " ".join(plan["profiles"]))
+    print("Profiles:", " ".join(plan["profiles"]))
     print("Terminal:", plan["terminal"], "| Editor:", plan["editor"])
-    print("Curated defaults before exclusions:", " ".join(plan["recommended"]) or "(included in workload)")
+    print("Curated defaults before exclusions:", " ".join(plan["recommended"]) or "(included in profile)")
     print("Explicit capability overrides/additions:", " ".join(plan["capabilities"]) or "(none)")
     print("Exclusions:", " ".join(plan["skip"]) or "(none)")
     if plan["skip"]:
@@ -351,6 +437,7 @@ def describe(plan, installed):
     if installed is None:
         print("Homebrew inventory unavailable (native ARM64 Mac/Homebrew required).")
     missing = []
+    print("Installation:")
     for package in plan["packages"]:
         status = "unknown" if installed is None else "present" if is_present(package, installed) else "missing"
         if status != "present":
@@ -364,19 +451,27 @@ def describe(plan, installed):
         print("  Package check is not a runtime or SDK smoke test; check project versions separately.")
     for item in plan["manual"]:
         print("  Manual:", item)
-    commands = configuration_commands(plan)
-    if commands:
-        print("  Recommended configuration (separate, review existing files first):")
-        for command in commands:
-            print("   ", command)
-    if "developer" in plan["profiles"]:
-        print("  Review make macos-plan; then make macos if the preview is suitable.")
-    print("  No dotfile linking, local Brewfile execution, package removal, service/VM startup or login.")
+    print("Configuration (existing files are never replaced; conflicts stop that package):")
+    unclean = []
+    for name in plan["configs"]:
+        status = config_status(name)
+        if status != "linked":
+            unclean.append(name)
+        print(f"  {name:10} {status}  - {catalogue()['configs'][name]['description']}")
+    for note in plan["config_notes"]:
+        print("  Not applied:", note)
+    if not plan["configs"]:
+        print("  (none)")
+    for step in config_steps(plan)[1:]:
+        print("  Then:", step)
+    print("macOS preferences:", "previewed by make macos-plan; applied only after explicit consent"
+          if plan["macos"] else "not selected")
+    print("  No local Brewfile execution, package removal, service/VM startup or login.")
     if installed is not None:
         print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
     for conflict in plan["blockers"] + engine_conflicts(plan, installed):
         print("  BLOCKED:", conflict)
-    return missing
+    return missing, unclean
 
 
 def install(plan, installed):
@@ -411,43 +506,322 @@ def install(plan, installed):
                        check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
                        cwd=ROOT)
     print("Selected packages/runtime provisioning completed.")
-    print("==> Setup choices")
-    print("  Workloads:", " ".join(plan["profiles"]))
-    print("  Terminal:", plan["terminal"], "| Editor:", plan["editor"])
-    print("  Runtimes:", ", ".join(plan["runtimes"]) or "none (baseline or skipped)")
-    print("  Optional choices:", " ".join(plan["capabilities"]) or "none")
-    print("  Exclusions:", " ".join(plan["skip"]) or "none")
-    print("  Review configuration/manual steps above; package installation does not apply macOS settings.")
-    print("  Customize: docs/development-modes.md#selective-development-profiles")
-    print("  Verify: repeat the same selectors with make check-profile; then follow docs/install.md#functional-verification.")
+
+
+def run_configuration(plan, installed):
+    """Link the resolved Stow packages one at a time, dependencies first.
+
+    Stow never replaces an existing file, so a conflict stops only that package
+    and the packages that need it.
+    """
+    if not plan["configs"]:
+        print("No configurations selected.")
+        return
+    if not stow_bin():
+        raise ValueError("GNU Stow is missing; run make setup or make install first.")
+    table = catalogue()["configs"]
+    if installed is not None:
+        for name in plan["configs"]:
+            absent = [r for r in table[name]["requires"] if not is_present(r, installed)]
+            if absent:
+                raise ValueError(f"Configuration {name} needs {', '.join(absent)}; run make install or make setup first.")
+    env = {**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"}
+    failed = []
+    for name in plan["configs"]:
+        if set(table[name].get("needs", [])) & set(failed):
+            failed.append(name)
+            print(f"Skipped {name}: it needs a configuration that was not applied.")
+        elif subprocess.run(["/bin/bash", str(ROOT / "scripts/stow_dotfiles.sh")], env={**env, "PACKAGES": name},
+                            cwd=ROOT).returncode:
+            failed.append(name)
+    if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
+        subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT, check=True)
+    if failed:
+        raise ValueError("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
+                         "(a local Git override can live in ~/.gitconfig.local), then rerun make configure.")
+
+
+# --- Remembered selection -------------------------------------------------------
+LISTS = {"PROFILES": "profiles", "CAPABILITIES": "capabilities", "SKIP": "skip", "CONFIGS": "configs",
+         "MACOS_SKIP": "macos_skip"}
+SCALARS = {"PROFILE": "machine", "DEV_TERMINAL": "terminal", "DEV_EDITOR": "editor"}
+DEFAULTS = {"machine": "", "profiles": ["developer"], "capabilities": [], "skip": [], "configs": [],
+            "terminal": "auto", "editor": "auto", "macos_skip": []}
+
+
+def selection_path():
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return Path(base) / "system-setup/selection.json"
+
+
+def load_selection():
+    path = selection_path()
+    if not path.is_file():
+        return {}
+    try:
+        saved = json.loads(path.read_text())
+        if not isinstance(saved, dict) or set(saved) - set(DEFAULTS):
+            raise ValueError("unexpected fields")
+        for key, value in saved.items():
+            if not isinstance(value, type(DEFAULTS[key])):
+                raise ValueError(f"invalid {key}")
+        return saved
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot read saved selection {path} ({error}); fix or delete it.")
+
+
+def save_selection(sel):
+    """Local, untracked and without anything approved; WORK_APPROVED is never remembered."""
+    path = selection_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    scratch = path.with_suffix(".tmp")
+    fd = os.open(scratch, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as handle:
+        json.dump({key: sel[key] for key in DEFAULTS}, handle, indent=2, sort_keys=True)
+        handle.write("\n")
+    os.replace(scratch, path)
+    return path
+
+
+def build_selection(data, environ):
+    """Defaults < saved selection < variables given now. `none` clears a list; ADD extends it."""
+    sel = {key: list(value) if isinstance(value, list) else value for key, value in DEFAULTS.items()}
+    inherited = {}
+    if environ.get("FRESH") != "1":
+        inherited = load_selection()
+        sel.update(inherited)
+    for name, key in LISTS.items():
+        if environ.get(name, "").strip():
+            sel[key] = [] if environ[name].strip() == "none" else words(environ[name])
+    for name, key in SCALARS.items():
+        if environ.get(name, "").strip():
+            sel[key] = environ[name].strip()
+    for token in words(environ.get("ADD", "")):
+        if token in data["profiles"]:
+            sel["profiles"] = sorted(set(sel["profiles"]) | {token})
+        elif token in data["capabilities"]:
+            sel["capabilities"] = sorted(set(sel["capabilities"]) | {token})
+        elif token in data["configs"]:
+            sel["configs"] = sorted(set(sel["configs"]) | {token})
+        else:
+            raise ValueError(f"ADD: unknown profile, tool or configuration {token!r}")
+        sel["skip"] = [t for t in sel["skip"] if t not in (token, f"config:{token}")]
+    return sel, bool(inherited)
+
+
+def plan_from(data, sel, approved=False, installed=None):
+    return resolve(data, sel["machine"], sel["profiles"], sel["capabilities"], approved, sel["terminal"],
+                   sel["editor"], sel["skip"], sel["configs"], installed)
+
+
+# --- Interactive selection ----------------------------------------------------------
+def ask(prompt, default=""):
+    reply = input(f"{prompt}{f' [{default}]' if default else ''}: ").strip()
+    return reply or default
+
+
+def confirm(prompt):
+    return ask(f"{prompt} (y/N)").lower() in ("y", "yes")
+
+
+def ask_names(prompt, valid, default=""):
+    while True:
+        names = words(ask(prompt, default))
+        bad = [n.lstrip("+-") for n in names if n.lstrip("+-") not in valid]
+        if not bad:
+            return names
+        print(f"  Unknown: {', '.join(bad)}")
+
+
+def prompt_selection(data, sel, installed):
+    print("==> Machine policy")
+    while sel["machine"] not in ("personal", "work"):
+        sel["machine"] = ask("Is this a personal or a work Mac", sel["machine"] or "personal")
+    print("==> Developer profiles (combine freely; they preselect tools and never limit you)")
+    for name, info in data["profiles"].items():
+        print(f"  {name:10} {info['description']}")
+    sel["profiles"] = ask_names("Profiles", data["profiles"], " ".join(sel["profiles"]))
+    print("==> Foundation (preselected; exclude what you do not want)")
+    for name, text in data["foundation"].items():
+        print(f"  {name:8} {text}")
+    kept = [t for t in sel["skip"] if t not in data["foundation"]]
+    excluded = ask_names("Exclude foundation components", data["foundation"], " ".join(
+        t for t in sel["skip"] if t in data["foundation"]))
+    sel["skip"] = kept + excluded
+    for category, items in data["categories"].items():
+        plan = plan_from(data, sel, True)
+        print(f"==> {category}")
+        for name, text in items.items():
+            mark = "x" if set(data["capabilities"][name]) <= plan["modules"] else " "
+            print(f"  [{mark}] {name:16} {text}")
+        for token in ask_names("Add NAME or remove -NAME, Enter to keep", items):
+            name = token.lstrip("+-")
+            if token.startswith("-"):
+                if name in sel["capabilities"]:
+                    sel["capabilities"].remove(name)
+                else:
+                    sel["skip"].append(name)
+            else:
+                sel["skip"] = [t for t in sel["skip"] if t != name]
+                sel["capabilities"] = sorted(set(sel["capabilities"]) | {name})
+    plan = plan_from(data, sel, True, installed)
+    print("==> Configurations (curated Stow packages; applied to tools you already have too)")
+    for name, info in data["configs"].items():
+        print(f"  [{'x' if name in plan['configs'] else ' '}] {name:10} {info['description']}")
+    for token in ask_names("Add NAME or remove -NAME, Enter to keep", data["configs"]):
+        name = token.lstrip("+-")
+        sel["skip"] = [t for t in sel["skip"] if t != f"config:{name}"]
+        if token.startswith("-"):
+            sel["configs"] = [c for c in sel["configs"] if c != name]
+            sel["skip"].append(f"config:{name}")
+        else:
+            sel["configs"] = sorted(set(sel["configs"]) | {name})
+    sel["skip"] = sorted(set(sel["skip"]))
+    return sel
+
+
+# --- Setup steps after packages and configuration -----------------------------------------
+def selection_env(sel):
+    return {**os.environ, "PROFILE": sel["machine"], "PROFILES": " ".join(sel["profiles"]),
+            "CAPABILITIES": " ".join(sel["capabilities"]), "SKIP": " ".join(sel["skip"]),
+            "CONFIGS": " ".join(sel["configs"]), "DEV_TERMINAL": sel["terminal"],
+            "DEV_EDITOR": sel["editor"], "MACOS_SKIP": " ".join(sel["macos_skip"])}
+
+
+def identity_step(plan, interactive):
+    if "git" not in plan["configs"]:
+        return
+    script = str(ROOT / "scripts/git_setup.sh")
+    if subprocess.run(["/bin/bash", script, "--check", plan["machine"]]).returncode == 0 \
+            and (Path.home() / f".config/git/identity-{plan['machine']}.gitconfig").exists():
+        return
+    if interactive and confirm(f"Set up your {plan['machine']} Git identity, SSH key and signing now"):
+        subprocess.run(["/bin/bash", script, plan["machine"]], check=True)
+    else:
+        print(f"Next: bash scripts/git_setup.sh {plan['machine']}  (Git identity, SSH key and signing)")
+
+
+def macos_step(plan, sel, interactive):
+    if not plan["macos"] or not native_mac():
+        return
+    env = selection_env(sel)
+    script = str(ROOT / "scripts/macos.sh")
+    subprocess.run(["/bin/bash", script, "--plan"], env=env, check=True)
+    consent = confirm("Apply these macOS preferences now") if interactive else os.environ.get("MACOS_APPLY") == "1"
+    if consent:
+        subprocess.run(["/bin/bash", script], env=env, check=True)
+    else:
+        print("macOS preferences not changed. Apply later with: make macos")
+
+
+def setup(data, environ):
+    interactive = os.environ.get("YES") != "1"
+    if interactive and not sys.stdin.isatty():
+        raise ValueError("make setup is interactive. For automation use make setup YES=1 PROFILE=personal "
+                         "[PROFILES=...] (add MACOS_APPLY=1 to consent to macOS preferences), or make plan/install.")
+    sel, _ = build_selection(data, environ)
+    installed = brew_inventory()
+    if interactive:
+        sel = prompt_selection(data, sel, installed)
+    approved = approval()
+    plan = plan_from(data, sel, approved, installed)
+    describe(plan, installed)
+    if plan["blockers"] or engine_conflicts(plan, installed):
+        raise ValueError("Resolve the blocker above before applying.")
+    if interactive and not confirm("Apply this plan"):
+        print("Nothing changed.")
+        return
+    print("Selection saved:", save_selection(sel))
+    install(plan, installed)
+    after = brew_inventory()
+    plan = plan_from(data, sel, approved, after)
+    run_configuration(plan, after)
+    identity_step(plan, interactive)
+    macos_step(plan, sel, interactive)
+    print("==> Done. Reapply any time with make setup; add tools with make setup ADD='aws mobile'; check with make verify.")
+
+
+def approval():
+    approved = os.environ.get("WORK_APPROVED", "0")
+    if approved not in ("0", "1"):
+        raise ValueError("WORK_APPROVED must be 0 or 1.")
+    return approved == "1"
+
+
+def verify(plan, installed):
+    missing, unclean = describe(plan, installed)
+    problems = bool(plan["blockers"] or engine_conflicts(plan, installed) or unclean
+                    or plan["packages"] and (installed is None or missing))
+    if "git" in plan["configs"] and subprocess.run(
+            ["/bin/bash", str(ROOT / "scripts/git_setup.sh"), "--check", plan["machine"]]).returncode:
+        problems = True
+    if not problems:
+        print("Packages, configuration and Git identity checks passed; not a functional verification.")
+        print("Next: docs/install.md#functional-verification")
+    return 1 if problems else 0
+
+
+def update(plan, installed):
+    """Upgrade only selected, already installed packages after `brew update`; show them first."""
+    if plan["blockers"]:
+        raise ValueError(" ".join(plan["blockers"]))
+    if not native_mac() or not BREW.is_file():
+        raise ValueError("Updates require native Apple Silicon macOS with Homebrew.")
+    subprocess.run([str(BREW), "update"], check=True, env={**brew_env(), "HOMEBREW_NO_AUTO_UPDATE": ""}, cwd="/")
+    chosen = {"formula": [], "cask": []}
+    for kind, flag in (("brew", "formula"), ("cask", "cask")):
+        outdated = set(subprocess.run([str(BREW), "outdated", f"--{flag}", "--quiet"], check=True, env=brew_env(),
+                                      capture_output=True, text=True, cwd="/").stdout.split())
+        for package in plan["packages"]:
+            package_kind, name = package_identity(package)
+            if package_kind == kind and is_present(package, installed) and \
+                    {name, name.rsplit("/", 1)[-1]} & outdated:
+                chosen[flag].append(name)
+    if not any(chosen.values()):
+        print("Selected packages are up to date.")
+        return
+    print("Selected packages with upgrades:", " ".join(chosen["formula"] + chosen["cask"]))
+    if os.environ.get("YES") != "1" and not (sys.stdin.isatty() and confirm("Upgrade these now")):
+        print("Nothing upgraded. Rerun interactively or with YES=1.")
+        return
+    for flag, names in chosen.items():
+        if names:
+            subprocess.run([str(BREW), "upgrade", f"--{flag}", *names], check=True, env=brew_env(), cwd="/")
+    print("Upgraded. Run make verify; runtimes follow their own managers (mise, rustup).")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("profiles", "plan", "install", "check-profile", "dock-selection"))
+    parser.add_argument("action", choices=("profiles", "plan", "install", "configure", "setup", "verify",
+                                           "check-profile", "update", "dock-selection"))
     args = parser.parse_args()
     data = catalogue()
     if args.action == "profiles":
         for name, info in data["profiles"].items():
             print(f"{name:12} {info['description']}")
-        print("Each persona includes a recommended bundle; no capability selection is required.")
-        print("Advanced overrides: backend language (node/go/rust/python), mobile platform")
-        print("(ios/android/flutter), cloud provider (aws/azure/gcp) replace those defaults.")
-        print("Optional additions:", " ".join(sorted(data["capabilities"])))
-        print("Default developer persona: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
+        print("Each profile includes a recommended bundle; combine several with PROFILES='web mobile'.")
+        print("Foundation (preselected, excludable with SKIP): " + " ".join(data["foundation"]))
+        for category, items in data["categories"].items():
+            print(f"{category}: " + " ".join(items))
+        print("Configurations:", " ".join(data["configs"]), "(CONFIGS=name adds, SKIP=config:name excludes)")
+        print("Default developer profile: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
         print("DEV_TERMINAL=auto|seyal|existing; DEV_EDITOR=auto|neovim|vscode|existing.")
         print("SKIP='atuin flutter' omits selected modules or top-level packages; never uninstalls.")
         print("Module IDs:", " ".join(sorted(data["modules"])))
-        print("Choose machine policy PROFILE=personal|work; PROFILES, CAPABILITIES and SKIP are space separated.")
+        print(f"Remembered selection: {selection_path()} (make setup writes it; ADD=, FRESH=1 and none adjust it).")
+        print("Choose machine policy PROFILE=personal|work; lists are space separated.")
         return 0
     try:
-        approved = os.environ.get("WORK_APPROVED", "0")
-        if approved not in ("0", "1"):
-            raise ValueError("WORK_APPROVED must be 0 or 1.")
-        plan = resolve(data, os.environ.get("PROFILE", ""), words(os.environ.get("PROFILES", "developer")),
-                       words(os.environ.get("CAPABILITIES", "")), approved == "1",
-                       os.environ.get("DEV_TERMINAL", "auto"), os.environ.get("DEV_EDITOR", "auto"),
-                       words(os.environ.get("SKIP", "")))
+        if args.action == "setup":
+            setup(data, os.environ)
+            return 0
+        sel, inherited = build_selection(data, os.environ)
+        if args.action == "update" and not inherited:
+            # No remembered selection: keep the original whole-Homebrew behavior.
+            subprocess.run(["brew", "update"], check=True)
+            subprocess.run(["brew", "upgrade"], check=True)
+            return 0
+        plan = plan_from(data, sel, approval())
         if args.action == "dock-selection":
             if plan["blockers"]:
                 raise ValueError(" ".join(plan["blockers"]))
@@ -456,15 +830,26 @@ def main():
         if native_mac():
             plan["blockers"].extend(brew_config_blockers())
         installed = None if plan["blockers"] else brew_inventory()
-        missing = describe(plan, installed)
+        plan = plan_from(data, sel, approval(), installed) | {"blockers": plan["blockers"]}
+        if inherited:
+            print(f"Using remembered selection {selection_path()}; variables given now take precedence.")
+        if args.action == "verify":
+            return verify(plan, installed)
+        if args.action == "update":
+            return update(plan, installed)
+        missing, _ = describe(plan, installed)
         blocked = bool(plan["blockers"] or engine_conflicts(plan, installed))
         if args.action == "install":
             install(plan, installed)
+        elif args.action == "configure":
+            if blocked:
+                return 1
+            run_configuration(plan, installed)
         elif blocked or args.action == "check-profile" and plan["packages"] and (installed is None or missing):
             return 1
         elif args.action == "check-profile":
             print("Package inventory passed; not a functional verification.")
-            print("Next: docs/install.md#functional-verification")
+            print("Next: make verify, then docs/install.md#functional-verification")
         return 0
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Profile setup: {error}", file=sys.stderr)

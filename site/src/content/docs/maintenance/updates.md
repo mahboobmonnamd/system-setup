@@ -10,7 +10,8 @@ Inspect local changes before pulling a reviewed revision. Update only the affect
 | Change | Action |
 |---|---|
 | Documentation | Pull the change; no provisioning |
-| Mac configuration | `make dotfiles`, then reload the affected shell/app |
+| Mac packages | `make update` (lists selected upgrades first), then `make verify` |
+| Mac configuration | `make configure`, then reload the affected shell/app |
 | Guest changes | Schedule idle maintenance and run `devctl up` |
 
 ## Guest updates (Mac)

@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "developer": {"description": "General developer: Seyal (personal), Neovim, Git and curated Zsh tools", "modules": ["developer-tools", "shell"]},
+    "developer": {"description": "General developer: Seyal (personal), Neovim, Git and curated Zsh tools", "modules": ["developer-tools", "shell", "git-ssh"], "macos": true},
     "web": {"description": "Frontend developer: Node.js; TypeScript and browser tests per project", "profiles": ["developer"], "modules": ["node", "web-tools"]},
     "backend": {"description": "Backend developer: Python + uv, HTTP and PostgreSQL client tools", "profiles": ["developer"], "modules": ["api-tools", "postgres-client"], "recommended": ["python"], "alternatives": ["node", "go", "rust", "python"]},
     "fullstack": {"description": "Full-stack developer: Node.js + Python, HTTP and PostgreSQL client tools", "profiles": ["web", "backend"]},
@@ -9,7 +9,7 @@
     "cloud": {"description": "Cloud architect: IaC, AWS CLI and YAML tools", "profiles": ["developer"], "modules": ["iac", "yaml"], "recommended": ["aws"], "alternatives": ["aws", "azure", "gcp"]},
     "devops": {"description": "DevOps/SRE: Kubernetes, Helm, YAML and shell quality tools", "profiles": ["developer"], "modules": ["kubernetes", "yaml", "shell-quality"]},
     "data": {"description": "Data engineer: Python, uv and SQL tooling; notebook libraries per project", "profiles": ["developer"], "modules": ["python", "sql"]},
-    "minimal": {"description": "Special-purpose utility/service host: Git, GNU Stow, jq and ripgrep; existing system terminal/editor", "modules": ["base"]}
+    "minimal": {"description": "Special-purpose utility/service host: Git, GNU Stow, jq and ripgrep; existing system terminal/editor", "modules": ["base", "git-ssh"]}
   },
   "capabilities": {
     "node": ["node"], "go": ["go"], "rust": ["rust"], "python": ["python"],
@@ -19,7 +19,34 @@
     "backup": ["backup"], "containers": ["containers"], "container-client": ["container-client"],
     "lima": ["lima"], "utm": ["utm"], "ai": ["claude", "codex"], "claude": ["claude"], "codex": ["codex"]
   },
+  "foundation": {
+    "seyal": "Seyal terminal (personal Macs; a work Mac keeps its approved terminal)",
+    "mise": "Mise runtime manager",
+    "shell": "Curated Zsh: prompt, history, completions, plugins and font",
+    "git-ssh": "Git and SSH configuration with per-account identities and signing",
+    "macos": "Developer macOS preferences (preview and explicit consent before applying)"
+  },
+  "categories": {
+    "Languages and runtimes": {"node": "Node.js through Mise", "go": "Go through Mise", "rust": "Rust through Rustup", "python": "Python and uv through Mise"},
+    "Mobile": {"ios": "iOS (you install Xcode)", "android": "Android Studio", "flutter": "Flutter"},
+    "Cloud and data": {"aws": "AWS CLI", "azure": "Azure CLI", "gcp": "Google Cloud CLI", "databases": "DuckDB"},
+    "Terminal and editors": {"shell": "Curated shell tools", "neovim": "Neovim", "vscode": "Visual Studio Code", "seyal": "Seyal terminal"},
+    "Containers and virtual machines": {"containers": "Container engine (OrbStack, or Colima on work Macs)", "container-client": "Docker clients for a remote engine", "lima": "Lima for the isolated agent guest", "utm": "UTM desktop virtual machines"},
+    "AI agents": {"ai": "Claude Code and Codex on the Mac", "claude": "Claude Code", "codex": "Codex"},
+    "Security and backup": {"backup": "age, sops, restic and rclone"}
+  },
+  "configs": {
+    "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"], "requires": ["brew:stow"]},
+    "ssh": {"description": "SSH host aliases for each Git account", "modules": ["git-ssh"], "requires": ["brew:stow"]},
+    "git-delta": {"description": "delta diff pager for Git", "tools": ["brew:git-delta"], "requires": ["brew:git-delta", "brew:stow"], "needs": ["git"]},
+    "zsh": {"description": "Curated Zsh (applied only when Zsh is your login shell)", "modules": ["shell"], "requires": ["brew:stow"]},
+    "nvim": {"description": "Neovim (LazyVim) configuration", "tools": ["brew:neovim"], "requires": ["brew:neovim", "brew:stow"]},
+    "starship": {"description": "Starship prompt", "tools": ["brew:starship"], "requires": ["brew:starship", "brew:stow"]},
+    "atuin": {"description": "Atuin shell history", "tools": ["brew:atuin"], "requires": ["brew:atuin", "brew:stow"]},
+    "lazygit": {"description": "lazygit with delta diffs", "tools": ["brew:lazygit"], "requires": ["brew:lazygit", "brew:git-delta", "brew:stow"], "needs": ["git-delta"]}
+  },
   "modules": {
+    "git-ssh": {"packages": ["brew:git", "brew:stow"], "manual": ["Git identity, SSH key and signing are completed by make setup or scripts/git_setup.sh; no unrelated developer tools are required."]},
     "base": {"packages": ["brew:git", "brew:jq", "brew:ripgrep", "brew:stow"]},
     "node": {"packages": ["brew:mise"], "runtimes": ["node"]},
     "go": {"packages": ["brew:mise"], "runtimes": ["go"]},
@@ -39,7 +66,7 @@
     "aws": {"packages": ["brew:awscli"], "manual": ["Configure an approved AWS account independently if needed."]},
     "azure": {"packages": ["cask:azure-cli"], "manual": ["Configure an approved Azure account independently if needed."]},
     "gcp": {"packages": ["cask:gcloud-cli"], "manual": ["Configure an approved Google Cloud account independently if needed."]},
-    "developer-tools": {"packages": ["brew:stow", "brew:gh", "brew:git-delta", "brew:lazygit", "brew:gitleaks", "brew:fzf", "brew:fd", "brew:bat", "brew:eza", "brew:zoxide"]},
+    "developer-tools": {"packages": ["brew:stow", "brew:gh", "brew:git-delta", "brew:lazygit", "brew:mise", "brew:gitleaks", "brew:fzf", "brew:fd", "brew:bat", "brew:eza", "brew:zoxide"]},
     "shell": {"packages": ["brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab", "cask:font-jetbrains-mono-nerd-font"], "manual": ["Curated shell packages; review and link the relevant tracked configuration separately to activate plugins and shortcuts."]},
     "neovim": {"packages": ["brew:neovim"], "manual": ["Neovim configuration is a separate choice; no LazyVim configuration is linked."]},
     "vscode": {"packages": ["cask:visual-studio-code"]},

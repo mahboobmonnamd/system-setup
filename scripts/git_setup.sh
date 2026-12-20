@@ -3,10 +3,11 @@
 #   ./scripts/git_setup.sh                    # personal only
 #   ./scripts/git_setup.sh personal work      # several at once
 #   ./scripts/git_setup.sh --all              # both
+#   ./scripts/git_setup.sh --check [profile]  # read-only: does the identity resolve?
 #
 # For each profile this, in order:
 #   1. Generates or reuses an ed25519 SSH key
-#   2. Links the managed SSH config with GNU Stow
+#   2. Links the managed Git and SSH configuration with GNU Stow
 #   3. Asks for your name + email, shows them back, and lets you confirm/redo
 #   4. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
 #   5. Adds the key to ssh-agent + Keychain and prints the public key
@@ -29,6 +30,32 @@ ok()   { printf '\033[32m✓\033[0m %s\n' "$*"; }
 warn() { printf '\033[33m!\033[0m %s\n' "$*" >&2; }
 
 host_alias() { case "$1" in personal) echo "github.com";; *) echo "github.com-$1";; esac; }
+
+# Prove the identity is live in a throwaway repo cloned from this profile's host
+# alias. Needs only git and the linked config, not delta, Neovim or other tools.
+# Returns 0 when not configured yet, 1 when the files exist but never load.
+check_one() {
+  local profile="$1" identity="$LIVE_DIR/identity-${1}.gitconfig" expected got scratch
+  if [[ ! -f "$identity" ]]; then
+    warn "$profile identity not set up yet: bash scripts/git_setup.sh $profile"
+    return 0
+  fi
+  expected="$(git config -f "$identity" user.email 2>/dev/null || true)"
+  scratch="$(mktemp -d)" || return 1
+  git -C "$scratch" init -q 2>/dev/null
+  git -C "$scratch" remote add origin "git@$(host_alias "$profile"):owner/repo.git"
+  got="$(git -C "$scratch" config user.email 2>/dev/null || true)"
+  rm -rf "$scratch"
+  if [[ -z "$expected" || "$got" != "$expected" ]]; then
+    warn "$profile identity exists but is not active (expected '$expected', got '${got:-nothing}'). Run: make configure CONFIGS=git"
+    return 1
+  fi
+  if [[ "$(git config -f "$identity" commit.gpgsign 2>/dev/null)" != true ]]; then
+    warn "$profile commit signing is not enabled in $identity"
+    return 1
+  fi
+  ok "$profile identity active: $expected (signing on)"
+}
 
 # Read a required, non-empty value. $1 = prompt, $2 = current value (may be
 # empty/placeholder). Pressing Enter keeps the current value if one exists.
@@ -72,9 +99,10 @@ setup_one() {
     ok "generated $key"
   fi
 
-  # Configure this profile's SSH host as part of key setup.
-  if ! make -C "$REPO_ROOT" stow PACKAGES=ssh; then
-    warn "SSH config setup failed for $profile; ensure GNU Stow is installed and retry."
+  # The Git config loads the identity files and the SSH config selects the key;
+  # link both before writing anything that depends on them.
+  if ! make -C "$REPO_ROOT" stow PACKAGES="git ssh"; then
+    warn "Git/SSH config setup failed for $profile; ensure GNU Stow is installed and move aside any conflicting ~/.gitconfig or ~/.ssh/config (keep local Git settings in ~/.gitconfig.local)."
     return 1
   fi
 
@@ -104,6 +132,7 @@ setup_one() {
   git config -f "$identity" commit.gpgsign true
   git config -f "$identity" tag.gpgsign true
   ok "wrote $identity"
+  check_one "$profile" || return 1
 
   # 3b. allowed_signers: lets `git log --show-signature` verify locally.
   local signers="$LIVE_DIR/allowed_signers"
@@ -126,6 +155,12 @@ setup_one() {
 
 main() {
   local -a profiles
+  if [[ "${1:-}" == "--check" ]]; then
+    shift
+    local rc=0 c
+    for c in "${@:-personal}"; do check_one "$c" || rc=1; done
+    return "$rc"
+  fi
   if [[ "${1:-}" == "--all" ]]; then profiles=("${ALL_PROFILES[@]}")
   elif [[ $# -gt 0 ]]; then profiles=("$@")
   else profiles=(personal); fi

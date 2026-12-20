@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](docs/install.md#4-lima-for-linux-agents-optional), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. On Mac, Zsh linking and fzf-git setup require Zsh as the configured login shell; other shells are not changed. Stow prepares only selected package directories (SSH is untouched unless selected). The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
+Each folder under `stow/` mirrors `$HOME`. `make setup` (or `make configure`) resolves and links the curated packages for your selected or already installed tools: `git`, `ssh`, `git-delta`, `zsh`, `nvim`, `starship`, `atuin`, `lazygit`. The older `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. On Mac, Zsh linking and fzf-git setup require Zsh as the configured login shell; other shells are not changed. Stow prepares only selected package directories (SSH is untouched unless selected). The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 

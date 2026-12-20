@@ -25,7 +25,10 @@ class GitSetupTests(unittest.TestCase):
             "ssh-agent": 'echo "SSH_AUTH_SOCK=/tmp/ssh-agent-test; export SSH_AUTH_SOCK;"',
             "ssh-add": 'echo "$*" >> "$SSH_ADD_LOG"',
             "pbcopy": "cat >/dev/null",
-            "stow": 'echo "$*" >> "$STOW_LOG"; mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config"',
+            "stow": 'echo "$*" >> "$STOW_LOG"; for a in "$@"; do case "$a" in '
+                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig"; '
+                    'for f in common.gitconfig ignore template; do ln -s "$REPO_ROOT/stow/git/.config/git/$f" "$HOME/.config/git/$f"; done ;; '
+                    'ssh) mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config" ;; esac; done',
         }
         for name, body in shims.items():
             path = self.bin / name
@@ -78,7 +81,30 @@ class GitSetupTests(unittest.TestCase):
         self.assertIn("--apple-use-keychain", self.ssh_add_log.read_text())
         self.assertTrue((self.home / ".ssh/config.local").exists())
         self.assertIn("ssh -T git@github.com", result.stdout + result.stderr)
-        self.assertIn("--restow ssh", (Path(self.env["STOW_LOG"])).read_text())
+        self.assertIn("--restow git ssh", (Path(self.env["STOW_LOG"])).read_text())
+
+    def test_minimal_setup_activates_git_identity_without_developer_tools(self):
+        self.install_existing_personal_key()
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("personal identity active: mahboob@example.com (signing on)", result.stdout)
+        self.assertNotIn("delta", (self.home / ".gitconfig").read_text().split("[include]")[0])
+        check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
+                               cwd=ROOT, env=self.env, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+    def test_check_detects_identity_that_never_loads_and_unconfigured_state(self):
+        before = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
+                                cwd=ROOT, env=self.env, capture_output=True, text=True)
+        self.assertEqual(before.returncode, 0)
+        self.assertIn("not set up yet", before.stderr)
+        identity = self.home / ".config/git/identity-personal.gitconfig"
+        identity.parent.mkdir(parents=True)
+        identity.write_text("[user]\n\temail = a@example.com\n[commit]\n\tgpgsign = true\n")
+        broken = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
+                                cwd=ROOT, env=self.env, capture_output=True, text=True)
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn("not active", broken.stderr)
 
     def test_stow_conflict_stops_before_git_identity_or_keychain_changes(self):
         self.install_existing_personal_key()
@@ -90,7 +116,7 @@ class GitSetupTests(unittest.TestCase):
 
         result = self.run_setup()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SSH config setup failed", result.stderr)
+        self.assertIn("config setup failed", result.stderr)
         self.assertFalse((self.home / ".config/git/identity-personal.gitconfig").exists())
         self.assertFalse(self.ssh_add_log.exists())
         self.assertEqual(external.read_text(), "Host keep-me\n")

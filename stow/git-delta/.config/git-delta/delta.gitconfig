@@ -1,0 +1,12 @@
+# Optional: delta pager for git diff / show / log -p. Linked by the git-delta
+# stow package, which setup selects only when git-delta is installed.
+[core]
+	pager = delta
+
+# --- delta: syntax-highlighted diffs (git diff / git show / git log -p) -----
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true          # n / N jump between files in a diff
+	light = true             # colors tuned for a light terminal background
+	line-numbers = true

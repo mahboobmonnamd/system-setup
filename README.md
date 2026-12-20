@@ -35,32 +35,43 @@ Gatekeeper remains enabled.
 mkdir -p ~/Developer
 git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
 cd ~/Developer/system-setup
-make plan PROFILE=personal
-make install PROFILE=personal
+make setup
 eval "$(/opt/homebrew/bin/brew shellenv)"
 ```
 
-### 3. Configure and finish
+### 3. Choose and confirm
 
-On a fresh user account, apply the curated shell and macOS settings. On an
-existing account, keep personal configuration and resolve any Stow conflicts
-before linking. Preview the macOS changes before applying them.
+`make setup` is interactive. It asks whether this is a personal or work Mac,
+which developer profiles you want (combine as many as you like), which parts
+of the foundation to keep and which optional tools to add, grouped by
+category. The foundation is Seyal, Mise, curated Zsh, Git/SSH configuration
+and macOS developer preferences; all are preselected and all can be excluded.
+
+It then prints the complete plan (packages, configuration links and macOS
+preferences) and changes nothing until you confirm. Existing files are never
+replaced; a conflict stops only that configuration and is reported. macOS
+preferences are previewed and applied only with your explicit consent. Git
+identity, SSH key and signing setup is offered at the end.
+
+Your choices are saved in `~/.config/system-setup/selection.json` (local and
+untracked). Then:
 
 ```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-make check-profile PROFILE=personal
+make verify                 # packages, configuration links and Git identity
+make setup ADD='aws mobile' # add profiles, tools or configurations later
+make configure              # (re)apply our configuration to tools you already have
+make update                 # upgrade only the selected packages, after review
+make help                   # every command
 ```
 
-Zsh configuration is applied only when Zsh is your login shell. The settings
-summary lists every applied settings command and the backup location; screenshots default to the clipboard.
-`check-profile` checks package installation. [Verify functionality](docs/install.md#functional-verification)
+Use `make plan` to preview without applying and
+`make setup YES=1 PROFILE=personal PROFILES="web mobile"` for automation
+(macOS preferences need `MACOS_APPLY=1`). Omitted tools are never uninstalled
+and no service, VM or agent is started. Zsh configuration applies only when Zsh
+is your login shell. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
 
-Open Seyal and start developing. [Configure Git identity](docs/install.md#3-git-on-mac)
-when you are ready to commit.
+Open Seyal and start developing.
 
 ## Make it yours
 
