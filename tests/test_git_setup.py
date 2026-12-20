@@ -25,6 +25,7 @@ class GitSetupTests(unittest.TestCase):
             "ssh-agent": 'echo "SSH_AUTH_SOCK=/tmp/ssh-agent-test; export SSH_AUTH_SOCK;"',
             "ssh-add": 'echo "$*" >> "$SSH_ADD_LOG"',
             "pbcopy": "cat >/dev/null",
+            "stow": 'echo "$*" >> "$STOW_LOG"; mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config"',
         }
         for name, body in shims.items():
             path = self.bin / name
@@ -36,6 +37,8 @@ class GitSetupTests(unittest.TestCase):
             "HOME": str(self.home),
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "SSH_ADD_LOG": str(self.ssh_add_log),
+            "STOW_LOG": str(base / "stow.log"),
+            "REPO_ROOT": str(ROOT),
         }
 
     def install_existing_personal_key(self, profile="personal"):
@@ -58,7 +61,7 @@ class GitSetupTests(unittest.TestCase):
             text=True,
         )
 
-    def test_setup_links_managed_ssh_config_without_stow(self):
+    def test_setup_links_managed_ssh_config_with_stow(self):
         self.install_existing_personal_key()
         original_config = self.home / ".ssh/config"
         original_config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
@@ -75,8 +78,9 @@ class GitSetupTests(unittest.TestCase):
         self.assertIn("--apple-use-keychain", self.ssh_add_log.read_text())
         self.assertTrue((self.home / ".ssh/config.local").exists())
         self.assertIn("ssh -T git@github.com", result.stdout + result.stderr)
+        self.assertIn("--restow ssh", (Path(self.env["STOW_LOG"])).read_text())
 
-    def test_unmanaged_config_symlink_stops_before_git_identity_or_keychain_changes(self):
+    def test_stow_conflict_stops_before_git_identity_or_keychain_changes(self):
         self.install_existing_personal_key()
         ssh = self.home / ".ssh"
         ssh.mkdir(mode=0o700, exist_ok=True)
