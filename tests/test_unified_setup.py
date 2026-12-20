@@ -785,3 +785,25 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse({"cask:brave-browser", "cask:claude-code", "cask:codex"} & set(work["packages"]))
         self.assertEqual(work["blockers"], [])
         self.assertFalse(set(plan("minimal")["packages"]) & {"cask:brave-browser", "cask:bitwarden"})
+
+
+class GuestSeparationTests(unittest.TestCase):
+    def test_workstation_entry_points_do_not_depend_on_the_guest_tooling(self):
+        for path in ("scripts/profiles.py", "scripts/bootstrap.sh", "scripts/macos.sh", "scripts/stow_dotfiles.sh",
+                     "scripts/git_setup.sh", "scripts/install_fzf_git.sh"):
+            text = (ROOT / path).read_text()
+            for guest in ("devctl", "vm/provision", "ai_toolkit", "agent_sandbox", "github_credentials"):
+                self.assertNotIn(guest, text, f"{path} mentions {guest}")
+
+    def test_default_selections_install_no_guest_or_agent_software(self):
+        for machine in ("personal", "work"):
+            packages = set(plan("developer", machine=machine)["packages"])
+            self.assertFalse(packages & {"brew:lima", "cask:utm", "cask:claude-code", "cask:codex"}, machine)
+
+    def test_help_keeps_guest_commands_in_their_own_section(self):
+        def make(target):
+            return subprocess.run(["make", "-s", target], cwd=ROOT, capture_output=True, text=True).stdout
+        general, guest = make("help"), make("help-guest")
+        for command in ("devctl", "ai-toolkit", "agent-sandbox", "make vm", "make utm"):
+            self.assertIn(command, guest)
+            self.assertNotIn(command, general.replace("make help-guest", ""))

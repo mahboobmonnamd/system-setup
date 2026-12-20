@@ -10,6 +10,8 @@ ADR 001's objective is narrow: keep autonomous agents off the Mac user account. 
 
 ## Decision
 
+The workstation install (`make setup`) never creates or starts a guest or installs an agent unless you select it. The guest, AI tooling and VMs are separate, optional commands listed by `make help-guest`.
+
 The Mac stays a full development machine for the person. Agents run in the most contained mode that the machine's policy allows.
 
 | Mode | Install | Who works there | Use when |

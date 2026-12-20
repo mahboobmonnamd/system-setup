@@ -53,4 +53,3 @@ fi
 info "Host packages"
 "$BREW" bundle --file="$REPO_ROOT/brew/Brewfile.host"
 echo "Core host finished. Next: make dotfiles, make dev and make work or make personal."
-echo "Agents: make vm && ./scripts/devctl up where local VMs are allowed; otherwise see docs/development-modes.md."
