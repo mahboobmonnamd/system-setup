@@ -140,6 +140,16 @@ class ResolutionTests(unittest.TestCase):
         self.assertEqual(plan("minimal", installed=installed, detect=True, skip="config:starship")["configs"],
                          ["git", "ssh", "git-delta", "lazygit"])
 
+    def test_tool_exclusions_beat_installed_tool_detection(self):
+        installed = {"brew:stow", "brew:atuin", "brew:starship", "brew:lazygit", "brew:git-delta"}
+        result = plan("minimal", installed=installed, detect=True, skip="atuin")
+        self.assertEqual(result["configs"], ["git", "ssh", "git-delta", "starship", "lazygit"])
+        # Excluding a tool a configuration needs excludes that configuration too.
+        result = plan("minimal", installed=installed, detect=True, skip="git-delta")
+        self.assertEqual(result["configs"], ["git", "ssh", "starship", "atuin"])
+        # The same holds when the tool is already installed and the selection plans it.
+        self.assertNotIn("atuin", plan("developer", installed=installed, skip="atuin")["configs"])
+
     def test_minimal_exclusions_apply_to_git_and_ssh_configuration(self):
         self.assertEqual(plan("minimal", skip="config:ssh")["configs"], ["git"])
         self.assertEqual(plan("minimal", skip="git-ssh")["configs"], [])
@@ -476,6 +486,17 @@ class TargetedConfigureTests(Home):
         installed = self.stowed | {"brew:starship", "brew:atuin", "brew:neovim"}
         result = profiles.targeted_configs(self.data, ["installed"], installed, ["config:nvim"])
         self.assertEqual(result["configs"], ["starship", "atuin"])
+
+    def test_installed_keyword_respects_explicit_tool_exclusions(self):
+        installed = self.stowed | {"brew:starship", "brew:atuin"}
+        result = profiles.targeted_configs(self.data, ["installed"], installed, ["atuin"])
+        self.assertEqual(result["configs"], ["starship"])
+        applied = []
+        with patch.object(profiles, "brew_inventory", return_value=installed), \
+                patch.object(profiles, "config_status", return_value="will link"), \
+                patch.object(profiles, "run_configuration", lambda plan, inv: applied.append(plan)):
+            profiles.configure(self.data, {"CONFIGS": "installed", "SKIP": "atuin"})
+        self.assertEqual(applied[0]["configs"], ["starship"])
 
     def test_configure_ignores_unrelated_policy_blockers_and_selection_packages(self):
         profiles.save_selection({**profiles.DEFAULTS, "machine": "work", "profiles": ["developer"],

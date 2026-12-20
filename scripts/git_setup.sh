@@ -73,7 +73,7 @@ check_one() {
   rm -rf "$scratch"
   if wants ssh && [[ -z "$problem" ]]; then
     local ids
-    ids="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null | awk 'tolower($1)=="identityfile"{print $2}')"
+    ids="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null | awk 'tolower($1)=="identityfile"{sub(/^[^ ]+ /, ""); print}')"
     [[ $'\n'"$ids"$'\n' == *"/id_ed25519_${profile}"$'\n'* ]] \
       || problem="SSH config does not select $key for $(host_alias "$profile") (make configure CONFIGS=ssh)"
   fi
@@ -113,6 +113,12 @@ setup_one() {
   local template="$TEMPLATES/identity-${profile}.gitconfig.example"
 
   info "Profile: $profile"
+
+  # A clean home has no ~/.ssh yet; ssh-keygen will not create it.
+  if ! (umask 077; mkdir -p "$HOME/.ssh") || ! chmod 700 "$HOME/.ssh"; then
+    warn "cannot prepare $HOME/.ssh"
+    return 1
+  fi
 
   # 1. SSH key first, so the passphrase prompt is clearly its own step.
   if [[ -f "$key" ]]; then
@@ -155,7 +161,7 @@ setup_one() {
   git config -f "$identity" user.name  "$name"
   git config -f "$identity" user.email "$email"
   git config -f "$identity" user.signingkey "$key.pub"
-  git config -f "$identity" core.sshCommand "ssh -i $key -o IdentitiesOnly=yes"
+  git config -f "$identity" core.sshCommand "ssh -i \"$key\" -o IdentitiesOnly=yes"
   git config -f "$identity" commit.gpgsign true
   git config -f "$identity" tag.gpgsign true
   ok "wrote $identity"

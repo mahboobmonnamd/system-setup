@@ -214,6 +214,9 @@ def resolve_configs(data, modules, packages, installed, explicit, skip, skip_pac
     excluded = {t[7:] for t in skip if t.startswith("config:")}
     excluded |= {name for name, entry in table.items()
                  if entry.get("modules") and not entry.get("tools") and set(entry["modules"]) <= set(skip_modules)}
+    # An excluded tool (or one a configuration needs) excludes that configuration, even if installed.
+    skipped_tools = set(skip_packages) - {"brew:stow"}
+    excluded |= {name for name, entry in table.items() if set(entry["requires"]) & skipped_tools}
     unknown = explicit - table.keys()
     if unknown:
         raise ValueError(f"Unknown configuration: {', '.join(sorted(unknown))}")
@@ -239,10 +242,7 @@ def resolve_configs(data, modules, packages, installed, explicit, skip, skip_pac
 
     if not targeted:
         for name in wanted:
-            for package in table[name]["requires"]:
-                if package in skip_packages:
-                    raise ValueError(f"Configuration {name} needs {package}, which SKIP removes.")
-                packages.add(package)
+            packages.update(table[name]["requires"])
 
     def triggered(entry):
         if set(entry.get("modules", [])) & modules:

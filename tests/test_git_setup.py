@@ -129,6 +129,35 @@ class GitSetupTests(unittest.TestCase):
         # An excluded SSH configuration is not demanded.
         self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
+    def test_clean_home_without_ssh_directory_generates_the_key(self):
+        # ssh-keygen does not create ~/.ssh; setup must, with private permissions.
+        keygen = self.bin / "ssh-keygen"
+        keygen.write_text('#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -f ] && f="$2"; shift; done\n'
+                          '[ -d "$(dirname "$f")" ] || { echo "No such directory" >&2; exit 1; }\n'
+                          'echo private > "$f"; echo "ssh-ed25519 AAAATEST fixture@mac" > "$f.pub"\n')
+        keygen.chmod(0o700)
+        self.assertFalse((self.home / ".ssh").exists())
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(oct((self.home / ".ssh").stat().st_mode & 0o777), "0o700")
+        self.assertTrue((self.home / ".ssh/id_ed25519_personal.pub").exists())
+
+    def test_key_path_with_spaces_is_quoted_for_git_and_verified(self):
+        self.install_existing_personal_key()
+        self.assertIn(" ", str(self.home))
+        self.assertEqual(self.run_setup().returncode, 0)
+        command = subprocess.run(["git", "config", "-f", str(self.home / ".config/git/identity-personal.gitconfig"),
+                                  "core.sshCommand"], capture_output=True, text=True).stdout.strip()
+        self.assertIn('"' + str(self.home / ".ssh/id_ed25519_personal") + '"', command)
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_managed_ssh_config_parses_where_usekeychain_is_unknown(self):
+        text = (ROOT / "stow/ssh/.ssh/config").read_text()
+        self.assertLess(text.index("IgnoreUnknown UseKeychain"), text.index("UseKeychain yes"))
+        result = subprocess.run(["ssh", "-F", str(ROOT / "stow/ssh/.ssh/config"), "-G", "github.com"],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_missing_prerequisites_stop_before_any_change(self):
         (self.bin / "stow").unlink()
         result = self.run_setup()

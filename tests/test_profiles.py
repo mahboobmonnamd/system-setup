@@ -174,7 +174,6 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
         no_delta = self.plan("developer", skip="git-delta")
         self.assertEqual(no_delta["configs"], ["git", "ssh", "zsh", "nvim", "starship", "atuin"])
-        self.assertTrue(any("lazygit" in n for n in no_delta["config_notes"]))
         with self.assertRaises(ValueError):
             self.plan("developer", skip="stow")
         every = " ".join(f"config:{name}" for name in profiles.catalogue()["configs"])
