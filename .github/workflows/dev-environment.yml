@@ -44,6 +44,9 @@ jobs:
       - name: Rehearse encrypted offline recovery
         if: runner.os == 'macOS'
         run: bash tests/recovery-macos.sh
+      - name: Qualify real macOS preferences and recovery (disposable runner)
+        if: runner.os == 'macOS'
+        run: python3 -B tests/live_macos_preferences.py
       - name: Bootstrap the native macOS host twice
         if: runner.os == 'macOS'
         run: |
@@ -85,7 +88,9 @@ jobs:
           make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
           export PATH="/opt/homebrew/bin:$PATH"
           mise exec -- node --version
+          mise exec -- node -e 'if (2 + 2 !== 4) process.exit(1)'
           mise exec -- python --version
+          mise exec -- python -c 'assert 2 + 2 == 4'
           "$(brew --prefix libpq)/bin/psql" --version
           make macos-plan PROFILE=personal
           make macos-plan MACOS_SETTINGS=basic PROFILE=work
@@ -105,11 +110,23 @@ jobs:
         run: |
           home="$RUNNER_TEMP/home"
           mkdir -p "$home"
+          # The hosted runner is disposable; choose Zsh for this test account
+          # if its image defaults to another shell. The installer never does this.
+          if ! dscl /Search -read "/Users/$(id -un)" UserShell | grep -E ' /[^ ]*/zsh$'; then
+            sudo chsh -s /bin/zsh "$(id -un)"
+          fi
+          HOME="$home" make stow PACKAGES=git
+          test -L "$home/.gitconfig"
+          test ! -e "$home/.ssh"
+          test ! -e "$home/.config/zsh"
           for pass in 1 2; do
             HOME="$home" make stow
           done
+          test -f "$home/.config/zsh/env.local.zsh"
+          test ! -e "$home/.ssh"
           HOME="$home" bash scripts/install_fzf_git.sh
-          HOME="$home" zsh -ic 'echo shell-ok'
+          HOME="$home" zsh -ic 'git --version && fzf --version && alias gco && echo shell-ok'
+          HOME="$home" nvim --headless -u NONE -i NONE '+quit'
       - name: Verify fresh native toolchains and interactive shell
         run: |
           home="$RUNNER_TEMP/home"

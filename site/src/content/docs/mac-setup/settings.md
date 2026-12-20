@@ -15,8 +15,9 @@ make macos
 
 The developer defaults show file extensions and their change warning, Finder
 path/status bars, list view, code-safe text input, stable Spaces ordering and
-Dock running-app indicators while hiding recent Dock apps. They do not force
-appearance, accent behavior, trackpad gestures, Dock pins, screenshots, cloud
+Dock running-app indicators while hiding recent Dock apps. Screenshots default
+to the clipboard while preserving the current file-save location. Other
+preferences, including appearance, accent behavior, trackpad gestures, Dock pins, cloud
 saving, notifications, battery or accessibility preferences.
 
 | Choice | Example for preview; repeat with `make macos` to apply |
@@ -27,8 +28,10 @@ saving, notifications, battery or accessibility preferences.
 | Trackpad gestures | `TRACKPAD_GESTURES=1 make macos-plan` |
 | Curated Dock | `CURATED_DOCK=1 make macos-plan` |
 | Mobile Dock with VS Code | `make macos-plan PROFILES=mobile CAPABILITIES=ios DEV_EDITOR=vscode CURATED_DOCK=1` |
-| Screenshot folder | `SCREENSHOT_TARGET=file make macos-plan` |
+| Screenshot folder / preserve existing destination | `SCREENSHOT_TARGET=file make macos-plan` or `SCREENSHOT_TARGET=preserve make macos-plan` |
 
+The terminal summarizes applied/preserved settings and links to customization.
+Verify clipboard behavior in Cmd+Shift+5 → Options.
 Skip groups are finder, text, keyboard, dock, trackpad and screenshots.
 The optional curated Dock honors the same profile and `SKIP` selection
 and only replaces pins when explicitly requested. Clipboard screenshot mode

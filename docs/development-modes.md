@@ -190,7 +190,9 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 make check-profile PROFILE=personal
 ```
 
-The default `PROFILES=developer` gives a useful daily terminal/editor setup.
+The default `PROFILES=developer` gives a useful daily terminal/editor setup,
+without language runtimes or a runtime manager. Specialized personas select
+mise for Node/Go/Python or Rustup for Rust.
 Select a persona when you need specialized tools; its recommended stack is
 automatic. Repeat the same selection when checking or installing. On a fresh
 account, after reviewing the planned configuration, use the recommended
@@ -203,7 +205,10 @@ make macos-plan
 make macos
 ```
 
-These activate the tracked Zsh configuration, local history, prompt, Git and
+On macOS the Zsh files and fzf-git helper are configured only if the actual
+login shell is Zsh; a different or unverifiable shell is preserved. Stow
+prepares only selected package paths. These activate the tracked Zsh
+configuration (when eligible), local history, prompt, Git and
 Neovim settings, pinned fzf-git shortcuts, and curated macOS preferences.
 On an established account, review existing files and resolve conflicts before
 linking; use the plan's exact Stow package list with an alternate editor.
@@ -321,7 +326,7 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   existing defaults. Continue to use project version files and reviewed projects.
 - `make check-profile` reports whether the selected top-level Homebrew packages
   are installed; it does not certify SDKs, runtime versions, VM isolation or app
-  behavior. Manual steps remain visible. `make check PROFILE=personal|work`
+  behavior. Follow [functional verification](install.md#functional-verification) for the shell, editor, terminal and selected runtimes. Manual steps remain visible. `make check PROFILE=personal|work`
   retains its old machine-bundle drift report and may show selective-only
   packages outside its legacy inventory.
 - Profile selection does not link Stow packages, change macOS defaults, execute

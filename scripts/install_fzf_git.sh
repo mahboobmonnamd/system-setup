@@ -1,6 +1,9 @@
 #!/bin/bash
 # Install a reviewed fzf-git.sh revision explicitly, never during shell startup.
 set -euo pipefail
+# shellcheck source=scripts/login_shell.sh
+source "$(dirname "${BASH_SOURCE[0]}")/login_shell.sh"
+if ! zsh_login_shell; then exit 0; fi
 umask 077
 revision=57ef995e245923ae05721e876c42100a1896ad6c
 expected=a2b1502d169fefca863b51c419bfdc8d45683a8815b2c3fa1885ace0a2e173be

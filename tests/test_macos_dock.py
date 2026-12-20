@@ -25,11 +25,11 @@ class SettingsPlanTests(unittest.TestCase):
         for item in ("AppleShowAllExtensions -bool true", "FXEnableExtensionChangeWarning -bool true",
                      "ShowPathbar -bool true", "NSAutomaticQuoteSubstitutionEnabled -bool false",
                      "NSAutomaticDashSubstitutionEnabled -bool false", "mru-spaces -bool false",
-                     "show-recents -bool false"):
+                     "show-recents -bool false", "screencapture target -string clipboard"):
             self.assertIn(item, r.stdout)
         for key in ("AppleInterfaceStyle", "ApplePressAndHoldEnabled", "persistent-apps -array",
                     "AppleReduceDesktopTinting", "NSDocumentSaveNewDocumentsToCloud", "disableHotPlug",
-                    "defaults write com.apple.screencapture", "killall", "osascript", "chflags"):
+                    "screencapture location", "killall", "osascript", "chflags"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("No security, network, login, account or privacy controls are changed", r.stdout)
 
@@ -39,6 +39,7 @@ class SettingsPlanTests(unittest.TestCase):
         self.assertIn("AppleShowAllExtensions -bool true", r.stdout)
         self.assertNotIn("NSAutomaticQuoteSubstitutionEnabled", r.stdout)
         self.assertNotIn("defaults write com.apple.dock", r.stdout)
+        self.assertNotIn("defaults write com.apple.screencapture", r.stdout)
 
     def test_explicit_preferences_show_only_when_requested(self):
         r = self.plan(KEY_REPEAT="fast", TRACKPAD_GESTURES="1", SCREENSHOT_TARGET="file",
@@ -55,10 +56,10 @@ class SettingsPlanTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("Back up these preference domains before apply: NSGlobalDomain com.apple.finder", r.stdout)
         for key in ("defaults write com.apple.dock", "NSAutomatic", "AppleKeyboardUIMode",
-                    "ApplePressAndHoldEnabled", "TrackpadThreeFingerDrag", "screencapture", "killall Dock"):
+                    "ApplePressAndHoldEnabled", "TrackpadThreeFingerDrag", "defaults write com.apple.screencapture", "killall Dock"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("killall Finder", r.stdout)
-        r = self.plan(MACOS_SKIP="finder text keyboard dock")
+        r = self.plan(MACOS_SKIP="finder text keyboard dock screenshots")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("No preference domains selected", r.stdout)
         self.assertNotIn("defaults write", r.stdout)
@@ -69,6 +70,18 @@ class SettingsPlanTests(unittest.TestCase):
         self.assertIn("screencapture target -string clipboard", r.stdout)
         self.assertNotIn("screencapture location", r.stdout)
         self.assertNotIn("mkdir -p", r.stdout)
+
+    def test_summary_and_explicit_preserve(self):
+        r = self.plan(SCREENSHOT_TARGET="preserve")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("defaults write com.apple.screencapture", r.stdout)
+        self.assertIn("Screenshot destination: preserved", r.stdout)
+        r = self.plan(MACOS_SKIP="screenshots", SCREENSHOT_TARGET="file")
+        self.assertIn("Screenshot destination: preserved", r.stdout)
+        self.assertNotIn("defaults write com.apple.screencapture", r.stdout)
+        r = self.plan()
+        self.assertIn("Screenshot destination: clipboard", r.stdout)
+        self.assertIn("Customize: docs/install.md#curated-macos-preferences", r.stdout)
 
     def test_invalid_dock_selection_fails_before_preference_changes(self):
         r = self.plan(CURATED_DOCK="1", SKIP="typo")

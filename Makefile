@@ -18,7 +18,7 @@ MACOS_SKIP ?=
 DEV_TERMINAL ?= auto
 DEV_EDITOR ?= auto
 WORK_APPROVED ?= 0
-export PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP
+export PACKAGES PROFILE PROFILES CAPABILITIES DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP
 
 # Legacy install targets have independent Brewfiles. Refuse a skip they
 # cannot honor instead of silently installing the excluded tools.
@@ -115,26 +115,9 @@ utm:
 
 dotfiles: shell-tools stow
 
-# --restow = re-link (safe to run repeatedly; picks up new files)
-# --target  = where the symlinks land; --dir = where the packages live
-# Pre-creating ~/.ssh (700) stops stow from symlinking the whole directory
-# into the repo — only the config file inside it gets linked.
-# Touch config.local so `Include ~/.ssh/config.local` always resolves.
+# Prepare/link only the selected packages; Zsh requires a Zsh login shell on Mac.
 stow:
-	@mkdir -p $(HOME)/.config $(HOME)/.config/zsh $(HOME)/.ssh && chmod 700 $(HOME)/.ssh
-	@touch $(HOME)/.ssh/config.local
-	@# Seed machine-local env overrides (gitignored) from the example once
-	@if [ ! -f $(HOME)/.config/zsh/env.local.zsh ]; then \
-		cp stow/zsh/.config/zsh/env.local.zsh.example $(HOME)/.config/zsh/env.local.zsh; \
-	fi
-	@# OrbStack (make personal) may write a real ~/.ssh/config
-	@# before stow runs. This package owns that path — back up and replace.
-	@if [ -n "$(filter ssh,$(PACKAGES))" ] && [ -e $(HOME)/.ssh/config ] && [ ! -L $(HOME)/.ssh/config ]; then \
-		bak="$(HOME)/.ssh/config.pre-stow.$$(date +%Y%m%d%H%M%S).bak"; \
-		mv $(HOME)/.ssh/config "$$bak"; \
-		echo "Moved existing ~/.ssh/config -> $$bak (merge into ~/.ssh/config.local if needed)"; \
-	fi
-	stow --dir=stow --target=$(HOME) --restow $(PACKAGES)
+	bash scripts/stow_dotfiles.sh
 
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)

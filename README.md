@@ -54,6 +54,11 @@ make macos
 make check-profile PROFILE=personal
 ```
 
+Zsh configuration is applied only when Zsh is your login shell. The settings
+summary explains the applied defaults; screenshots default to the clipboard.
+`check-profile` checks package installation. [Verify functionality](docs/install.md#functional-verification)
+in a new terminal before relying on the setup.
+
 Open Seyal and start developing. [Configure Git identity](docs/install.md#3-git-on-mac)
 when you are ready to commit.
 

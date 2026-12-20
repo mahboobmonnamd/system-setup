@@ -410,7 +410,16 @@ def install(plan, installed):
         subprocess.run(["/bin/bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *plan["runtimes"]],
                        check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
                        cwd=ROOT)
-    print("Selected packages/runtime provisioning completed. Review manual steps above; rerun on failure.")
+    print("Selected packages/runtime provisioning completed.")
+    print("==> Setup choices")
+    print("  Workloads:", " ".join(plan["profiles"]))
+    print("  Terminal:", plan["terminal"], "| Editor:", plan["editor"])
+    print("  Runtimes:", ", ".join(plan["runtimes"]) or "none (baseline or skipped)")
+    print("  Optional choices:", " ".join(plan["capabilities"]) or "none")
+    print("  Exclusions:", " ".join(plan["skip"]) or "none")
+    print("  Review configuration/manual steps above; package installation does not apply macOS settings.")
+    print("  Customize: docs/development-modes.md#selective-development-profiles")
+    print("  Verify: repeat the same selectors with make check-profile; then follow docs/install.md#functional-verification.")
 
 
 def main():
@@ -453,6 +462,9 @@ def main():
             install(plan, installed)
         elif blocked or args.action == "check-profile" and plan["packages"] and (installed is None or missing):
             return 1
+        elif args.action == "check-profile":
+            print("Package inventory passed; not a functional verification.")
+            print("Next: docs/install.md#functional-verification")
         return 0
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Profile setup: {error}", file=sys.stderr)

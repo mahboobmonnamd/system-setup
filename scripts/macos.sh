@@ -19,7 +19,12 @@ CURATED_DOCK=${CURATED_DOCK:-0}
 HOT_CORNERS=${HOT_CORNERS:-0}
 KEY_REPEAT=${KEY_REPEAT:-preserve}
 TRACKPAD_GESTURES=${TRACKPAD_GESTURES:-0}
-SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-preserve}
+# This is our developer preference, not the factory macOS default.
+if [[ $MACOS_SETTINGS == developer ]]; then
+  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-clipboard}
+else
+  SCREENSHOT_TARGET=${SCREENSHOT_TARGET:-preserve}
+fi
 RELOAD_UI=${RELOAD_UI:-0}
 DEV_TERMINAL=${DEV_TERMINAL:-auto}
 DEV_EDITOR=${DEV_EDITOR:-auto}
@@ -240,7 +245,7 @@ if enabled dock && [[ $HOT_CORNERS == 1 ]]; then
 fi
 
 if (( screenshot )); then
-  echo "==> Optional screenshot destination: $SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
+  echo "==> Screenshot destination: $SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
   if [[ $SCREENSHOT_TARGET == file ]]; then
     run mkdir -p "${HOME}/Screenshots"
     run defaults write com.apple.screencapture location -string "${HOME}/Screenshots"
@@ -254,9 +259,34 @@ if [[ $RELOAD_UI == 1 ]]; then
   if (( dock )); then run killall Dock || true; fi
 fi
 
-echo "==> Preserved by default: appearance, accent entry/repeat speed, accessibility gestures,"
-echo "    existing Dock pins/size/position/autohide, screenshot destination, cloud saves,"
-echo "    battery/charging, notification preferences, login items, sharing and privacy permissions."
+# Report effective choices (including skips and overrides), not an inventory of
+# the user's pre-existing preferences. No saved configuration is silently changed.
+choice() {
+  local label="$1" selected="$2" value="$3"
+  if (( selected )); then printf '  %s: %s\n' "$label" "$value"; else printf '  %s: preserved\n' "$label"; fi
+}
+echo "==> Settings summary ($mode)"
+choice "Finder" "$finder" "$MACOS_SETTINGS defaults (extensions, paths, status)"
+choice "Text input" "$text_input" "literal coding punctuation, no automatic corrections"
+choice "Keyboard navigation" "$keyboard" "enabled"
+choice "Key repeat" "$repeat" "fast (accent entry disabled)"
+if enabled dock && [[ $MACOS_SETTINGS == developer ]]; then dock_defaults=1; else dock_defaults=0; fi
+choice "Dock navigation" "$dock_defaults" "recent apps hidden, stable Spaces, indicators"
+choice "Dock pins" "$pins" "curated installed apps"
+if enabled dock; then
+  printf '  Dock size / position / autohide: %s / %s / %s\n' "$DOCK_SIZE" "$DOCK_POSITION" "$DOCK_AUTOHIDE"
+else
+  echo "  Dock size / position / autohide: preserved"
+fi
+if enabled dock && [[ $HOT_CORNERS == 1 ]]; then corners=1; else corners=0; fi
+choice "Hot corners" "$corners" "Shift + bottom-right shows desktop"
+choice "Trackpad gestures" "$gestures" "tap to click and three-finger drag"
+choice "Screenshot destination" "$screenshot" "$SCREENSHOT_TARGET (verify in Cmd+Shift+5)"
+echo "  Appearance, cloud saves, battery, notifications, sharing and privacy: unchanged"
+echo "  Customize: docs/install.md#curated-macos-preferences"
+echo "  Preview a different destination: make macos-plan SCREENSHOT_TARGET=file"
+echo "  Preserve a group: make macos-plan MACOS_SKIP=screenshots"
+echo "  Repeat with make macos only after reviewing your complete plan."
 
 cat <<'CHECKLIST'
 

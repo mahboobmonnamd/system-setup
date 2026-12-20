@@ -2,7 +2,7 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](docs/install.md#4-lima-for-linux-agents-optional), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
+Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. On Mac, Zsh linking and fzf-git setup require Zsh as the configured login shell; other shells are not changed. Stow prepares only selected package directories (SSH is untouched unless selected). The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
@@ -187,7 +187,7 @@ Deliberately minimal: Spotlight stays as the launcher.
   Accessibility permission
 - `make macos-plan` / `make macos` — preview then explicitly back up and apply
   developer input, Finder and Dock navigation preferences. Fast repeat, trackpad
-  gestures, Dock pins and screenshots are optional. See [curated macOS preferences](docs/install.md#curated-macos-preferences).
+  gestures and Dock pins are optional; developer screenshots default to clipboard and can be changed to file or preserved. See [curated macOS preferences](docs/install.md#curated-macos-preferences).
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
 ## Finicky (browser routing)

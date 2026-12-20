@@ -30,6 +30,8 @@ eval "$(/opt/homebrew/bin/brew shellenv)"
 make check-profile PROFILE=personal PROFILES=fullstack
 ```
 
+The general developer persona intentionally installs no language runtime; specialized profiles select mise or Rustup as needed. Package inventory is separate from [functional verification](../../getting-started/verify/).
+
 Review the plan's curated configuration commands for Zsh, Git, Neovim and
 macOS preferences before applying them. No per-tool selection is needed.
 Advanced overrides are optional: `PROFILES=backend CAPABILITIES=go` replaces

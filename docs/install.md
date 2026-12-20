@@ -88,11 +88,15 @@ make macos
 ```
 
 The plan prints the relevant dotfile command if you chose another editor.
+On macOS, Zsh configuration and its fzf-git helper are applied only when the
+account's configured login shell is Zsh (not merely the current process or
+`$SHELL`). Otherwise they are skipped; no login shell is changed. Only selected
+Stow packages prepare their directories and local overrides.
 Terminal/editor and stack overrides are advanced options; for example
 `make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"` omits those
 requests. Repeat the same options for install/check and use the plan's
 filtered configuration command (not the broad default Stow list). Mise
-manages Node, Go and Python; Rustup manages Rust. Skipping mise or rustup
+manages Node, Go and Python; Rustup manages Rust. The general developer persona installs no language runtime or runtime manager by default; a language-specific persona or capability selects the appropriate tools. Skipping mise or rustup
 also omits that manager's runtime provisioning. Homebrew may install
 dependencies, and skipping never removes existing tools. The installer
 never replaces existing settings or uninstalls software. AI, containers and
@@ -127,6 +131,39 @@ The setup checkout supplies Mac shell and application settings. Keep the trusted
 
 Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
 
+### Functional verification
+
+`make check-profile` confirms selected Homebrew package installation only.
+Repeat the same persona, capabilities, skips and policy used during install.
+In a new Seyal/Terminal window (or your chosen terminal), confirm the expected
+shell, prompt, directory navigation, Git and fuzzy search. If using Zsh:
+
+```sh
+zsh -ic 'git --version && fzf --version && alias gco'
+```
+
+Try Tab completion, a Git alias reminder and an fzf-git shortcut in a test
+repository. If using Neovim, run `nvim --headless -u NONE -i NONE '+quit'`
+to check the binary, then open Neovim normally and verify the reviewed
+LazyVim configuration and editor workflow separately (plugin bootstrap may
+download dependencies). Type into Seyal and check resize, input and paste.
+
+Check only the runtimes installed by your persona. Run the commands below
+from a trusted neutral directory, or use a reviewed project's pinned versions:
+
+```sh
+mise exec -- node -e 'console.log("node-ok")'
+mise exec -- python -c 'print("python-ok")'
+mise exec -- go version
+rustc --version
+cargo --version
+```
+
+For the full legacy native runtime bundle, `make dev-check` runs compile/run
+smoke tests for Rust, Node, Go and Python together. It is not the selective
+profile inventory check. Finish by building and testing your actual project;
+mobile SDKs, VM isolation and GUI behavior require separate qualification.
+
 ### Optional desktop OS testing
 
 Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
@@ -151,6 +188,7 @@ make macos
 | Finder path and status bars, list view, folders first, search current folder | Navigate projects more predictably |
 | Disable smart quotes/dashes, auto-capitalization, spelling correction and double-space period | Preserve literal code, commands and identifiers |
 | Keyboard navigation, stable Spaces ordering, hide recent Dock apps, show process indicators | Keyboard-first work and predictable window locations |
+| Screenshots to clipboard (preserve existing file-save location) | Paste screenshots directly into reviews, messages and editors |
 
 Apple describes the user-facing [Finder extension settings](https://support.apple.com/guide/mac-help/mchlp2304/mac),
 [text substitutions](https://support.apple.com/guide/mac-help/mh35735/mac) and
@@ -159,23 +197,32 @@ Underlying preference keys are implementation details, not stable Apple APIs;
 verify the actual UI after applying. The script does not claim to enforce them
 on managed machines.
 
-Personal preferences are preserved unless explicitly requested. Repeat identical
+Other personal preferences are preserved unless explicitly requested. The
+terminal prints the effective settings (including preserved groups) and a link
+to customization. Repeat identical
 options with plan and apply:
 
 | Option | Effect |
 |---|---|
-| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only; keep text input and Dock behavior |
+| `MACOS_SETTINGS=basic` | File extensions/warnings and Finder path/status only; keep text input, Dock and screenshot behavior |
 | `MACOS_SKIP="dock text"` | Preserve selected groups, overriding their defaults and explicit flags. Groups: finder, text, keyboard, dock, trackpad, screenshots |
 | `KEY_REPEAT=fast` | Fast repeat; disables press-and-hold accent entry, so opt in only if wanted |
 | `TRACKPAD_GESTURES=1` | Tap-to-click and three-finger drag; verify accessibility/gesture needs |
 | `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
 | `DOCK_SIZE=48 DOCK_POSITION=bottom DOCK_AUTOHIDE=true` | Explicit Dock geometry; otherwise preserve current choices |
 | `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
-| `SCREENSHOT_TARGET=file` or `clipboard` | Explicit destination; only file mode changes the folder to ~/Screenshots; clipboard preserves the file location; verify Screenshot Options |
+| `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve. File mode uses ~/Screenshots; clipboard preserves any existing file location. Verify Screenshot Options. |
 | `RELOAD_UI=1` | Reload only affected Finder/Dock after changes; otherwise log out/in later if needed |
 
 For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
 previews the mobile-oriented Dock with the selected installed editor and SDK app.
+For screenshots, `make macos-plan SCREENSHOT_TARGET=file` previews saving to
+`~/Screenshots`; `SCREENSHOT_TARGET=preserve` or `MACOS_SKIP=screenshots` leaves the
+destination unchanged. This is our developer default, not Apple's factory
+default. Verify in Cmd+Shift+5 → Options → Clipboard; take a non-sensitive
+screenshot and paste it. If the setting is not respected on your macOS version,
+choose Clipboard in Screenshot Options manually, or hold Control with the
+screenshot shortcut (see [Apple's screenshot guide](https://support.apple.com/guide/mac-help/mh26782/mac)).
 The optional Dock uses the same profile resolver and honors `SKIP`; repeat
 your package selection when previewing it. It only pins installed known
 applications (Apple Terminal is the fallback for an existing terminal choice;
@@ -211,7 +258,7 @@ by default. `make touchid` remains a separate optional privileged action.
 - [ ] Desktop & Dock: verify pinned apps, native tiling and selected hot corners.
 - [ ] Menu Bar / Control Center: verify battery percentage, Wi-Fi and essential items.
 - [ ] Cmd+Shift+5 → Options: verify screenshot destination (Clipboard or selected folder).
-- [ ] Finder: add Developer, Documents, Downloads and Screenshots to Favorites.
+- [ ] Finder: add Developer, Documents, Downloads and (if used) Screenshots to Favorites.
 - [ ] Focus / Notifications: configure Development, Meetings and Personal as desired; retain urgent contacts and calendar reminders.
 - [ ] Spotlight search privacy: exclude only known disposable caches if necessary, not the entire home or Developer directory.
 - [ ] Browser: separate personal and development profiles; do not store agent credentials in personal browser profiles.
