@@ -86,7 +86,7 @@ class GitSetupTests(unittest.TestCase):
 
         result = self.run_setup()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("SSH configuration setup failed", result.stderr)
+        self.assertIn("SSH config setup failed", result.stderr)
         self.assertFalse((self.home / ".config/git/identity-personal.gitconfig").exists())
         self.assertFalse(self.ssh_add_log.exists())
         self.assertEqual(external.read_text(), "Host keep-me\n")
