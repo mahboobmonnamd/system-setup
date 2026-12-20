@@ -16,8 +16,8 @@ The Mac stays a full development machine for the person. Agents run in the most 
 
 | Mode | Install | Who works there | Use when |
 |---|---|---|---|
-| Native | `make bootstrap`, `make dotfiles`, `make dev`, and `make work` or `make personal` | The person | Always available. Xcode, VPN, corporate SSO and registries, Kubernetes; containers only where a container VM is allowed |
-| Isolated | add `make vm`, then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, Linux on arm64 or amd64 through Rosetta) |
+| Native | `make setup` with Personal or Work | The person | Always available. Xcode, VPN, corporate SSO and registries, Kubernetes; containers only where a container VM is allowed |
+| Isolated | add the Lima tool (`TOOLS=lima`), then `./scripts/devctl up` | Agents with broad permissions | Local VMs are allowed and the work fits the guest (public network, Linux on arm64 or amd64 through Rosetta) |
 | Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited, the agent is approved, and the Mac holds nothing the agent must not read. Weaker than the others: see below |
 | Remote | an employer devbox, Codespaces or a cloud agent | Agents and people | Corporate-network work, amd64 or heavy builds, repositories that must not share a trust domain |
 
@@ -31,7 +31,7 @@ Answer in order and stop at the first that settles it.
 2. Does the company provide a managed environment, such as a remote devbox, a cloud agent or managed Claude Code settings? Use it. Managed settings override the templates here.
 3. Are local VMs allowed? Ask IT explicitly, not just whether Lima installs. Every container engine on macOS, Colima and Podman included, also runs a VM, so ask two separate questions: is a container engine approved, and is a general-purpose VM such as Lima approved? `make work` installs neither until you uncomment it.
    - Both allowed: use isolated mode for agents and the approved engine for containers.
-   - Only a container engine: uncomment it in `Brewfile.work`; agents go to remote or sandboxed host mode.
+   - Only a container engine: select the container engine tool (`TOOLS=containers`, approval needed); agents go to remote or sandboxed host mode.
    - Neither: no local containers or guest. Build images and run agents remotely, or sandboxed on the host under step 4.
 4. Otherwise use the sandboxed host mode with an employer account, and only if the conditions under [Sandboxed host agents](#sandboxed-host-agents) hold.
 
@@ -49,7 +49,7 @@ OrbStack and Colima set their own memory limit. A newly created guest on a 24 Gi
 
 ## Desktop OS tests (optional)
 
-For human-operated graphical OS compatibility testing, `make utm` installs a separate desktop hypervisor. See [desktop VM profiles](desktop-vms.md). It is not the managed agent guest and does not inherit its isolation contract. Use it only when company policy allows it.
+For human-operated graphical OS compatibility testing, the UTM tool (`TOOLS=utm`) installs a separate desktop hypervisor. See [desktop VM profiles](desktop-vms.md). It is not the managed agent guest and does not inherit its isolation contract. Use it only when company policy allows it.
 
 ## Sandboxed host agents
 
@@ -101,11 +101,11 @@ These hold work, so never clear them by size, age or folder name:
 
 ## Tools kept for people
 
-`make dev` now also installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go and Python 3.13), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
+A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go and Python 3.13), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
 
-`brew/Brewfile.dev` restores what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and `Brewfile.work` lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
+The developer tools in `brew/profiles.json` restore what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and the Work container engine lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
-The legacy dev bundle still leaves out host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+The catalogue's defaults leave out host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
 
 ## Selective development profiles
 
@@ -264,10 +264,7 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   or remove any software.
 - This filters top-level requests only; Homebrew may still install a skipped
   package as a dependency. Command Line Tools/Homebrew prerequisites are not
-  package selections. Legacy targets (`make dev`, `make personal`,
-  `make work`, `make dotfiles`, etc.) retain their independent workflows
-  and reject a nonempty `SKIP` rather than silently ignoring it. Use the
-  selective plan/install/check targets.
+  package selections.
 - For optional curated Dock pinning, repeat the same selectors with
   `make macos-plan CURATED_DOCK=1 ...`. Use `MACOS_SKIP="dock text"`
   with macOS preview/apply to preserve preference groups independently.
@@ -304,7 +301,7 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   installation. No automatic profile detection or saved personal selection.
 - Repeat the same explicit selection for `make install`. It uses the existing
   pinned Homebrew prerequisite bootstrap without its Seyal installation,
-  a temporary deduplicated Brewfile (including the selected terminal/editor), and
+  a temporary deduplicated Brewfile generated from the plan, and
   [Homebrew Bundle's no-upgrade mode](https://docs.brew.sh/Brew-Bundle-and-Brewfile).
   No package cleanup, forced upgrade, or uninstall is requested. Inherited Bundle cleanup/skip flags
   are not forwarded; conflicting Homebrew configuration-file options block setup
@@ -314,17 +311,14 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   existing defaults. Continue to use project version files and reviewed projects.
 - `make verify` adds configuration links and Git identity to the package inventory of `make check-profile`, which reports whether the selected top-level Homebrew packages
   are installed; it does not certify SDKs, runtime versions, VM isolation or app
-  behavior. Follow [functional verification](install.md#functional-verification) for the shell, editor, terminal and selected runtimes. Manual steps remain visible. `make check PROFILE=personal|work`
-  retains its old machine-bundle drift report and may show selective-only
-  packages outside its legacy inventory.
+  behavior. Follow [functional verification](install.md#functional-verification) for the shell, editor, terminal and selected runtimes. Manual steps remain visible.
 - `make install` does not link Stow packages or change macOS defaults (use
-  `make setup` or `make configure`); nothing here executes
-  `Brewfile.local`, log in to agents/clouds, approve SDK licences, set up signing
-  or start VMs. Personal tools and local overrides remain explicit. Use
-  `make add` or reviewed local manifests separately. `make stow PACKAGES="..."` still links any package directly.
+  `make setup` or `make configure`); nothing here logs in to agents/clouds, approve SDK licences, set up signing
+  or start VMs. Personal tools and local overrides remain explicit. Add other
+  software with Homebrew yourself. `make stow PACKAGES="..."` still links any package directly.
   Curated macOS user preferences are a separate explicit step; start with
   `make macos-plan` and see [the settings guide](install.md#curated-macos-preferences).
-- Installing `ai`, `claude` or `codex` on the host does not enable broad
+- Installing `claude` or `codex` on the host does not enable broad
   permissions or apply security settings. Prefer the managed Lima guest where
   possible; see [sandboxed host agents](#sandboxed-host-agents). The optional
   UTM capability does not qualify privileged guest automation; see
@@ -334,8 +328,6 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   complete listed manual steps; inspect partial effects first. No rollback of
   third-party installer effects is promised.
 
-The selective catalogue intentionally leaves the legacy mixed Brewfiles intact.
-Review shared declarations when changing either path; the selective fixture
-tests cover overlapping capabilities and machine policy, not live availability
+The fixture tests cover overlapping capabilities and machine policy, not live availability
 of every SDK or third-party cask. Fresh installation, repeat installation on
 Apple Silicon, and individual platform/device setup still require qualification.

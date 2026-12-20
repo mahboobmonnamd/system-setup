@@ -1,3 +1,0 @@
-# Optional desktop OS testing (make utm); not part of the agent guest.
-# On company Macs, obtain explicit approval first.
-cask "utm"

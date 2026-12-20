@@ -84,12 +84,12 @@ if [[ $mode == install ]]; then
 fi
 
 toolchain=$(default_rust)
-[[ -n $toolchain ]] || { echo "No Rust default; run make dev" >&2; exit 1; }
+[[ -n $toolchain ]] || { echo "No Rust default; run make setup with a language profile" >&2; exit 1; }
 for tool in node go python; do
   existing=$(configured "$tool")
-  [[ -n $existing ]] || { echo "$tool not configured; run make dev" >&2; exit 1; }
+  [[ -n $existing ]] || { echo "$tool not configured; run make setup with a language profile" >&2; exit 1; }
   missing=$(mise ls --global --current --missing --no-header "$tool")
-  [[ -z $missing ]] || { echo "$tool not installed; run make dev" >&2; exit 1; }
+  [[ -z $missing ]] || { echo "$tool not installed; run make setup with a language profile" >&2; exit 1; }
 done
 for tool in cmake pkg-config uv; do
   "$tool" --version

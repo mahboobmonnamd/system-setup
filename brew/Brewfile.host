@@ -1,4 +1,0 @@
-# Core host for every mode: Seyal terminal. Lima is opt-in via `make vm`.
-tap "seyal-org/tap"
-# Trust only the explicitly selected Seyal cask, not the whole third-party tap.
-cask "seyal-org/tap/seyal", trusted: true

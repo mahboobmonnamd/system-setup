@@ -33,7 +33,7 @@ See what the machine is doing with `btop`.
 
 ## Cloud and ops tools
 
-Install a CLI only when a project needs it, for example `make add NAME=awscli`, and keep
+Install a CLI only when a project needs it, for example `brew install awscli`, and keep
 its credentials out of agent reach: the agent policy already denies `~/.aws`, `~/.kube`,
 `~/.azure`, `~/.config/gcloud` and the container sockets. Run cloud and cluster commands
 yourself in a normal terminal, not through an agent.

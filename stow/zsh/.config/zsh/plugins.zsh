@@ -6,7 +6,7 @@ if [[ $OSTYPE == linux* ]]; then
 fi
 
 # macOS: load only local, package-managed plugins after completion and fzf.
-# Homebrew installation and the pinned fzf-git download happen in make shell-tools.
+# Homebrew installation and the pinned fzf-git download happen in make setup or make configure.
 _setup_brew=${HOMEBREW_PREFIX:-/opt/homebrew}
 _setup_fzf_git=${XDG_DATA_HOME:-$HOME/.local/share}/system-setup/fzf-git.sh
 

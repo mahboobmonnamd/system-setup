@@ -1,17 +1,13 @@
 #!/bin/bash -p
-# Install the core Apple Silicon host shared by every development mode.
+# Prerequisites for every setup: Command Line Tools and a pinned native Homebrew. Installs no packages.
 set -euo pipefail
 
-prerequisites_only=0
-if [[ $# == 1 && $1 == --prerequisites-only ]]; then
-  prerequisites_only=1
-elif [[ $# != 0 ]]; then
-  echo "Usage: scripts/bootstrap.sh [--prerequisites-only]" >&2
+if [[ $# != 0 ]]; then
+  echo "Usage: scripts/bootstrap.sh" >&2
   exit 2
 fi
 
 export PATH=/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 BREW=/opt/homebrew/bin/brew
 
 info() { printf '\n==> %s\n' "$*"; }
@@ -45,11 +41,4 @@ if [[ ! -x "$BREW" ]]; then
   exit 1
 fi
 
-if (( prerequisites_only )); then
-  info "Native prerequisites ready (no host applications installed)."
-  exit 0
-fi
-
-info "Host packages"
-"$BREW" bundle --file="$REPO_ROOT/brew/Brewfile.host"
-echo "Core host finished. Next: make dotfiles, make dev and make work or make personal."
+info "Native prerequisites ready (Command Line Tools and Homebrew)."

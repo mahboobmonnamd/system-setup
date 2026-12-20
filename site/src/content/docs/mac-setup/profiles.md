@@ -39,13 +39,6 @@ manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a
 special utility/service-host option.
 See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles).
-The legacy application bundles below remain available for the maintainer's broader workflow. New users do not need them.
-
-| Profile | Command | Includes |
-|---|---|---|
-| Personal | `make personal` | OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu, backup tools |
-| Work | `make work` | Terraform; other apps and containers remain opt-in until approved |
-
 **Separate choices:** installing a container engine and installing a general-purpose agent VM are different decisions. Neither is automatically approved for a work Mac. Do not install both profiles just because both commands appear.
 
 **OrbStack licensing:** personal hardware does not make business use free. Check the [application licensing guidance](../../reference/full/applications/) before using OrbStack for employer or client work.
