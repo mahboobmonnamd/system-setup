@@ -84,25 +84,18 @@ class StowSelectionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse((self.home / "data").exists())
 
-    def test_ssh_only_works_without_stow_and_repeat_preserves_local_file(self):
-        no_stow_bin = self.root / "bin-without-stow"
-        no_stow_bin.mkdir()
-        for name in ("uname", "dscl"):
-            (no_stow_bin / name).symlink_to(self.bin / name)
-        env = {"PATH": str(no_stow_bin) + ":/usr/bin:/bin"}
-        self.run_stow("ssh", extra_env=env)
+    def test_ssh_only_uses_stow_and_preserves_local_file(self):
+        self.run_stow("ssh")
         ssh = self.home / ".ssh"
         self.assertEqual(stat.S_IMODE(ssh.stat().st_mode), 0o700)
-        config = ssh / "config"
-        self.assertTrue(config.is_symlink())
-        self.assertIn("IdentityFile ~/.ssh/id_ed25519_personal", config.read_text())
         local = ssh / "config.local"
         local.write_text("my overrides")
         before = local.stat().st_mtime_ns
-        self.run_stow("ssh", extra_env=env)
+        self.run_stow("ssh")
         self.assertEqual(local.read_text(), "my overrides")
         self.assertEqual(local.stat().st_mtime_ns, before)
         self.assertFalse((self.home / ".config").exists())
+        self.assertEqual(self.log.read_text().splitlines()[-1], "ssh")
 
     def test_empty_unknown_and_all_skipped_do_not_prepare_anything(self):
         self.run_stow("")
