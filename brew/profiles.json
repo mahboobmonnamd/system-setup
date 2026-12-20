@@ -9,7 +9,7 @@
     "cloud": {"description": "Cloud architect: IaC, AWS CLI and YAML tools", "profiles": ["developer"], "modules": ["iac", "yaml"], "recommended": ["aws"], "alternatives": ["aws", "azure", "gcp"]},
     "devops": {"description": "DevOps/SRE: Kubernetes, Helm, YAML and shell quality tools", "profiles": ["developer"], "modules": ["kubernetes", "yaml", "shell-quality"]},
     "data": {"description": "Data engineer: Python, uv and SQL tooling; notebook libraries per project", "profiles": ["developer"], "modules": ["python", "sql"]},
-    "minimal": {"description": "Special-purpose utility/service host: Git, jq, ripgrep; existing system terminal/editor", "modules": ["base"]}
+    "minimal": {"description": "Special-purpose utility/service host: Git, GNU Stow, jq and ripgrep; existing system terminal/editor", "modules": ["base"]}
   },
   "capabilities": {
     "node": ["node"], "go": ["go"], "rust": ["rust"], "python": ["python"],
