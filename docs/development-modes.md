@@ -277,7 +277,7 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
 - For optional curated Dock pinning, repeat the same selectors with
   `make macos-plan CURATED_DOCK=1 ...`. Use `MACOS_SKIP="dock text"`
   with macOS preview/apply to preserve preference groups independently.
-  See [macOS preferences](../README.md#curated-macos-preferences).
+  See [macOS preferences](install.md#curated-macos-preferences).
 
 ### Specialized utility or service host (optional)
 
@@ -331,7 +331,7 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   the existing Git config expects delta and Neovim, so do not link it on a
   minimal machine or an alternate-editor setup unless those dependencies are present.
   Curated macOS user preferences are a separate explicit step; start with
-  `make macos-plan` and see [the settings guide](../README.md#curated-macos-preferences).
+  `make macos-plan` and see [the settings guide](install.md#curated-macos-preferences).
 - Installing `ai`, `claude` or `codex` on the host does not enable broad
   permissions or apply security settings. Prefer the managed Lima guest where
   possible; see [sandboxed host agents](#sandboxed-host-agents). The optional

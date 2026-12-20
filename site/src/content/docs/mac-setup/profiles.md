@@ -42,7 +42,7 @@ manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a
 special utility/service-host option.
 See [selective development profiles](../../reference/full/development-modes/#selective-development-profiles).
-The legacy application bundles below remain available.
+The legacy application bundles below remain available for the maintainer's broader workflow. New users do not need them.
 
 | Profile | Command | Includes |
 |---|---|---|
@@ -56,9 +56,9 @@ The legacy application bundles below remain available.
 Inspect your installed packages from the setup checkout:
 
 ```sh
-make check PROFILE=personal
+make check-profile PROFILE=personal
 ```
 
-Use `PROFILE=work` for a company laptop. Machine-specific additions belong in the untracked local Brewfile.
+Repeat your original selectors, including `PROFILE=work` for a company laptop. Machine-specific additions belong in the untracked local Brewfile. The older `make check` command compares the legacy bundles.
 
 See the [complete application inventory and licensing decisions](../../reference/full/applications/) and [dotfiles reference](../../reference/full/dotfiles/).

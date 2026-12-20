@@ -16,6 +16,21 @@ class PagesTests(unittest.TestCase):
     def test_published_local_links(self):
         check(ROOT / "docs")
 
+    def test_quick_starts_use_curated_installer_not_legacy_bundle(self):
+        for path in (ROOT / "README.md", ROOT / "site/src/content/docs/getting-started/install.md",
+                     ROOT / "docs/start.html"):
+            with self.subTest(path=path.name):
+                text = path.read_text()
+                for command in ("make plan PROFILE=personal", "make install PROFILE=personal",
+                                "make check-profile PROFILE=personal", "make macos-plan"):
+                    self.assertIn(command, text)
+                for legacy in ("make bootstrap", "make personal", "make dev\n"):
+                    self.assertNotIn(legacy, text)
+        self.assertIn("(docs/install.md)", (ROOT / "README.md").read_text())
+        guide = Page(ROOT / "docs/install.html")
+        for anchor in ("curated-macos-preferences", "github-and-agent-sign-in", "renew-expired-credentials"):
+            self.assertIn(anchor, guide.ids)
+
     def test_guides_show_one_initial_step_and_link_to_the_next(self):
         class Steps(HTMLParser):
             def __init__(self):

@@ -15,7 +15,7 @@ PUBLIC = SITE / "public"
 BASE = "/system-setup/"
 GITHUB = "https://github.com/mahboobmonnamd/system-setup"
 SOURCES = {
-    "install": "README.md",
+    "install": "docs/install.md",
     "commands": "docs/commands.md",
     "dotfiles": "DOTFILES.md",
     "guest-contract": "vm/SPEC.md",

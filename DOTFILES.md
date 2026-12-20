@@ -1,6 +1,6 @@
 # Host terminal dotfiles
 
-Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](README.md), not here.
+Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](docs/install.md#4-lima-for-linux-agents-optional), not here.
 
 Each folder under `stow/` mirrors `$HOME`. `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
 
@@ -187,7 +187,7 @@ Deliberately minimal: Spotlight stays as the launcher.
   Accessibility permission
 - `make macos-plan` / `make macos` — preview then explicitly back up and apply
   developer input, Finder and Dock navigation preferences. Fast repeat, trackpad
-  gestures, Dock pins and screenshots are optional. See [curated macOS preferences](README.md#curated-macos-preferences).
+  gestures, Dock pins and screenshots are optional. See [curated macOS preferences](docs/install.md#curated-macos-preferences).
 - `make touchid` — Touch ID for sudo (update-safe via /etc/pam.d/sudo_local)
 
 ## Finicky (browser routing)

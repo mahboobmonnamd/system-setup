@@ -11,15 +11,14 @@ Open Seyal or a new Terminal window. From the setup checkout:
 
 ```sh
 brew --version
-mise --version
 git --version
 nvim --version
-make check PROFILE=personal
+make check-profile PROFILE=personal
 ```
 
-Use `PROFILE=work` for the work profile. The package inventory is read-only; it is not a security qualification.
+Repeat the same profile, persona and optional selectors used during installation. The package inventory is read-only; it is not a security qualification.
 
-- Verify your light terminal and MAC environment label.
+- Verify your terminal and MAC environment label.
 - Verify `git whoami` and access to a repository you are permitted to use.
 - Open the tools you intend to use. Run a small project-specific build or test.
 
