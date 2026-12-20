@@ -5,10 +5,11 @@
 #   ./scripts/git_setup.sh --all              # both
 #
 # For each profile this, in order:
-#   1. Generates an ed25519 SSH key (asks for a passphrase) if missing
-#   2. Asks for your name + email, shows them back, and lets you confirm/redo
-#   3. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
-#   4. Adds the key to ssh-agent + Keychain and prints the public key
+#   1. Generates or reuses an ed25519 SSH key
+#   2. Links the managed SSH config (no GNU Stow dependency)
+#   3. Asks for your name + email, shows them back, and lets you confirm/redo
+#   4. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
+#   5. Adds the key to ssh-agent + Keychain and prints the public key
 #
 # Safe to re-run: it detects existing values and lets you keep or change them.
 # Nothing is skipped silently — the old "file exists so I'll jump to the
