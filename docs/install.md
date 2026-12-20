@@ -237,8 +237,16 @@ preference writes are needed. Retain
 this local backup (do not commit or share it); to recover, prefer changing only
 the affected settings in System Settings, or inspect and explicitly run
 `defaults import DOMAIN PATH_TO_BACKUP_PLIST` for a saved domain. Importing an
-entire domain can overwrite preferences changed since backup. Do not delete an
-entire previously absent domain; review individual newly created keys instead.
+entire domain can overwrite preferences changed since backup. Also, importing
+a backup alone can retain keys that were absent before setup. Compare the
+affected keys from the original preview against the saved plist (inspect with
+`plutil -p PATH_TO_BACKUP_PLIST`) and the current `defaults read DOMAIN`.
+For a key confirmed absent in the backup and introduced by setup, explicitly
+run `defaults delete DOMAIN KEY` to restore the original absence. For a
+previously absent domain (recorded in `absent-domains.txt`), review and remove
+only the specific newly created keys, not the entire domain. Verify the
+restored values and UI. Do not delete unrelated preferences or overwrite a
+newer personal change without review.
 An interrupted apply may be partial. Close System Settings manually before apply.
 No application removal, privilege grants, forced UI restart, appearance change,
 global animation speed changes, power policy or personal account changes occur

@@ -53,7 +53,16 @@ def restore(directory, domain, absent):
         if snapshot(domain) is not None:
             defaults("delete", domain)
     else:
-        defaults("import", domain, str(directory / f"{domain}.plist"))
+        path = directory / f"{domain}.plist"
+        saved = plistlib.loads(path.read_bytes())
+        defaults("import", domain, str(path))
+        # Import can leave keys that were not present in the saved domain
+        # (observed in the live runner). Remove only known fixture-owned keys
+        # that were originally absent; never delete unrelated preferences.
+        current = snapshot(domain) or {}
+        for key in KEYS[domain] - saved.keys():
+            if key in current:
+                defaults("delete", domain, key)
 
 
 def apply(env, *options, preview=False, ok=True):
@@ -71,7 +80,15 @@ def backups(state):
 
 
 def assert_same(before):
-    assert managed() == before, "Managed preference values changed unexpectedly"
+    current = managed()
+    for domain in KEYS:
+        assert_domain_same(domain, current[domain], before[domain])
+
+
+def assert_domain_same(domain, actual, expected):
+    mismatched = sorted(k for k in actual.keys() | expected.keys()
+                        if k not in actual or k not in expected or actual[k] != expected[k])
+    assert not mismatched, f"Managed preference mismatch: {domain}: {', '.join(mismatched)}"
 
 
 def main():
@@ -151,7 +168,8 @@ def main():
                 restore(first, domain, absent=False)
             for domain in KEYS:
                 saved = plistlib.loads((first / f"{domain}.plist").read_bytes())
-                assert managed()[domain] == {k: v for k, v in saved.items() if k in KEYS[domain]}
+                assert_domain_same(domain, managed()[domain],
+                                   {k: v for k, v in saved.items() if k in KEYS[domain]})
             print("PASS restore from the actual script backup")
         finally:
             errors = []
