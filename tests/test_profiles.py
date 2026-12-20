@@ -21,7 +21,7 @@ class ResolverTests(unittest.TestCase):
 
     def test_minimal_has_no_gui_agents_or_runtimes(self):
         plan = self.plan()
-        self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep"})
+        self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow"})
         self.assertEqual(plan["runtimes"], [])
         self.assertEqual(plan["blockers"], [])
 
@@ -136,7 +136,7 @@ class ResolverTests(unittest.TestCase):
 
     def test_mac_mini_service_host_is_small(self):
         plan = self.plan(capabilities="containers")
-        self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "cask:orbstack"})
+        self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow", "cask:orbstack"})
         self.assertEqual(plan["runtimes"], [])
 
     def test_unknown_and_conflicting_selections_fail(self):

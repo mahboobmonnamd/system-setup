@@ -31,9 +31,10 @@ class StowSelectionTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "PATH": str(self.bin) + ":/usr/bin:/bin",
                     "LOGIN_SHELL": "/bin/zsh", "STOW_LOG": str(self.log), "SHELL": "/bin/bash"}
 
-    def run_stow(self, packages, shell="/bin/zsh", ok=True):
+    def run_stow(self, packages, shell="/bin/zsh", ok=True, extra_env=None):
         result = subprocess.run(["make", "stow", f"PACKAGES={packages}"], cwd=ROOT,
-                                env={**self.env, "LOGIN_SHELL": shell}, capture_output=True, text=True)
+                                env={**self.env, "LOGIN_SHELL": shell, **(extra_env or {})},
+                                capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
@@ -83,7 +84,7 @@ class StowSelectionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse((self.home / "data").exists())
 
-    def test_ssh_only_is_private_and_repeat_preserves_local_file(self):
+    def test_ssh_only_uses_stow_and_preserves_local_file(self):
         self.run_stow("ssh")
         ssh = self.home / ".ssh"
         self.assertEqual(stat.S_IMODE(ssh.stat().st_mode), 0o700)
@@ -94,6 +95,7 @@ class StowSelectionTests(unittest.TestCase):
         self.assertEqual(local.read_text(), "my overrides")
         self.assertEqual(local.stat().st_mtime_ns, before)
         self.assertFalse((self.home / ".config").exists())
+        self.assertEqual(self.log.read_text().splitlines()[-1], "ssh")
 
     def test_empty_unknown_and_all_skipped_do_not_prepare_anything(self):
         self.run_stow("")
