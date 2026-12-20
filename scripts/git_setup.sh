@@ -6,7 +6,7 @@
 #
 # For each profile this, in order:
 #   1. Generates or reuses an ed25519 SSH key
-#   2. Links the managed SSH config (no GNU Stow dependency)
+#   2. Links the managed SSH config with GNU Stow
 #   3. Asks for your name + email, shows them back, and lets you confirm/redo
 #   4. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
 #   5. Adds the key to ssh-agent + Keychain and prints the public key
@@ -73,8 +73,8 @@ setup_one() {
   fi
 
   # Configure this profile's SSH host as part of key setup.
-  if ! bash "$SCRIPT_DIR/link_ssh_config.sh"; then
-    warn "SSH config setup failed for $profile; stopping before Git identity changes."
+  if ! make -C "$REPO_ROOT" stow PACKAGES=ssh; then
+    warn "SSH config setup failed for $profile; ensure GNU Stow is installed and retry."
     return 1
   fi
 
