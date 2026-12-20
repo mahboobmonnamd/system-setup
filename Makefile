@@ -13,15 +13,14 @@ PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
 # Empty means "use the remembered selection, then the default" (scripts/profiles.py).
 PROFILES ?=
+TOOLS ?=
 CAPABILITIES ?=
 CONFIGS ?=
 ADD ?=
 SKIP ?=
 MACOS_SKIP ?=
-DEV_TERMINAL ?=
-DEV_EDITOR ?=
 WORK_APPROVED ?= 0
-export PACKAGES PROFILE PROFILES CAPABILITIES CONFIGS ADD DEV_TERMINAL DEV_EDITOR WORK_APPROVED SKIP MACOS_SKIP YES FRESH MACOS_APPLY
+export PACKAGES PROFILE PROFILES TOOLS CAPABILITIES CONFIGS ADD WORK_APPROVED SKIP MACOS_SKIP YES FRESH MACOS_APPLY
 
 # Legacy install targets have independent Brewfiles. Refuse a skip they
 # cannot honor instead of silently installing the excluded tools.
@@ -52,9 +51,8 @@ help:
 	@echo "                 CONFIGS=lazygit adds one; SKIP=config:nvim excludes one"
 	@echo "make verify      packages, configuration links and Git identity (read-only)"
 	@echo "make profiles    list profiles, foundation, tool categories and configurations"
-	@echo "                 PROFILE=personal|work PROFILES='web backend' CAPABILITIES='aws containers'"
+	@echo "                 PROFILE=personal|work PROFILES='web backend' TOOLS='aws containers'"
 	@echo "                 SKIP='atuin macos' (omit; nothing is uninstalled; 'none' clears a saved list)"
-	@echo "                 DEV_TERMINAL=auto|seyal|existing DEV_EDITOR=auto|neovim|vscode|existing"
 	@echo "make check-profile  package inventory only (read-only)"
 	@echo ""
 	@echo "Development modes (docs/development-modes.md)"

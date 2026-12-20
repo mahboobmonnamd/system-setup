@@ -16,10 +16,10 @@ profiles = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(profiles)
 
 
-def plan(selected="developer", capabilities="", machine="personal", skip="", configs="", installed=None,
-         approved=False, add="", detect=False):
-    return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved,
-                            "auto", "auto", skip.split(), configs.split(), installed, add.split(), detect)
+def plan(selected="developer", tools="", machine="personal", skip="", configs="", installed=None,
+         approved=False, detect=False):
+    return profiles.resolve(profiles.catalogue(), machine, selected.split(), tools.split(), approved,
+                            skip.split(), configs.split(), installed, detect)
 
 
 class Home(unittest.TestCase):
@@ -32,18 +32,19 @@ class Home(unittest.TestCase):
         patcher = patch.dict(os.environ, {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config")})
         patcher.start()
         self.addCleanup(patcher.stop)
-        for name in ("PROFILE", "PROFILES", "CAPABILITIES", "SKIP", "CONFIGS", "ADD", "FRESH", "YES",
-                     "DEV_TERMINAL", "DEV_EDITOR", "MACOS_SKIP", "MACOS_APPLY", "WORK_APPROVED"):
+        for name in ("PROFILE", "PROFILES", "SKIP", "CONFIGS", "ADD", "FRESH", "YES",
+                     "TOOLS", "CAPABILITIES", "MACOS_SKIP", "MACOS_APPLY", "WORK_APPROVED"):
             os.environ.pop(name, None)
 
 
 class CatalogueTests(unittest.TestCase):
     data = profiles.catalogue()
 
-    def test_every_capability_is_in_exactly_one_category(self):
+    def test_every_tool_in_a_category_exists_once_and_is_not_internal(self):
         listed = [name for items in self.data["categories"].values() for name in items]
         self.assertEqual(sorted(listed), sorted(set(listed)))
-        self.assertEqual(set(listed), set(self.data["capabilities"]))
+        self.assertLessEqual(set(listed), set(self.data["modules"]))
+        self.assertFalse(set(listed) & {"base", "git-ssh", "developer-tools"})
 
     def test_configs_are_real_stow_packages_with_known_requirements(self):
         known = {p for m in self.data["modules"].values() for f in ("packages", "personal", "work")
@@ -73,11 +74,11 @@ class CatalogueTests(unittest.TestCase):
                  for p in m.get(f, [])}
         self.assertEqual({p: b for p, b in self.legacy_packages().items() if p not in known}, {})
 
-    def test_every_module_and_package_is_reachable_by_a_choice(self):
-        profile_modules = {m for e in self.data["profiles"].values() for m in e.get("modules", [])}
-        capability_modules = {m for ms in self.data["capabilities"].values() for m in ms}
+    def test_every_module_is_reachable_by_a_category_or_profile(self):
+        listed = {name for items in self.data["categories"].values() for name in items}
+        presets = {t for e in self.data["profiles"].values() for t in e.get("tools", [])}
         for module in self.data["modules"]:
-            self.assertTrue(module in profile_modules | capability_modules | {"base"}, module)
+            self.assertIn(module, listed | presets | {"base"}, module)
 
     def test_tap_with_a_custom_url_is_rendered_for_homebrew(self):
         self.assertEqual(profiles.package_line("tap:mahboobmonnamd/lock-my-keyboard"),
@@ -111,7 +112,6 @@ class ResolutionTests(unittest.TestCase):
         self.assertTrue(personal["macos"])
         self.assertEqual(personal["configs"][:3], ["git", "ssh", "git-delta"])
         work = plan(machine="work")
-        self.assertEqual(work["terminal"], "existing")
         self.assertNotIn(profiles.SEYAL, work["packages"])
         self.assertIn("zsh", work["configs"])
 
@@ -129,7 +129,6 @@ class ResolutionTests(unittest.TestCase):
             self.assertNotIn(name, result["configs"])
         self.assertTrue(any("git-delta" in n and "config:git" in n for n in result["config_notes"]))
         self.assertFalse(result["macos"])
-        self.assertEqual(result["terminal"], "existing")
 
     def test_minimal_ignores_installed_tools_unless_detection_is_requested(self):
         installed = {"brew:stow", "brew:lazygit", "brew:git-delta", "brew:starship"}
@@ -170,11 +169,6 @@ class ResolutionTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=(configs, skip)):
                 plan("minimal", configs=configs, skip=skip)
 
-    def test_additions_extend_recommendations_but_capabilities_replace_alternatives(self):
-        self.assertTrue({"brew:uv", "brew:mise"} <= set(plan("backend", add="node go rust")["packages"]))
-        self.assertEqual(plan("backend", add="node go rust")["runtimes"], ["rust", "node", "go", "python"])
-        self.assertEqual(plan("backend", "node")["runtimes"], ["node"])  # existing explicit-override behavior
-
     def test_desktop_applications_need_employer_approval_on_a_work_mac(self):
         for capability in ("bitwarden", "brave", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky"):
             self.assertTrue(plan("minimal", capability, machine="work")["blockers"], capability)
@@ -203,16 +197,16 @@ class SelectionTests(Home):
         sel, inherited = profiles.build_selection(self.data, {})
         self.assertFalse(inherited)
         self.assertEqual((sel["profiles"], sel["machine"]), (["developer"], ""))
-        sel.update(machine="personal", profiles=["web"], capabilities=["aws"])
+        sel.update(machine="personal", profiles=["web"], tools=["aws"])
         path = profiles.save_selection(sel)
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertTrue(str(path).startswith(str(self.home)))
-        again, inherited = profiles.build_selection(self.data, {"PROFILES": "backend", "CAPABILITIES": ""})
+        again, inherited = profiles.build_selection(self.data, {"PROFILES": "backend", "TOOLS": ""})
         self.assertTrue(inherited)
-        self.assertEqual((again["machine"], again["profiles"], again["capabilities"]),
+        self.assertEqual((again["machine"], again["profiles"], again["tools"]),
                          ("personal", ["backend"], ["aws"]))
-        cleared, _ = profiles.build_selection(self.data, {"CAPABILITIES": "none"})
-        self.assertEqual(cleared["capabilities"], [])
+        cleared, _ = profiles.build_selection(self.data, {"TOOLS": "none"})
+        self.assertEqual(cleared["tools"], [])
         fresh, inherited = profiles.build_selection(self.data, {"FRESH": "1"})
         self.assertEqual((fresh["machine"], inherited), ("", False))
 
@@ -220,7 +214,7 @@ class SelectionTests(Home):
         profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", "skip": ["aws", "config:nvim"]})
         sel, _ = profiles.build_selection(self.data, {"ADD": "mobile aws nvim containers"})
         self.assertEqual(sel["profiles"], ["developer", "mobile"])
-        self.assertEqual((sel["capabilities"], sel["add"]), ([], ["aws", "containers"]))
+        self.assertEqual(sel["tools"], ["aws", "containers"])
         self.assertEqual(sel["configs"], ["nvim"])
         self.assertEqual(sel["skip"], [])
         with self.assertRaises(ValueError):
@@ -317,12 +311,12 @@ class SetupFlowTests(Home):
         return shown, patch("builtins.input", lambda prompt="": shown.append(prompt) or next(feed, ""))
 
     def test_noninteractive_order_and_remembered_selection(self):
-        env = {"YES": "1", "PROFILE": "personal", "PROFILES": "web mobile", "CAPABILITIES": "aws"}
+        env = {"YES": "1", "PROFILE": "personal", "PROFILES": "web mobile", "TOOLS": "aws"}
         with patch.dict(os.environ, env):
             profiles.setup(self.data, os.environ)
         self.assertEqual(self.order, ["install", "run_configuration", "identity_step", "macos_step"])
         saved = profiles.load_selection()
-        self.assertEqual((saved["machine"], saved["profiles"], saved["capabilities"]),
+        self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]),
                          ("personal", ["mobile", "web"], ["aws"]))
 
     def test_setup_requires_a_terminal_unless_explicitly_noninteractive(self):
@@ -332,7 +326,7 @@ class SetupFlowTests(Home):
         self.assertEqual(self.order, [])
 
     def test_blocked_work_plan_changes_and_saves_nothing(self):
-        env = {"YES": "1", "PROFILE": "work", "PROFILES": "developer", "CAPABILITIES": "lima"}
+        env = {"YES": "1", "PROFILE": "work", "PROFILES": "developer", "TOOLS": "lima"}
         with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, "blocker"):
             profiles.setup(self.data, os.environ)
         self.assertEqual(self.order, [])
@@ -370,7 +364,7 @@ class SetupFlowTests(Home):
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
-        self.assertEqual((saved["capabilities"], saved["add"]), ([], ["go", "node", "rust"]))
+        self.assertEqual(saved["tools"], ["go", "node", "rust"])
         result = profiles.plan_from(self.data, saved, True)
         self.assertEqual(result["runtimes"], ["rust", "node", "go", "python"])  # python stays recommended
         # Removing a recommended tool, and one that was both added and recommended, sticks.
@@ -500,7 +494,7 @@ class TargetedConfigureTests(Home):
 
     def test_configure_ignores_unrelated_policy_blockers_and_selection_packages(self):
         profiles.save_selection({**profiles.DEFAULTS, "machine": "work", "profiles": ["developer"],
-                                 "capabilities": ["lima"]})
+                                 "tools": ["lima"]})
         applied = []
         installed = self.stowed | {"brew:starship"}
         with patch.object(profiles, "brew_inventory", return_value=installed), \
@@ -532,7 +526,7 @@ class UpdateSelectionTests(Home):
         return status, calls
 
     def test_explicit_profile_never_falls_back_to_a_global_upgrade(self):
-        for env in ({"PROFILE": "personal", "PROFILES": "minimal"}, {"PROFILES": "web"}, {"CAPABILITIES": "aws"},
+        for env in ({"PROFILE": "personal", "PROFILES": "minimal"}, {"PROFILES": "web"}, {"TOOLS": "aws"},
                     {"ADD": "aws"}):
             status, calls = self.main(**env)
             self.assertFalse(any("upgrade" in c for c in calls), env)

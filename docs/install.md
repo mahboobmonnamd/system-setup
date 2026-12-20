@@ -98,7 +98,7 @@ line override the remembered values:
 |---|---|
 | `make plan` | Read-only plan: packages, configuration status, macOS preview |
 | `make setup` | Interactive; reapplication is safe and idempotent |
-| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. `ADD` and the interactive menu extend a profile's recommendations; `CAPABILITIES=go` instead replaces a profile's alternative group (Python for backend) |
+| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. Profiles are presets: `ADD`, `TOOLS` and the interactive menu add tools to them and `SKIP` removes. |
 | `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; add `MACOS_APPLY=1` to consent to macOS preferences |
 | `make install` | Packages and runtimes only |
 | `make configure CONFIGS=starship` | Configure just that installed tool: no install plan, no unrelated checks; a missing tool is an error, never an install. `CONFIGS=installed` covers every installed tool; `SKIP=config:nvim` excludes one |
@@ -147,7 +147,7 @@ Use native Mac tools for human-operated development. If you run an agent directl
 ### Functional verification
 
 `make check-profile` confirms selected Homebrew package installation only.
-Repeat the same persona, capabilities, skips and policy used during install.
+Repeat the same profiles, tools, skips and policy used during install.
 In a new Seyal/Terminal window (or your chosen terminal), confirm the expected
 shell, prompt, directory navigation, Git and fuzzy search. If using Zsh:
 
@@ -245,7 +245,7 @@ Valid skip groups: `appearance finder text keyboard dock trackpad screenshots sa
 Use `MACOS_SKIP` to keep a personal group or override it manually in System
 Settings afterwards. Skips take precedence over explicit options.
 
-For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
+For example, `make macos-plan PROFILES=mobile SKIP=neovim TOOLS=vscode CURATED_DOCK=1`
 previews the mobile-oriented Dock with the selected installed editor and SDK app.
 For screenshots, `make macos-plan SCREENSHOT_TARGET=file` previews saving to
 `~/Screenshots`; `SCREENSHOT_FOLDER=preserve` retains an existing file location

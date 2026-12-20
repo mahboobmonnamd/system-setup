@@ -15,74 +15,45 @@ spec.loader.exec_module(profiles)
 
 
 class ResolverTests(unittest.TestCase):
-    def plan(self, selected="minimal", capabilities="", machine="personal", approved=False,
-             terminal="auto", editor="auto", skip=""):
-        return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved, terminal, editor, skip.split())
+    def plan(self, selected="minimal", tools="", machine="personal", approved=False, skip=""):
+        return profiles.resolve(profiles.catalogue(), machine, selected.split(), tools.split(), approved, skip.split())
 
     def test_minimal_has_no_gui_agents_or_runtimes(self):
         plan = self.plan()
         self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow"})
-        self.assertEqual(plan["runtimes"], [])
-        self.assertEqual(plan["blockers"], [])
+        self.assertEqual((plan["runtimes"], plan["blockers"]), ([], []))
 
-    def test_developer_personas_inherit_terminal_editor_and_daily_tools(self):
-        for selected in ("developer", "web", "backend", "fullstack", "mobile",
-                         "systems", "cloud", "devops", "data"):
+    def test_every_developer_profile_is_a_preset_on_the_same_foundation(self):
+        for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data"):
             plan = self.plan(selected)
             self.assertIn("developer", plan["profiles"])
-            self.assertIn(profiles.SEYAL, plan["packages"])
-            self.assertIn("brew:neovim", plan["packages"])
-            for package in ("brew:fzf", "brew:fzf-tab", "brew:zsh-you-should-use",
-                            "brew:zsh-syntax-highlighting", "brew:starship", "brew:atuin"):
-                self.assertIn(package, plan["packages"])
-            self.assertNotIn("cask:orbstack", plan["packages"])
-            self.assertNotIn("brew:lima", plan["packages"])
-            self.assertNotIn("cask:codex", plan["packages"])
+            self.assertTrue({profiles.SEYAL, "brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
+                             "brew:atuin"} <= set(plan["packages"]), selected)
+            self.assertFalse({"cask:orbstack", "brew:lima", "cask:codex"} & set(plan["packages"]))
             self.assertFalse(plan["blockers"], selected)
 
-    def test_terminal_editor_choices_replace_defaults_not_accumulate(self):
-        plan = self.plan("web", terminal="existing", editor="vscode")
-        self.assertNotIn(profiles.SEYAL, plan["packages"])
-        self.assertNotIn("tap:seyal-org/tap", plan["packages"])
-        self.assertNotIn("brew:neovim", plan["packages"])
-        self.assertIn("cask:visual-studio-code", plan["packages"])
-        existing = self.plan("developer", terminal="existing", editor="existing")
-        self.assertEqual([p for p in existing["packages"] if p.startswith("cask:")],
-                         ["cask:font-jetbrains-mono-nerd-font"])
-        self.assertNotIn("brew:neovim", existing["packages"])
-
-    def test_work_default_keeps_approved_existing_terminal(self):
+    def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):
         plan = self.plan("developer", machine="work")
-        self.assertEqual(plan["terminal"], "existing")
-        self.assertIn("brew:neovim", plan["packages"])
-        self.assertFalse(plan["blockers"])
         self.assertNotIn(profiles.SEYAL, plan["packages"])
-        self.assertTrue(self.plan("developer", machine="work", terminal="seyal")["blockers"])
-        self.assertFalse(self.plan("developer", machine="work", terminal="seyal", approved=True)["blockers"])
+        self.assertIn("brew:neovim", plan["packages"])
+        self.assertEqual(plan["blockers"], [])
+        self.assertEqual(profiles.dock_apps(plan), ["existing"])
 
-    def test_backend_and_fullstack_have_complete_recommended_defaults(self):
-        backend = self.plan("backend")
-        self.assertFalse(backend["blockers"])
-        self.assertEqual(backend["runtimes"], ["python"])
-        self.assertTrue({"brew:uv", "brew:xh", "brew:libpq"} <= set(backend["packages"]))
-        fullstack = self.plan("fullstack")
-        self.assertEqual(fullstack["runtimes"], ["node", "python"])
-        self.assertIn("brew:libpq", fullstack["packages"])
-        self.assertFalse(fullstack["blockers"])
-        self.assertEqual(self.plan("fullstack", "go")["runtimes"], ["node", "go"])
-        self.assertEqual(self.plan("backend data", "go")["runtimes"], ["go", "python"])
-        # Unrelated add-ons do not disable recommended language choices.
+    def test_profiles_are_additive_presets(self):
+        self.assertEqual(self.plan("backend")["runtimes"], ["python"])
+        self.assertEqual(self.plan("fullstack")["runtimes"], ["node", "python"])
+        self.assertEqual(self.plan("backend", "go")["runtimes"], ["go", "python"])
         self.assertEqual(self.plan("backend", "lima")["runtimes"], ["python"])
+        self.assertIn("brew:awscli", self.plan("cloud", "azure gcp")["packages"])
+        self.assertTrue({"cask:android-studio", "cask:flutter"} <= set(self.plan("mobile", "ios")["packages"]))
 
-    def test_cloud_provider_recommendation_and_explicit_override(self):
-        self.assertIn("brew:awscli", self.plan("cloud")["packages"])
-        explicit = self.plan("cloud", "azure gcp")
-        self.assertNotIn("brew:awscli", explicit["packages"])
-        self.assertTrue({"cask:azure-cli", "cask:gcloud-cli", "brew:opentofu", "brew:yq"} <= set(explicit["packages"]))
-
-    def test_devops_has_shell_quality_tools(self):
+    def test_developer_tools_cover_the_profile_contents(self):
+        self.assertTrue({"brew:libpq", "brew:uv", "brew:xh"} <= set(self.plan("backend")["packages"]))
         self.assertTrue({"brew:kubernetes-cli", "brew:helm", "brew:yq", "brew:shellcheck", "brew:shfmt"}
                         <= set(self.plan("devops")["packages"]))
+        mobile = self.plan("mobile")
+        self.assertTrue({"cask:flutter", "cask:android-studio"} <= set(mobile["packages"]))
+        self.assertTrue(any("Xcode" in step for step in mobile["manual"]))
 
     def test_composition_and_order_are_deterministic(self):
         first = self.plan("systems fullstack data", "node go rust")
@@ -90,66 +61,37 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first["runtimes"], ["rust", "node", "go", "python"])
         self.assertEqual(first["packages"].count("brew:mise"), 1)
-        self.assertEqual(first["packages"].count("brew:git"), 1)
-        self.assertNotIn("cask:orbstack", first["packages"])
-        self.assertNotIn("cask:visual-studio-code", first["packages"])
 
-    def test_backend_can_select_one_runtime(self):
-        plan = self.plan("backend", "go")
-        self.assertEqual(plan["runtimes"], ["go"])
-        self.assertNotIn("brew:rustup", plan["packages"])
-        self.assertNotIn("brew:uv", plan["packages"])
-
-    def test_all_catalogue_profiles_and_capabilities_resolve(self):
+    def test_every_profile_and_tool_resolves(self):
         data = profiles.catalogue()
         for name in data["profiles"]:
             self.assertFalse(self.plan(name)["blockers"], name)
-        for name in data["capabilities"]:
-            self.plan(capabilities=name)
-
-    def test_mobile_recommends_complete_platform_stack_but_allows_override(self):
-        default = self.plan("mobile")
-        self.assertFalse(default["blockers"])
-        self.assertTrue({"ios", "android", "flutter"} <= default["modules"])
-        self.assertTrue({"cask:flutter", "cask:android-studio"} <= set(default["packages"]))
-        self.assertTrue(any("Xcode" in step for step in default["manual"]))
-        self.assertEqual(self.plan("mobile", "lima")["recommended"], default["recommended"])
-        ios = self.plan("mobile", "ios")
-        self.assertFalse(ios["blockers"])
-        self.assertNotIn("cask:android-studio", ios["packages"])
-        self.assertNotIn("cask:flutter", ios["packages"])
-        self.assertIn(profiles.SEYAL, ios["packages"])
-        android = self.plan("mobile", "android")
-        self.assertIn("cask:android-studio", android["packages"])
-        self.assertNotIn("cask:flutter", android["packages"])
-        self.assertEqual(self.plan("mobile", "flutter")["modules"] & {"ios", "android", "flutter"}, {"flutter"})
+        for name in data["modules"]:
+            self.plan(tools=name)
 
     def test_work_policy_separates_sensitive_choices(self):
-        plan = self.plan("cloud", "containers lima ai", machine="work")
+        plan = self.plan("cloud", "containers lima claude", machine="work")
         self.assertTrue(plan["blockers"])
         self.assertIn("brew:hashicorp/tap/terraform", plan["packages"])
         self.assertNotIn("brew:opentofu", plan["packages"])
-        self.assertNotIn("cask:orbstack", plan["packages"])
         self.assertIn("brew:colima", plan["packages"])
-        self.assertFalse(self.plan("cloud", "containers lima ai", "work", True)["blockers"])
+        self.assertFalse(self.plan("cloud", "containers lima claude", "work", True)["blockers"])
         self.assertIn("brew:opentofu", self.plan("cloud")["packages"])
 
     def test_mac_mini_service_host_is_small(self):
-        plan = self.plan(capabilities="containers")
+        plan = self.plan(tools="containers")
         self.assertEqual(set(plan["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow", "cask:orbstack"})
-        self.assertEqual(plan["runtimes"], [])
 
     def test_unknown_and_conflicting_selections_fail(self):
-        for selected, capabilities, machine in (("bogus", "", "personal"), ("minimal", "bad", "personal"),
-                                                 ("minimal", "", ""), ("minimal", "containers container-client", "personal"),
-                                                 ("minimal web", "", "personal")):
+        for selected, tools, machine in (("bogus", "", "personal"), ("minimal", "bad", "personal"),
+                                         ("minimal", "", ""), ("minimal", "containers container-client", "personal"),
+                                         ("minimal web", "", "personal")):
             with self.assertRaises(ValueError):
-                self.plan(selected, capabilities, machine)
+                self.plan(selected, tools, machine)
 
-    def test_skip_applies_after_composition_and_to_config_guidance(self):
+    def test_skip_applies_after_composition(self):
         plan = self.plan("fullstack systems mobile", skip="atuin starship python ios cask:android-studio")
-        self.assertEqual(plan["runtimes"], ["rust", "node"])
-        self.assertEqual(plan["skipped_runtimes"], ["python"])
+        self.assertEqual((plan["runtimes"], plan["skipped_runtimes"]), (["rust", "node"], ["python"]))
         self.assertTrue({"brew:mise", "brew:rustup", "cask:flutter"} <= set(plan["packages"]))
         self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
         self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
@@ -159,21 +101,18 @@ class ResolverTests(unittest.TestCase):
 
     def test_skip_manager_excludes_managed_runtimes_and_retains_unrelated_tools(self):
         plan = self.plan("fullstack systems", "go", skip="mise")
-        self.assertEqual(plan["runtimes"], ["rust"])
-        self.assertEqual(plan["skipped_runtimes"], ["go", "node"])
+        self.assertEqual((plan["runtimes"], plan["skipped_runtimes"]), (["rust"], ["go", "node", "python"]))
         self.assertNotIn("brew:mise", plan["packages"])
-        self.assertEqual(self.plan("fullstack", skip="mise")["runtimes"], [])
         self.assertIn("brew:uv", self.plan("fullstack", skip="mise")["packages"])
         self.assertEqual(self.plan("systems", skip="rustup")["runtimes"], [])
 
-    def test_skip_respects_editor_terminal_and_config_dependencies(self):
+    def test_skip_respects_terminal_editor_and_config_dependencies(self):
         plan = self.plan("developer", skip="neovim cask:seyal-org/tap/seyal fzf-git")
-        self.assertEqual((plan["terminal"], plan["editor"]), ("existing", "existing"))
         self.assertNotIn("tap:seyal-org/tap", plan["packages"])
+        self.assertNotIn("brew:neovim", plan["packages"])
         self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "starship", "atuin", "lazygit"])
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
-        no_delta = self.plan("developer", skip="git-delta")
-        self.assertEqual(no_delta["configs"], ["git", "ssh", "zsh", "nvim", "starship", "atuin"])
+        self.assertEqual(self.plan("developer", skip="git-delta")["configs"], ["git", "ssh", "zsh", "nvim", "starship", "atuin"])
         with self.assertRaises(ValueError):
             self.plan("developer", skip="stow")
         every = " ".join(f"config:{name}" for name in profiles.catalogue()["configs"])
@@ -181,16 +120,14 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse(profiles.config_steps(self.plan("developer", skip="fzf"))[1:])
 
     def test_skip_filters_sensitive_choices_without_bypassing_other_work_policy(self):
-        plan = self.plan("cloud", "lima ai", machine="work", skip="iac ai")
-        self.assertTrue(plan["blockers"])
+        plan = self.plan("cloud", "lima claude codex", machine="work", skip="iac claude codex")
         self.assertIn("lima", plan["blockers"][0])
         self.assertNotIn("iac", plan["blockers"][0])
         self.assertNotIn("cask:codex", plan["packages"])
-        self.assertFalse(self.plan("cloud", "lima ai", machine="work", skip="iac ai lima")["blockers"])
-        with self.assertRaises(ValueError):
-            self.plan("developer", skip="tap:seyal-org/tap")
-        with self.assertRaises(ValueError):
-            self.plan("developer", skip="starrship")
+        self.assertFalse(self.plan("cloud", "lima claude", machine="work", skip="iac claude lima")["blockers"])
+        for token in ("tap:seyal-org/tap", "starrship"):
+            with self.assertRaises(ValueError):
+                self.plan("developer", skip=token)
         self.assertFalse(self.plan("developer", skip="ios")["blockers"])
 
     def test_skip_engine_uses_actual_remaining_clients(self):
@@ -204,10 +141,10 @@ class ResolverTests(unittest.TestCase):
 
     def test_existing_engine_is_blocked(self):
         with patch.object(Path, "exists", return_value=False):
-            self.assertTrue(profiles.engine_conflicts(self.plan(capabilities="containers"), {"brew:colima"}))
-            self.assertTrue(profiles.engine_conflicts(self.plan(capabilities="containers"), {"brew:docker"}))
-            self.assertFalse(profiles.engine_conflicts(self.plan(capabilities="containers"), {"cask:orbstack"}))
-            self.assertTrue(profiles.engine_conflicts(self.plan(capabilities="container-client"), {"cask:orbstack"}))
+            self.assertTrue(profiles.engine_conflicts(self.plan(tools="containers"), {"brew:colima"}))
+            self.assertTrue(profiles.engine_conflicts(self.plan(tools="containers"), {"brew:docker"}))
+            self.assertFalse(profiles.engine_conflicts(self.plan(tools="containers"), {"cask:orbstack"}))
+            self.assertTrue(profiles.engine_conflicts(self.plan(tools="container-client"), {"cask:orbstack"}))
             self.assertFalse(profiles.engine_conflicts(self.plan(), {"brew:colima"}))
 
     def test_shared_legacy_declarations_still_match(self):
@@ -272,7 +209,7 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(call.kwargs["env"]["HOMEBREW_NO_AUTO_UPDATE"], "1")
 
     def test_explicit_install_passes_one_manifest_and_only_selected_runtime(self):
-        plan = profiles.resolve(profiles.catalogue(), "personal", ["backend"], ["go"])
+        plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], ["go"])
         calls = []
 
         def run(args, **kwargs):

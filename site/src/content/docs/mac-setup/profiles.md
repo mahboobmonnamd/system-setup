@@ -44,10 +44,9 @@ configuration for the delta pager) follow automatically.
 The general developer persona intentionally installs no language runtime; specialized profiles select mise or Rustup as needed. Package inventory is separate from [functional verification](../../getting-started/verify/).
 
 Review the plan's configuration section and macOS preview before confirming. No per-tool selection is needed.
-Advanced overrides are optional: `PROFILES=backend CAPABILITIES=go` replaces
-Python; `PROFILES=mobile CAPABILITIES=ios` replaces the broad mobile stack;
-`PROFILES=cloud CAPABILITIES=gcp` replaces AWS. You can combine personas.
-`DEV_TERMINAL=existing` and `DEV_EDITOR=existing` keep your existing choices.
+A profile is a preset of tools from one catalogue; `TOOLS=gcp` adds a tool
+to it, `SKIP=aws` removes one, and you can combine profiles. `SKIP=seyal` or
+`SKIP=neovim` keep your existing terminal or editor.
 Skip exceptions with `SKIP="atuin libpq"` on plan/install/check; this
 omits top-level requests, never uninstalls. Foundation parts (`seyal`, `mise`,
 `shell`, `git-ssh`, `macos`) can be excluded the same way. Mise manages Node, Go and Python; Rustup

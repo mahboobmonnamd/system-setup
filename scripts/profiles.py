@@ -55,9 +55,6 @@ def exclusions(data, tokens):
         if token in data["modules"]:
             modules.add(token)
             continue
-        if token in data["capabilities"]:
-            modules.update(data["capabilities"][token])
-            continue
         if token in ("fzf-git", "macos"):
             continue  # separately handled configuration steps
         if token.startswith("config:"):
@@ -67,28 +64,23 @@ def exclusions(data, tokens):
         matches = {p for p in known if token in (p, package_identity(p)[1],
                                                 package_identity(p)[1].rsplit("/", 1)[-1])}
         if len(matches) != 1:
-            raise ValueError(f"Unknown or ambiguous SKIP entry {token!r}; use a module, capability or exact brew:/cask:/tap: item from the plan.")
+            raise ValueError(f"Unknown or ambiguous SKIP entry {token!r}; use a tool, module or exact brew:/cask:/tap: item from the plan.")
         packages.update(matches)
     return modules, packages
 
 
-def resolve(data, machine, profiles, capabilities, approved=False, terminal='auto', editor='auto', skip=(),
-            configs=(), installed=None, additions=(), detect=False):
+def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(), installed=None, detect=False):
+    """Profiles are presets of catalogue tools; explicit tools are added to them, SKIP removes."""
     if machine not in ("personal", "work"):
         raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
     if not profiles:
-        raise ValueError("Choose at least one developer persona (e.g. PROFILES=developer).")
-    unknown = set(profiles) - data["profiles"].keys()
-    unknown_caps = (set(capabilities) | set(additions)) - data["capabilities"].keys()
-    if unknown or unknown_caps:
-        raise ValueError(f"Unknown profiles/capabilities: {', '.join(sorted(unknown | unknown_caps))}")
+        raise ValueError("Choose at least one profile (e.g. PROFILES=developer).")
+    unknown = (set(profiles) - data["profiles"].keys()) | (set(tools) - data["modules"].keys())
+    if unknown:
+        raise ValueError(f"Unknown profiles/tools: {', '.join(sorted(unknown))}")
     if "minimal" in profiles and set(profiles) != {"minimal"}:
-        raise ValueError("Minimal is a standalone utility-host profile; choose developer personas instead of mixing it.")
-    if terminal not in ("auto", "seyal", "existing"):
-        raise ValueError("DEV_TERMINAL must be auto, seyal or existing.")
-    if editor not in ("auto", "neovim", "vscode", "existing"):
-        raise ValueError("DEV_EDITOR must be auto, neovim, vscode or existing.")
-    modules = {"base"}
+        raise ValueError("Minimal is a standalone utility-host profile; choose developer profiles instead of mixing it.")
+    modules = {"base"} | set(tools)
     selected = set()
 
     def expand(name, active):
@@ -99,32 +91,11 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         entry = data["profiles"][name]
         for child in entry.get("profiles", []):
             expand(child, active | {name})
-        modules.update(entry.get("modules", []))
+        modules.update(entry.get("tools", []))
         selected.add(name)
 
     for name in profiles:
         expand(name, set())
-    # A persona is a complete recommendation, not an empty checklist.
-    # Explicit choices from a persona's alternative group replace that group's
-    # recommendations; all other capabilities remain additive.
-    recommended = set()
-    for name in selected:
-        entry = data["profiles"][name]
-        if not set(capabilities) & set(entry.get("alternatives", [])):
-            recommended.update(entry.get("recommended", []))
-    # Additions extend the recommendations; only explicit capabilities replace an alternatives group.
-    for capability in recommended | set(capabilities) | set(additions):
-        modules.update(data["capabilities"][capability])
-    # A developer persona has a terminal/editor baseline. Existing tools are
-    # a valid choice; a corporate Mac is never implicitly opted into a trusted
-    # third-party cask, and minimal is the explicit service-host exception.
-    if terminal == "auto":
-        terminal = "seyal" if "developer" in selected and machine == "personal" else "existing"
-    if editor == "auto":
-        editor = "neovim" if "developer" in selected else "existing"
-    for tool in (terminal, editor):
-        if tool != "existing":
-            modules.update(data["capabilities"][tool])
     # Exclude after persona composition so a skip applies to every inherited
     # source; Homebrew itself remains responsible for transitive dependencies.
     skip_modules, skip_packages = exclusions(data, skip)
@@ -141,8 +112,8 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         # A tap alone is not useful after its formula/cask was skipped.
         if retained and all(p.startswith("tap:") for p in retained) and retained != requested:
             retained.clear()
-        if requested and not retained:
-            continue
+        if any(key in item for key in ("packages", "personal", "work")) and not retained:
+            continue  # nothing of this tool applies here (excluded, or not for this machine)
         effective_modules.add(name)
         packages.update(retained)
         runtimes.update(item.get("runtimes", []))
@@ -160,11 +131,6 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
     for manager, managed in (("brew:mise", {"node", "go", "python"}), ("brew:rustup", {"rust"})):
         if manager in skip_packages:
             runtimes -= managed
-    if terminal == "seyal" and SEYAL not in packages:
-        terminal = "existing"
-    editor_package = {"neovim": "brew:neovim", "vscode": "cask:visual-studio-code"}.get(editor)
-    if editor_package and editor_package not in packages:
-        editor = "existing"
     blockers = []
     mac = platform.mac_ver()[0]
     for name in sorted(modules):
@@ -188,8 +154,7 @@ def resolve(data, machine, profiles, capabilities, approved=False, terminal='aut
         raise ValueError("Unknown runtime in catalogue.")
     return {
         "machine": machine, "profiles": sorted(selected),
-        "terminal": terminal, "editor": editor,
-        "capabilities": sorted(set(capabilities)), "additions": sorted(set(additions)), "recommended": sorted(recommended), "modules": modules,
+        "tools": sorted(set(tools)), "modules": modules,
         "skip": sorted(set(skip)), "skipped_runtimes": sorted(requested_runtimes - runtimes),
         "skipped_packages": sorted(requested_packages - packages),
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
@@ -413,7 +378,7 @@ def engine_conflicts(plan, installed):
 
 def dock_apps(plan):
     """Logical app IDs for the opt-in Dock; the settings script checks paths."""
-    apps = [plan["terminal"]]
+    apps = ["seyal" if SEYAL in plan["packages"] else "existing"]
     if "cask:visual-studio-code" in plan["packages"]:
         apps.append("vscode")
     if "ios" in plan["modules"]:
@@ -466,9 +431,7 @@ def describe(plan, installed):
     else:
         print("Preview only: installation requires native Apple Silicon macOS.")
     print("Profiles:", " ".join(plan["profiles"]))
-    print("Terminal:", plan["terminal"], "| Editor:", plan["editor"])
-    print("Curated defaults before exclusions:", " ".join(plan["recommended"]) or "(included in profile)")
-    print("Explicit capability overrides/additions:", " ".join(plan["capabilities"]) or "(none)")
+    print("Added tools:", " ".join(plan["tools"]) or "(none)")
     print("Exclusions:", " ".join(plan["skip"]) or "(none)")
     if plan["skip"]:
         print("  Skips omit top-level requests only; already installed tools and Homebrew dependencies are not removed.")
@@ -582,13 +545,10 @@ def run_configuration(plan, installed):
 
 
 # --- Remembered selection -------------------------------------------------------
-LISTS = {"PROFILES": "profiles", "CAPABILITIES": "capabilities", "SKIP": "skip", "CONFIGS": "configs",
+LISTS = {"PROFILES": "profiles", "TOOLS": "tools", "CAPABILITIES": "tools", "SKIP": "skip", "CONFIGS": "configs",
          "MACOS_SKIP": "macos_skip"}
-# `capabilities` replace a profile's alternative group (CAPABILITIES=go replaces Python);
-# `add` only extends the recommendations (ADD=go, interactive additions).
-SCALARS = {"PROFILE": "machine", "DEV_TERMINAL": "terminal", "DEV_EDITOR": "editor"}
-DEFAULTS = {"machine": "", "profiles": ["developer"], "capabilities": [], "add": [], "skip": [], "configs": [],
-            "terminal": "auto", "editor": "auto", "macos_skip": []}
+SCALARS = {"PROFILE": "machine"}
+DEFAULTS = {"machine": "", "profiles": ["developer"], "tools": [], "skip": [], "configs": [], "macos_skip": []}
 
 
 def selection_path():
@@ -641,8 +601,8 @@ def build_selection(data, environ):
     for token in words(environ.get("ADD", "")):
         if token in data["profiles"]:
             sel["profiles"] = sorted(set(sel["profiles"]) | {token})
-        elif token in data["capabilities"]:
-            sel["add"] = sorted(set(sel["add"]) | {token})
+        elif token in data["modules"]:
+            sel["tools"] = sorted(set(sel["tools"]) | {token})
         elif token in data["configs"]:
             sel["configs"] = sorted(set(sel["configs"]) | {token})
         else:
@@ -653,8 +613,8 @@ def build_selection(data, environ):
 
 def plan_from(data, sel, approved=False, installed=None):
     configs = [c for c in sel["configs"] if c != "installed"]
-    return resolve(data, sel["machine"], sel["profiles"], sel["capabilities"], approved, sel["terminal"],
-                   sel["editor"], sel["skip"], configs, installed, sel["add"], "installed" in sel["configs"])
+    return resolve(data, sel["machine"], sel["profiles"], sel["tools"], approved, sel["skip"], configs,
+                   installed, "installed" in sel["configs"])
 
 
 # --- Interactive selection ----------------------------------------------------------
@@ -695,20 +655,17 @@ def prompt_selection(data, sel, installed):
         plan = plan_from(data, sel, True)
         print(f"==> {category}")
         for name, text in items.items():
-            mark = "x" if set(data["capabilities"][name]) <= plan["modules"] else " "
+            mark = "x" if name in plan["modules"] else " "
             print(f"  [{mark}] {name:16} {text}")
         for token in ask_names("Add NAME or remove -NAME, Enter to keep", items):
             name = token.lstrip("+-")
             if token.startswith("-"):
-                for field in ("capabilities", "add"):
-                    sel[field] = [c for c in sel[field] if c != name]
-                # Still recommended by a profile? Then exclude it explicitly.
-                if set(data["capabilities"][name]) <= plan_from(data, sel, True)["modules"]:
+                sel["tools"] = [t for t in sel["tools"] if t != name]
+                if name in plan_from(data, sel, True)["modules"]:  # still in a profile preset: exclude it
                     sel["skip"].append(name)
             else:
                 sel["skip"] = [t for t in sel["skip"] if t != name]
-                # Additions extend the profile's recommendations instead of replacing an alternatives group.
-                sel["add"] = sorted(set(sel["add"]) | {name})
+                sel["tools"] = sorted(set(sel["tools"]) | {name})
     plan = plan_from(data, sel, True, installed)
     print("==> Configurations (curated Stow packages; applied to tools you already have too)")
     for name, info in data["configs"].items():
@@ -728,9 +685,8 @@ def prompt_selection(data, sel, installed):
 # --- Setup steps after packages and configuration -----------------------------------------
 def selection_env(sel):
     return {**os.environ, "PROFILE": sel["machine"], "PROFILES": " ".join(sel["profiles"]),
-            "CAPABILITIES": " ".join(sel["capabilities"]), "ADD": " ".join(sel["add"]), "SKIP": " ".join(sel["skip"]),
-            "CONFIGS": " ".join(sel["configs"]), "DEV_TERMINAL": sel["terminal"],
-            "DEV_EDITOR": sel["editor"], "MACOS_SKIP": " ".join(sel["macos_skip"])}
+            "TOOLS": " ".join(sel["tools"]), "SKIP": " ".join(sel["skip"]),
+            "CONFIGS": " ".join(sel["configs"]), "MACOS_SKIP": " ".join(sel["macos_skip"])}
 
 
 def git_setup_env(plan):
@@ -879,15 +835,13 @@ def main():
     if args.action == "profiles":
         for name, info in data["profiles"].items():
             print(f"{name:12} {info['description']}")
-        print("Each profile includes a recommended bundle; combine several with PROFILES='web mobile'.")
+        print("Profiles are presets of tools; combine several with PROFILES='web mobile', add tools with TOOLS='aws'.")
         print("Foundation (preselected, excludable with SKIP): " + " ".join(data["foundation"]))
         for category, items in data["categories"].items():
             print(f"{category}: " + " ".join(items))
         print("Configurations:", " ".join(data["configs"]), "(CONFIGS=name adds, SKIP=config:name excludes)")
-        print("Default developer profile: Seyal on personal Macs, existing terminal on work Macs; Neovim.")
-        print("DEV_TERMINAL=auto|seyal|existing; DEV_EDITOR=auto|neovim|vscode|existing.")
+        print("Developer profile: Seyal on personal Macs (existing terminal on work Macs), Neovim, curated Zsh.")
         print("SKIP='atuin flutter' omits selected modules or top-level packages; never uninstalls.")
-        print("Module IDs:", " ".join(sorted(data["modules"])))
         print(f"Remembered selection: {selection_path()} (make setup writes it; ADD=, FRESH=1 and none adjust it).")
         print("Choose machine policy PROFILE=personal|work; lists are space separated.")
         return 0

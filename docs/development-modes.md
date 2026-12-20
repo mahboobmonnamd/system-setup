@@ -129,43 +129,30 @@ prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
 fd, bat, eza, zoxide, Stow; the tuned Zsh completion, autosuggestions, alias
 reminders, highlighting, fzf-tab, Starship, Atuin and JetBrains Mono Nerd Font;
 a terminal and editor. Seyal is the recommended
-personal terminal, Neovim the default editor. Work Macs default to their existing
-terminal so the third-party trusted cask is not silently approved. Existing
-tools remain a valid choice:
+personal terminal, Neovim the default editor. Work Macs keep their existing
+terminal so the third-party trusted cask is not silently approved. To keep
+your own terminal or editor, exclude Seyal or Neovim (`SKIP=seyal`,
+`SKIP=neovim`); `TOOLS=vscode` adds Visual Studio Code.
 
-| Choice | Options |
-|---|---|
-| `DEV_TERMINAL` | `auto` (personal Seyal, work existing), `seyal`, `existing` |
-| `DEV_EDITOR` | `auto` (Neovim), `neovim`, `vscode`, `existing` |
-
-These choices select software, not system-wide default application handlers.
+A profile is only a preset of tools from one catalogue (`brew/profiles.json`),
+so every choice is additive: `TOOLS` adds to the presets and `SKIP` removes.
 Switching selection does not remove previous software. Configuration is
-reviewed and linked separately, with a recommended command printed by the
-plan. No personal configuration is overwritten during package installation.
+reviewed and linked by `make setup` or `make configure`; no personal
+configuration is overwritten.
 
 Combinations deduplicate packages and runtime requests; fullstack expands web
-and backend rather than repeating their lists. Each persona is useful without
-choosing any additional capability. Advanced users can replace a recommended
-group with their own explicit selection:
-
-| Group | Default | Override with `CAPABILITIES` |
-|---|---|---|
-| Backend language | Python | `node`, `go`, `rust`, `python` |
-| Mobile platforms | iOS, Android, Flutter | `ios`, `android`, `flutter` |
-| Cloud provider | AWS | `aws`, `azure`, `gcp` |
-
-Only an explicit selection in the corresponding group replaces its default;
-other capabilities add tools. Composed personas retain their required tools
-(for example, fullstack still includes Node when the backend uses Go).
+and backend rather than repeating their lists. Each profile is useful without
+choosing any additional tool. Mobile profiles preselect iOS, Android and
+Flutter and cloud preselects AWS: exclude what you do not use
+(`SKIP="android flutter"`, `SKIP=aws`) or add another (`TOOLS=gcp`).
 Python and AWS are recommendations, not claims that they fit every project.
-Mobile SDKs require significant disk space; choose a single platform only
-when that is your actual workload. iOS uses manual Xcode installation, and
+Mobile SDKs require significant disk space. iOS uses manual Xcode installation, and
 Flutter needs the relevant native SDK for mobile builds. PostgreSQL tools
 come from Homebrew's keg-only [libpq](https://formulae.brew.sh/formula/libpq);
 the curated Zsh config adds its bin directory, otherwise use
 `"$(brew --prefix libpq)/bin/psql" --version`. No database server is started.
 
-Other optional capabilities include database analytics clients, backup utilities,
+Other optional tools include database analytics clients, backup utilities,
 AI CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
 container engine, VM or cluster. See official Homebrew entries for
 [Android Studio](https://formulae.brew.sh/cask/android-studio),
@@ -226,11 +213,11 @@ make plan PROFILE=personal PROFILES="systems cloud"
 make plan PROFILE=work PROFILES=devops
 
 # Advanced exceptions, not required for normal setup.
-make plan PROFILE=personal PROFILES=backend CAPABILITIES=go
-make plan PROFILE=personal PROFILES=mobile CAPABILITIES="ios flutter"
-make plan PROFILE=personal PROFILES=cloud CAPABILITIES=gcp
-make plan PROFILE=personal PROFILES=fullstack CAPABILITIES=containers
-make plan PROFILE=work PROFILES=devops CAPABILITIES=containers
+make plan PROFILE=personal PROFILES=backend TOOLS=go
+make plan PROFILE=personal PROFILES=mobile SKIP="android flutter"
+make plan PROFILE=personal PROFILES=cloud TOOLS=gcp SKIP=aws
+make plan PROFILE=personal PROFILES=fullstack TOOLS=containers
+make plan PROFILE=work PROFILES=devops TOOLS=containers
 ```
 
 For the last example, review IT policy first. Only after approval may you
@@ -254,8 +241,8 @@ make install PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
 make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
 ```
 
-- `SKIP` accepts space-separated reviewed module or capability IDs (e.g.
-  `python`, `ios`, `iac`, `ai`) and unambiguous package names
+- `SKIP` accepts space-separated reviewed tool IDs (e.g.
+  `python`, `ios`, `iac`, `codex`) and unambiguous package names
   (`atuin`, `android-studio`) or exact plan identities (`brew:uv`,
   `cask:android-studio`). Module IDs take precedence; use exact package
   identities for package-only omission. `make profiles` lists module IDs.
@@ -292,14 +279,14 @@ prerequisites. Do not mix it with developer personas. Optional tooling is still
 selectable; for example a service host requiring a container engine:
 
 ```sh
-make plan PROFILE=personal PROFILES=minimal CAPABILITIES=containers
-make install PROFILE=personal PROFILES=minimal CAPABILITIES=containers
-make check-profile PROFILE=personal PROFILES=minimal CAPABILITIES=containers
+make plan PROFILE=personal PROFILES=minimal TOOLS=containers
+make install PROFILE=personal PROFILES=minimal TOOLS=containers
+make check-profile PROFILE=personal PROFILES=minimal TOOLS=containers
 ```
 
 This selects OrbStack as well. Homebrew may install dependencies. Engine activation,
 accounts, backups and service configuration are separate; check the OrbStack
-licence. To use an existing manual or other engine, omit the containers capability;
+licence. To use an existing manual or other engine, omit the containers tool;
 resolve incompatible engine/client selections yourself instead of installing
 another engine. Use `container-client` for a remote context where no existing
 OrbStack conflicts. GUI preference changes are not needed on service hosts.
