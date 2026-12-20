@@ -186,6 +186,7 @@ run Homebrew as root or automatically change prefix ownership. In the checkout:
 make profiles
 make plan PROFILE=personal
 make install PROFILE=personal
+eval "$(/opt/homebrew/bin/brew shellenv)"
 make check-profile PROFILE=personal
 ```
 

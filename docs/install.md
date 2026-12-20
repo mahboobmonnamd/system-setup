@@ -68,6 +68,7 @@ repository and installing Apple Silicon Command Line Tools, run:
 make profiles
 make plan PROFILE=personal PROFILES=fullstack
 make install PROFILE=personal PROFILES=fullstack
+eval "$(/opt/homebrew/bin/brew shellenv)"
 make check-profile PROFILE=personal PROFILES=fullstack
 ```
 
@@ -122,7 +123,7 @@ exec zsh -l
 
 Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
 
-The setup checkout supplies Mac shell and application settings. Keep it in `~/system-setup` for shared Lima. The shell uses its linked checkout. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
+The setup checkout supplies Mac shell and application settings. Keep the trusted checkout outside `~/Developer/Developer-vm` if using shared Lima; `~/Developer/system-setup` is outside that share. The shell uses its linked checkout, so do not move it without relinking. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
 
 Use native Mac tools for human-operated development. If you run an agent directly on the Mac, [apply its host sandbox settings explicitly](development-modes.md#sandboxed-host-agents). Installing the shared agent roles does not enable those settings.
 
@@ -411,7 +412,7 @@ See [workflow qualification](workflow-qualification.md) and [disposable VM relia
 
 ## Experimental shared workspace (new guest only)
 
-After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration in `~/system-setup`, outside the share. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](shared-workspaces.md) for backup and recreation.
+After disposable qualification and review, `devctl up --shared` mounts the Mac’s `~/Developer/Developer-vm` read/write and exposes it as `~/Developer` in Linux. Keep the trusted setup checkout and linked Mac configuration outside `~/Developer/Developer-vm`; do not move a linked checkout without relinking. Choose isolated mode for untrusted agents or sensitive projects. See [shared workspace mode](shared-workspaces.md) for backup and recreation.
 
 ## Copy files from Linux to the Mac
 

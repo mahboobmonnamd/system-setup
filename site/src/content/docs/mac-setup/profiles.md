@@ -26,6 +26,7 @@ Macs (existing terminal on work Macs), Neovim and the curated Zsh toolset.
 make profiles
 make plan PROFILE=personal PROFILES=fullstack
 make install PROFILE=personal PROFILES=fullstack
+eval "$(/opt/homebrew/bin/brew shellenv)"
 make check-profile PROFILE=personal PROFILES=fullstack
 ```
 

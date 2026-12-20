@@ -19,7 +19,7 @@ From the setup checkout on the Mac:
 ./scripts/devctl sizing
 softwareupdate --install-rosetta --agree-to-license
 make vm
-devctl up --isolated  # choose --shared instead to mount ~/Developer read/write
+devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```
 
@@ -37,7 +37,7 @@ Follow the [GitHub enrollment and agent sign-in checklist](../../reference/full/
 
 ## Optional shared source (experimental)
 
-On creation, `devctl up --shared` mounts the Mac’s entire `~/Developer` read/write as guest `~/Developer`. Keep the trust-sensitive setup checkout at `~/system-setup`. Do not recreate a guest containing unpublished work until a verified backup exists. `devctl shared-path` prints the Mac location, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
+On creation, `devctl up --shared` mounts only the Mac’s `~/Developer/Developer-vm` read/write as guest `~/Developer`. Keep the trusted setup checkout and linked Mac configuration outside that share; `~/Developer/system-setup` is outside it. Do not recreate a guest containing unpublished work until a verified backup exists. `devctl shared-path` prints the Mac location, and `devctl pull-file` / `devctl pull-dir` recover existing guest files without Git. See the [shared workspace guide](https://github.com/mahboobmonnamd/system-setup/blob/main/docs/shared-workspaces.md). The isolated default retains its no-host-share boundary.
 
 ## Daily entry
 
