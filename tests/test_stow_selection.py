@@ -31,9 +31,10 @@ class StowSelectionTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home), "PATH": str(self.bin) + ":/usr/bin:/bin",
                     "LOGIN_SHELL": "/bin/zsh", "STOW_LOG": str(self.log), "SHELL": "/bin/bash"}
 
-    def run_stow(self, packages, shell="/bin/zsh", ok=True):
+    def run_stow(self, packages, shell="/bin/zsh", ok=True, extra_env=None):
         result = subprocess.run(["make", "stow", f"PACKAGES={packages}"], cwd=ROOT,
-                                env={**self.env, "LOGIN_SHELL": shell}, capture_output=True, text=True)
+                                env={**self.env, "LOGIN_SHELL": shell, **(extra_env or {})},
+                                capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
 
@@ -83,14 +84,22 @@ class StowSelectionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse((self.home / "data").exists())
 
-    def test_ssh_only_is_private_and_repeat_preserves_local_file(self):
-        self.run_stow("ssh")
+    def test_ssh_only_works_without_stow_and_repeat_preserves_local_file(self):
+        no_stow_bin = self.root / "bin-without-stow"
+        no_stow_bin.mkdir()
+        for name in ("uname", "dscl"):
+            (no_stow_bin / name).symlink_to(self.bin / name)
+        env = {"PATH": str(no_stow_bin) + ":/usr/bin:/bin"}
+        self.run_stow("ssh", extra_env=env)
         ssh = self.home / ".ssh"
         self.assertEqual(stat.S_IMODE(ssh.stat().st_mode), 0o700)
+        config = ssh / "config"
+        self.assertTrue(config.is_symlink())
+        self.assertIn("IdentityFile ~/.ssh/id_ed25519_personal", config.read_text())
         local = ssh / "config.local"
         local.write_text("my overrides")
         before = local.stat().st_mtime_ns
-        self.run_stow("ssh")
+        self.run_stow("ssh", extra_env=env)
         self.assertEqual(local.read_text(), "my overrides")
         self.assertEqual(local.stat().st_mtime_ns, before)
         self.assertFalse((self.home / ".config").exists())

@@ -49,6 +49,10 @@ ask() {
 
 setup_one() {
   local profile="$1"
+  if [[ "$profile" != personal && "$profile" != work ]]; then
+    warn "unsupported Git profile: $profile (choose personal or work)"
+    return 2
+  fi
   local key="$HOME/.ssh/id_ed25519_${profile}"
   local identity="$LIVE_DIR/identity-${profile}.gitconfig"
   local template="$TEMPLATES/identity-${profile}.gitconfig.example"
@@ -65,6 +69,12 @@ setup_one() {
       return 1
     fi
     ok "generated $key"
+  fi
+
+  # Configure this profile's SSH host as part of key setup.
+  if ! bash "$SCRIPT_DIR/link_ssh_config.sh"; then
+    warn "SSH config setup failed for $profile; stopping before Git identity changes."
+    return 1
   fi
 
   # 2. Name + email, with confirmation loop.
@@ -110,6 +120,7 @@ setup_one() {
   cat "${key}.pub"
   command -v pbcopy >/dev/null && { pbcopy < "${key}.pub"; ok "copied to clipboard"; }
   info "Clone $profile repos with:  git clone git@$(host_alias "$profile"):OWNER/REPO.git"
+  info "After registering the public key, verify SSH with: ssh -T git@$(host_alias "$profile")"
 }
 
 main() {
@@ -120,7 +131,9 @@ main() {
 
   eval "$(ssh-agent -s)" >/dev/null 2>&1 || true
   local p
-  for p in "${profiles[@]}"; do setup_one "$p"; done
+  for p in "${profiles[@]}"; do
+    if ! setup_one "$p"; then return 1; fi
+  done
   echo
   ok "Done. In any repo, confirm the active identity with:  git whoami"
 }

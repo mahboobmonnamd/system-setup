@@ -8,11 +8,10 @@ sidebar:
 **Runs on:** Mac, in the setup checkout.
 
 ```sh
-make stow PACKAGES=ssh
 ./scripts/git_setup.sh personal
 ```
 
-Use the work profile instead for your approved work account. Enter your name, email and key passphrase. Register the displayed **public** key as both an Authentication and Signing key in [GitHub SSH settings](https://github.com/settings/ssh/new). Never upload the private key.
+The script links the managed SSH configuration directly, without GNU Stow or the shell bundle, creates or reuses the key, and loads it into Apple Keychain. Use the work profile instead for your approved work account. Enter your name and email; choose a passphrase when creating a key. Register the displayed **public** key as both an Authentication and Signing key in [GitHub SSH settings](https://github.com/settings/ssh/new). Never upload the private key. After registering it, run the printed `ssh -T` verification command.
 
 Before committing in a checkout:
 
