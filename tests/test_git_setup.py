@@ -87,7 +87,7 @@ class GitSetupTests(unittest.TestCase):
         self.install_existing_personal_key()
         result = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("personal identity active: mahboob@example.com (signing on)", result.stdout)
+        self.assertIn("personal identity verified: mahboob@example.com (signing on", result.stdout)
         self.assertNotIn("delta", (self.home / ".gitconfig").read_text().split("[include]")[0])
         check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
                                cwd=ROOT, env=self.env, capture_output=True, text=True)
@@ -96,7 +96,7 @@ class GitSetupTests(unittest.TestCase):
     def test_check_detects_identity_that_never_loads_and_unconfigured_state(self):
         before = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
                                 cwd=ROOT, env=self.env, capture_output=True, text=True)
-        self.assertEqual(before.returncode, 0)
+        self.assertEqual(before.returncode, 3)  # not set up is distinct from verified (0) and broken (1)
         self.assertIn("not set up yet", before.stderr)
         identity = self.home / ".config/git/identity-personal.gitconfig"
         identity.parent.mkdir(parents=True)
@@ -105,6 +105,43 @@ class GitSetupTests(unittest.TestCase):
                                 cwd=ROOT, env=self.env, capture_output=True, text=True)
         self.assertEqual(broken.returncode, 1)
         self.assertIn("not active", broken.stderr)
+
+    def check(self, *extra_env):
+        return subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"], cwd=ROOT,
+                              env={**self.env, **dict(extra_env)}, capture_output=True, text=True)
+
+    def test_check_verifies_the_effective_signing_and_ssh_selection(self):
+        self.install_existing_personal_key()
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertEqual(self.check().returncode, 0)
+        signers = self.home / ".config/git/allowed_signers"
+        original = signers.read_text()
+        signers.write_text("")
+        self.assertIn("allowed_signers", self.check().stderr)
+        self.assertEqual(self.check().returncode, 1)
+        signers.write_text(original)
+        ssh_config = self.home / ".ssh/config"
+        ssh_config.unlink()
+        ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
+        broken = self.check()
+        self.assertEqual(broken.returncode, 1)
+        self.assertIn("SSH config does not select", broken.stderr)
+        # An excluded SSH configuration is not demanded.
+        self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
+
+    def test_missing_prerequisites_stop_before_any_change(self):
+        (self.bin / "stow").unlink()
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing prerequisite: stow", result.stderr)
+        self.assertFalse((self.home / ".config/git").exists())
+
+    def test_excluded_configuration_is_not_linked_by_setup(self):
+        self.install_existing_personal_key()
+        self.env["GIT_SETUP_CONFIGS"] = "git"
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertIn("--restow git", Path(self.env["STOW_LOG"]).read_text())
+        self.assertNotIn("ssh", Path(self.env["STOW_LOG"]).read_text().split("--restow")[-1])
 
     def test_stow_conflict_stops_before_git_identity_or_keychain_changes(self):
         self.install_existing_personal_key()

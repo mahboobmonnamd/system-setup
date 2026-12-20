@@ -76,7 +76,7 @@ optional tools grouped by category, then prints the resolved plan and waits
 for confirmation. Profiles preselect recommended tools and never restrict
 your choices. The foundation is Seyal (personal Macs), Mise, curated Zsh,
 Git/SSH configuration and macOS developer preferences; each can be excluded
-(`SKIP='mise macos'`). Homebrew and GNU Stow are installed automatically.
+(`SKIP='mise macos'`); excluding a foundation part also excludes the configuration only it provides. Homebrew and GNU Stow are installed automatically.
 `PROFILES=minimal` stays small: Git, Stow, jq, ripgrep and the Git/SSH
 configuration, with no GUI applications or runtimes.
 
@@ -98,12 +98,13 @@ line override the remembered values:
 |---|---|
 | `make plan` | Read-only plan: packages, configuration status, macOS preview |
 | `make setup` | Interactive; reapplication is safe and idempotent |
-| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection |
+| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. `ADD` and the interactive menu extend a profile's recommendations; `CAPABILITIES=go` instead replaces a profile's alternative group (Python for backend) |
 | `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; add `MACOS_APPLY=1` to consent to macOS preferences |
 | `make install` | Packages and runtimes only |
-| `make configure` | Curated configuration only, including for tools you already installed (`CONFIGS=lazygit`, `SKIP=config:nvim`) |
-| `make verify` | Packages, configuration links and Git identity (read-only) |
-| `make update` | Upgrade only selected, installed packages after listing them |
+| `make configure CONFIGS=starship` | Configure just that installed tool: no install plan, no unrelated checks; a missing tool is an error, never an install. `CONFIGS=installed` covers every installed tool; `SKIP=config:nvim` excludes one |
+| `make configure` | Apply the configuration the remembered selection resolves to |
+| `make verify` | Packages, configuration links and the effective Git identity, signing and SSH key selection (read-only). Exit 0 verified, 1 failed, 2 incomplete because Git identity is not set up |
+| `make update` | Upgrade only selected, installed packages after listing them. Any explicit or remembered selection stays scoped to it; only with no selection at all does it keep the old whole-Homebrew upgrade |
 | `FRESH=1`, `SKIP=none` | Ignore the remembered selection, or clear a remembered list |
 
 Omitted tools are never uninstalled, and no service, VM or agent is started.
@@ -112,8 +113,9 @@ anything was applied and every step is repeatable. AI, containers and
 virtualization remain opt-in; Xcode and account/SDK onboarding are manual. The
 older `make bootstrap`, `make dotfiles`, `make dev`, `make personal`,
 `make work` and `make stow` commands still work independently; `profiles.json`
-is the authoritative selection catalogue and those legacy Brewfiles are
-frozen compatibility bundles. Do not run both unless you want the broader tools.
+is the authoritative selection catalogue and every tool and application the
+legacy Brewfiles install is selectable in it (a test enforces this); those
+Brewfiles are frozen compatibility bundles. Do not run both unless you want the broader tools.
 See [selective profiles and examples](development-modes.md#selective-development-profiles).
 
 The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.

@@ -17,9 +17,9 @@ spec.loader.exec_module(profiles)
 
 
 def plan(selected="developer", capabilities="", machine="personal", skip="", configs="", installed=None,
-         approved=False):
+         approved=False, add="", detect=False):
     return profiles.resolve(profiles.catalogue(), machine, selected.split(), capabilities.split(), approved,
-                            "auto", "auto", skip.split(), configs.split(), installed)
+                            "auto", "auto", skip.split(), configs.split(), installed, add.split(), detect)
 
 
 class Home(unittest.TestCase):
@@ -54,6 +54,34 @@ class CatalogueTests(unittest.TestCase):
             self.assertLessEqual(set(entry.get("needs", [])), set(self.data["configs"]), name)
             self.assertLessEqual(set(entry.get("modules", [])), set(self.data["modules"]), name)
             self.assertTrue(entry.get("modules") or entry.get("tools"), name)
+
+    @staticmethod
+    def legacy_packages(commented=False):
+        pattern = r'^\s*#?\s*(brew|cask|tap) "([^"]+)"' if commented else r'^\s*(brew|cask|tap) "([^"]+)"'
+        found = {}
+        for path in sorted((ROOT / "brew").glob("Brewfile.*")):
+            if path.suffix in (".example", ".local"):
+                continue
+            for line in path.read_text().splitlines():
+                match = __import__("re").match(pattern, line)
+                if match:
+                    found.setdefault(f"{match[1]}:{match[2]}", path.suffix[1:])
+        return found
+
+    def test_every_supported_legacy_package_is_selectable_in_the_catalogue(self):
+        known = {p for m in self.data["modules"].values() for f in ("packages", "personal", "work")
+                 for p in m.get(f, [])}
+        self.assertEqual({p: b for p, b in self.legacy_packages().items() if p not in known}, {})
+
+    def test_every_module_and_package_is_reachable_by_a_choice(self):
+        profile_modules = {m for e in self.data["profiles"].values() for m in e.get("modules", [])}
+        capability_modules = {m for ms in self.data["capabilities"].values() for m in ms}
+        for module in self.data["modules"]:
+            self.assertTrue(module in profile_modules | capability_modules | {"base"}, module)
+
+    def test_tap_with_a_custom_url_is_rendered_for_homebrew(self):
+        self.assertEqual(profiles.package_line("tap:mahboobmonnamd/lock-my-keyboard"),
+                         'tap "mahboobmonnamd/lock-my-keyboard", "https://github.com/mahboobmonnamd/lock-my-keyboard"')
 
     def test_foundation_components_can_each_be_excluded(self):
         base = plan()
@@ -94,23 +122,30 @@ class ResolutionTests(unittest.TestCase):
         self.assertIn("go", result["runtimes"])
         self.assertNotIn("cask:android-studio", result["packages"])
 
-    def test_foundation_exclusions_remove_their_configuration(self):
+    def test_foundation_exclusions_are_respected_by_configuration_and_dependents(self):
         result = plan(skip="mise seyal shell git-ssh macos")
         self.assertFalse({"brew:mise", profiles.SEYAL, "brew:starship"} & set(result["packages"]))
-        self.assertNotIn("zsh", result["configs"])
-        self.assertNotIn("ssh", result["configs"])
-        self.assertIn("git", result["configs"])  # still needed by git-delta
+        for name in ("zsh", "git", "ssh", "git-delta", "lazygit"):
+            self.assertNotIn(name, result["configs"])
+        self.assertTrue(any("git-delta" in n and "config:git" in n for n in result["config_notes"]))
         self.assertFalse(result["macos"])
         self.assertEqual(result["terminal"], "existing")
 
-    def test_configuration_follows_installed_tools_without_installing_them(self):
+    def test_minimal_ignores_installed_tools_unless_detection_is_requested(self):
         installed = {"brew:stow", "brew:lazygit", "brew:git-delta", "brew:starship"}
-        result = plan("minimal", installed=installed)
-        self.assertEqual(result["configs"], ["git", "ssh", "git-delta", "starship", "lazygit"])
-        self.assertNotIn("brew:lazygit", result["packages"])
+        self.assertEqual(plan("minimal", installed=installed)["configs"], ["git", "ssh"])
+        detected = plan("minimal", installed=installed, detect=True)
+        self.assertEqual(detected["configs"], ["git", "ssh", "git-delta", "starship", "lazygit"])
+        self.assertNotIn("brew:lazygit", detected["packages"])
+        self.assertEqual(plan("minimal", installed=installed, detect=True, skip="config:starship")["configs"],
+                         ["git", "ssh", "git-delta", "lazygit"])
+
+    def test_minimal_exclusions_apply_to_git_and_ssh_configuration(self):
+        self.assertEqual(plan("minimal", skip="config:ssh")["configs"], ["git"])
+        self.assertEqual(plan("minimal", skip="git-ssh")["configs"], [])
 
     def test_configuration_missing_a_prerequisite_is_reported_not_half_applied(self):
-        result = plan("minimal", installed={"brew:stow", "brew:lazygit"})
+        result = plan("minimal", installed={"brew:stow", "brew:lazygit"}, detect=True)
         self.assertNotIn("lazygit", result["configs"])
         self.assertTrue(any("lazygit" in note and "git-delta" in note for note in result["config_notes"]))
 
@@ -124,6 +159,26 @@ class ResolutionTests(unittest.TestCase):
                               ("lazygit", "git-delta"), ("nonsense", ""), ("", "config:nonsense")):
             with self.assertRaises(ValueError, msg=(configs, skip)):
                 plan("minimal", configs=configs, skip=skip)
+
+    def test_additions_extend_recommendations_but_capabilities_replace_alternatives(self):
+        self.assertTrue({"brew:uv", "brew:mise"} <= set(plan("backend", add="node go rust")["packages"]))
+        self.assertEqual(plan("backend", add="node go rust")["runtimes"], ["rust", "node", "go", "python"])
+        self.assertEqual(plan("backend", "node")["runtimes"], ["node"])  # existing explicit-override behavior
+
+    def test_desktop_applications_need_employer_approval_on_a_work_mac(self):
+        for capability in ("bitwarden", "brave", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky"):
+            self.assertTrue(plan("minimal", capability, machine="work")["blockers"], capability)
+            self.assertFalse(plan("minimal", capability, machine="work", approved=True)["blockers"], capability)
+            self.assertFalse(plan("minimal", capability)["blockers"], capability)
+        self.assertEqual(plan("minimal", "finicky")["configs"], ["git", "ssh", "finicky"])
+
+    def test_macos_floor_blocks_an_unsupported_system(self):
+        with patch.object(profiles, "native_mac", return_value=True), \
+                patch.object(profiles.platform, "mac_ver", return_value=("15.1", ("", "", ""), "")):
+            self.assertTrue(plan("minimal", "lock-my-keyboard")["blockers"])
+        with patch.object(profiles, "native_mac", return_value=True), \
+                patch.object(profiles.platform, "mac_ver", return_value=("26.0", ("", "", ""), "")):
+            self.assertFalse(plan("minimal", "lock-my-keyboard")["blockers"])
 
     def test_work_policy_is_unchanged_by_configuration_choices(self):
         self.assertTrue(plan("developer", "lima", machine="work")["blockers"])
@@ -155,7 +210,7 @@ class SelectionTests(Home):
         profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", "skip": ["aws", "config:nvim"]})
         sel, _ = profiles.build_selection(self.data, {"ADD": "mobile aws nvim containers"})
         self.assertEqual(sel["profiles"], ["developer", "mobile"])
-        self.assertEqual(sel["capabilities"], ["aws", "containers"])
+        self.assertEqual((sel["capabilities"], sel["add"]), ([], ["aws", "containers"]))
         self.assertEqual(sel["configs"], ["nvim"])
         self.assertEqual(sel["skip"], [])
         with self.assertRaises(ValueError):
@@ -287,16 +342,34 @@ class SetupFlowTests(Home):
 
     def test_interactive_choices_are_grouped_resolved_and_confirmed(self):
         categories = len(self.data["categories"])
-        answers = ["work", "web backend", "mise macos", "-node"] + [""] * (categories - 1) + ["-nvim lazygit", "y"]
+        answers = ["work", "web backend", "mise macos", "-python"] + [""] * (categories - 1) + ["-nvim lazygit", "y"]
         shown, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
         self.assertEqual((saved["machine"], saved["profiles"]), ("work", ["backend", "web"]))
-        self.assertEqual(saved["skip"], ["config:nvim", "macos", "mise", "node"])
+        self.assertEqual(saved["skip"], ["config:nvim", "macos", "mise", "python"])
         self.assertEqual(saved["configs"], ["lazygit"])
         self.assertEqual(sum("Add NAME" in prompt for prompt in shown), categories + 1)
         self.assertEqual(self.order[0], "install")
+
+    def test_interactive_additions_extend_recommendations_and_removals_stick(self):
+        categories = len(self.data["categories"])
+        answers = ["personal", "backend", ""] + ["node go rust"] + [""] * (categories - 1) + ["", "y"]
+        _, patched = self.interactive(answers)
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        saved = profiles.load_selection()
+        self.assertEqual((saved["capabilities"], saved["add"]), ([], ["go", "node", "rust"]))
+        result = profiles.plan_from(self.data, saved, True)
+        self.assertEqual(result["runtimes"], ["rust", "node", "go", "python"])  # python stays recommended
+        # Removing a recommended tool, and one that was both added and recommended, sticks.
+        answers = ["", ""] + ["-python -rust"] + [""] * (categories - 1) + ["", "y"]
+        _, patched = self.interactive(answers)
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        result = profiles.plan_from(self.data, profiles.load_selection(), True)
+        self.assertEqual(result["runtimes"], ["node", "go"])
 
     def test_declining_the_plan_changes_nothing(self):
         answers = ["personal"] + [""] * (2 + len(self.data["categories"]) + 1) + ["n"]
@@ -372,6 +445,112 @@ class VerifyTests(Home):
         self.assertEqual(self.verdict(([], ["git"])), 1)
         self.assertEqual(self.verdict((["brew:jq"], [])), 1)
         self.assertEqual(self.verdict(([], []), check=1), 1)
+
+
+class TargetedConfigureTests(Home):
+    data = profiles.catalogue()
+    stowed = {"brew:stow"}
+
+    def test_only_the_named_tool_is_configured_without_an_install_plan(self):
+        installed = self.stowed | {"brew:starship"}
+        result = profiles.targeted_configs(self.data, ["starship"], installed)
+        self.assertEqual(result["configs"], ["starship"])
+
+    def test_dependencies_come_with_the_config_but_nothing_unrelated(self):
+        installed = self.stowed | {"brew:git-delta"}
+        self.assertEqual(profiles.targeted_configs(self.data, ["git-delta"], installed)["configs"],
+                         ["git", "git-delta"])
+
+    def test_missing_tool_is_an_error_not_an_install(self):
+        with self.assertRaisesRegex(ValueError, "install or select"):
+            profiles.targeted_configs(self.data, ["lazygit"], self.stowed)
+
+    def test_exclusions_win_over_a_targeted_request(self):
+        installed = self.stowed | {"brew:git-delta"}
+        with self.assertRaises(ValueError):
+            profiles.targeted_configs(self.data, ["git-delta"], installed, ["config:git"])
+        with self.assertRaises(ValueError):
+            profiles.targeted_configs(self.data, ["starship"], self.stowed | {"brew:starship"}, ["config:starship"])
+
+    def test_installed_keyword_configures_every_installed_tool_except_exclusions(self):
+        installed = self.stowed | {"brew:starship", "brew:atuin", "brew:neovim"}
+        result = profiles.targeted_configs(self.data, ["installed"], installed, ["config:nvim"])
+        self.assertEqual(result["configs"], ["starship", "atuin"])
+
+    def test_configure_ignores_unrelated_policy_blockers_and_selection_packages(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "work", "profiles": ["developer"],
+                                 "capabilities": ["lima"]})
+        applied = []
+        installed = self.stowed | {"brew:starship"}
+        with patch.object(profiles, "brew_inventory", return_value=installed), \
+                patch.object(profiles, "config_status", return_value="will link"), \
+                patch.object(profiles, "run_configuration", lambda plan, inv: applied.append(plan)):
+            profiles.configure(self.data, {"CONFIGS": "starship"})
+        self.assertEqual((applied[0]["configs"], applied[0]["packages"]), (["starship"], []))
+
+    def test_selection_based_configure_does_not_need_a_machine_policy(self):
+        applied = []
+        with patch.object(profiles, "brew_inventory", return_value=None), \
+                patch.object(profiles, "config_status", return_value="will link"), \
+                patch.object(profiles, "run_configuration", lambda plan, inv: applied.append(plan)):
+            profiles.configure(self.data, {"PROFILES": "minimal"})
+        self.assertEqual(applied[0]["configs"], ["git", "ssh"])
+
+
+class UpdateSelectionTests(Home):
+    def main(self, **env):
+        calls = []
+
+        def fake(cmd, **kwargs):
+            calls.append([str(c) for c in cmd])
+            return MagicMock(returncode=0, stdout="")
+
+        with patch.dict(os.environ, env), patch.object(profiles.sys, "argv", ["profiles.py", "update"]), \
+                patch.object(profiles.subprocess, "run", fake), patch.object(profiles, "native_mac", return_value=False):
+            status = profiles.main()
+        return status, calls
+
+    def test_explicit_profile_never_falls_back_to_a_global_upgrade(self):
+        for env in ({"PROFILE": "personal", "PROFILES": "minimal"}, {"PROFILES": "web"}, {"CAPABILITIES": "aws"},
+                    {"ADD": "aws"}):
+            status, calls = self.main(**env)
+            self.assertFalse(any("upgrade" in c for c in calls), env)
+            self.assertEqual(status, 1, env)  # fails closed (here: not a native Mac, or no machine policy)
+
+    def test_remembered_selection_never_falls_back_either(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", "profiles": ["minimal"]})
+        status, calls = self.main()
+        self.assertFalse(any("upgrade" in c for c in calls))
+        self.assertEqual(status, 1)
+
+    def test_fresh_without_a_selection_is_refused(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "personal"})
+        status, calls = self.main(FRESH="1")
+        self.assertEqual((status, calls), (1, []))
+
+    def test_no_selection_at_all_keeps_the_original_behavior(self):
+        status, calls = self.main()
+        self.assertEqual(status, 0)
+        self.assertEqual([c[:2] for c in calls], [["brew", "update"], ["brew", "upgrade"]])
+
+
+class VerifyOutcomeTests(Home):
+    def verdict(self, identity, described=([], [])):
+        installed = {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow"}
+        with patch.object(profiles, "git_check", return_value=identity), \
+                patch.object(profiles, "describe", return_value=described):
+            return profiles.verify(plan("minimal"), installed)
+
+    def test_missing_identity_is_incomplete_not_success(self):
+        self.assertEqual(self.verdict(0), 0)
+        self.assertEqual(self.verdict(3), 2)
+        self.assertEqual(self.verdict(1), 1)
+        self.assertEqual(self.verdict(0, ([], ["git"])), 1)
+
+    def test_git_setup_receives_only_the_applied_git_configuration(self):
+        env = profiles.git_setup_env(plan("minimal", skip="config:ssh"))
+        self.assertEqual(env["GIT_SETUP_CONFIGS"], "git")
+        self.assertEqual(profiles.git_setup_env(plan("minimal", skip="git-ssh"))["GIT_SETUP_CONFIGS"], "")
 
 
 class MakeInterfaceTests(Home):

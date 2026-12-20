@@ -24,6 +24,14 @@ if [[ -z ${selected[0]:-} ]]; then
   echo "No dotfile packages to link."
   exit 0
 fi
+moved_from=""
+moved_to=""
+# Anything moved aside for Stow goes back if Stow then fails, so a failed run changes nothing.
+restore() {
+  if [[ -n $moved_to && -e $moved_to && ! -e $moved_from && ! -L $moved_from ]]; then
+    mv -- "$moved_to" "$moved_from" && echo "Restored $moved_from after the Stow failure."
+  fi
+}
 for package in "${selected[@]}"; do
   # Avoid Stow folding the shared .config or .ssh into the repo.
   if [[ -d "$root/stow/$package/.config" ]]; then mkdir -p "$HOME/.config"; fi
@@ -46,10 +54,16 @@ for package in "${selected[@]}"; do
       if [[ -e "$HOME/.ssh/config" && ! -L "$HOME/.ssh/config" ]]; then
         bak=$(mktemp "$HOME/.ssh/config.pre-stow.$(date +%Y%m%d%H%M%S).XXXXXXXX")
         mv "$HOME/.ssh/config" "$bak"
+        moved_from="$HOME/.ssh/config"
+        moved_to="$bak"
         echo "Moved existing ~/.ssh/config -> $bak (merge into ~/.ssh/config.local if needed)"
       fi
       ;;
   esac
 done
-stow --dir="$root/stow" --target="$HOME" --restow "${selected[@]}"
+if ! stow --dir="$root/stow" --target="$HOME" --restow "${selected[@]}"; then
+  restore
+  echo "Stow failed; existing files were not replaced. Resolve the conflict above and rerun." >&2
+  exit 1
+fi
 printf 'Linked dotfile packages: %s\n' "${selected[*]}"

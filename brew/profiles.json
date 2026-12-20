@@ -16,9 +16,17 @@
     "ios": ["ios"], "android": ["android"], "flutter": ["flutter"],
     "databases": ["sql"], "aws": ["aws"], "azure": ["azure"], "gcp": ["gcp"],
     "shell": ["developer-tools", "shell"], "neovim": ["neovim"], "vscode": ["vscode"], "seyal": ["seyal"],
-    "backup": ["backup"], "containers": ["containers"], "container-client": ["container-client"],
+    "backup": ["backup"],
+    "kubernetes": ["kubernetes"], "container-tools": ["container-tools"], "iac": ["iac"], "yaml": ["yaml"],
+    "api-tools": ["api-tools"], "web-tools": ["web-tools"], "native-tools": ["native-tools"],
+    "shell-quality": ["shell-quality"], "quality-tools": ["quality-tools"], "dev-utilities": ["dev-utilities"],
+    "postgres-client": ["postgres-client"],
+    "bitwarden": ["bitwarden"], "brave": ["brave"], "obsidian": ["obsidian"], "loop": ["loop"],
+    "claude-desktop": ["claude-desktop"], "chatgpt": ["chatgpt"], "finicky": ["finicky"],
+    "lock-my-keyboard": ["lock-my-keyboard"], "containers": ["containers"], "container-client": ["container-client"],
     "lima": ["lima"], "utm": ["utm"], "ai": ["claude", "codex"], "claude": ["claude"], "codex": ["codex"]
   },
+  "tap_urls": {"mahboobmonnamd/lock-my-keyboard": "https://github.com/mahboobmonnamd/lock-my-keyboard"},
   "foundation": {
     "seyal": "Seyal terminal (personal Macs; a work Mac keeps its approved terminal)",
     "mise": "Mise runtime manager",
@@ -33,7 +41,10 @@
     "Terminal and editors": {"shell": "Curated shell tools", "neovim": "Neovim", "vscode": "Visual Studio Code", "seyal": "Seyal terminal"},
     "Containers and virtual machines": {"containers": "Container engine (OrbStack, or Colima on work Macs)", "container-client": "Docker clients for a remote engine", "lima": "Lima for the isolated agent guest", "utm": "UTM desktop virtual machines"},
     "AI agents": {"ai": "Claude Code and Codex on the Mac", "claude": "Claude Code", "codex": "Codex"},
-    "Security and backup": {"backup": "age, sops, restic and rclone"}
+    "Security and backup": {"backup": "age, sops, restic and rclone"},
+    "Infrastructure and Kubernetes": {"iac": "OpenTofu (personal) or Terraform (work)", "kubernetes": "kubectl, Helm, Kustomize, kubectx, k9s and stern", "container-tools": "lazydocker, dive, kubecolor and kind (need a container engine)"},
+    "Developer utilities": {"api-tools": "xh and just", "web-tools": "just", "native-tools": "cmake, pkgconf and hyperfine", "shell-quality": "shellcheck and shfmt", "quality-tools": "pre-commit, yamllint and markdownlint", "yaml": "yq", "postgres-client": "PostgreSQL client (libpq)", "dev-utilities": "sd, dust, btop, tlrc, wget, watchexec, difftastic and git-absorb"},
+    "Applications": {"bitwarden": "Bitwarden", "brave": "Brave browser", "obsidian": "Obsidian", "loop": "Loop window snapping", "claude-desktop": "Claude desktop app", "chatgpt": "ChatGPT desktop app", "finicky": "Finicky URL routing (with its configuration)", "lock-my-keyboard": "LockMyKeyboard (macOS 26+, unsigned; trust is explicit)"}
   },
   "configs": {
     "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"], "requires": ["brew:stow"]},
@@ -43,6 +54,7 @@
     "nvim": {"description": "Neovim (LazyVim) configuration", "tools": ["brew:neovim"], "requires": ["brew:neovim", "brew:stow"]},
     "starship": {"description": "Starship prompt", "tools": ["brew:starship"], "requires": ["brew:starship", "brew:stow"]},
     "atuin": {"description": "Atuin shell history", "tools": ["brew:atuin"], "requires": ["brew:atuin", "brew:stow"]},
+    "finicky": {"description": "Finicky URL routing rules", "modules": ["finicky"], "tools": ["cask:finicky"], "requires": ["cask:finicky", "brew:stow"]},
     "lazygit": {"description": "lazygit with delta diffs", "tools": ["brew:lazygit"], "requires": ["brew:lazygit", "brew:git-delta", "brew:stow"], "needs": ["git-delta"]}
   },
   "modules": {
@@ -79,6 +91,17 @@
     "claude": {"packages": ["cask:claude-code"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]},
     "codex": {"packages": ["cask:codex"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]},
     "postgres-client": {"packages": ["brew:libpq"], "manual": ["PostgreSQL client only, no server or service started. The tracked Zsh config adds the keg-only client to PATH; otherwise use the Homebrew opt/libpq/bin path."]},
+    "dev-utilities": {"packages": ["brew:sd", "brew:dust", "brew:btop", "brew:tlrc", "brew:wget", "brew:watchexec", "brew:difftastic", "brew:git-absorb"]},
+    "quality-tools": {"packages": ["brew:pre-commit", "brew:yamllint", "brew:markdownlint-cli2"]},
+    "container-tools": {"packages": ["brew:lazydocker", "brew:dive", "brew:kubecolor", "brew:kind"], "manual": ["These talk to a container engine; select containers or container-client separately. No engine is started."]},
+    "bitwarden": {"packages": ["cask:bitwarden"], "manual": ["Prefer the company password manager for work secrets."]},
+    "brave": {"packages": ["cask:brave-browser"]},
+    "obsidian": {"packages": ["cask:obsidian"]},
+    "loop": {"packages": ["cask:loop"], "manual": ["Grant Accessibility permission yourself."]},
+    "claude-desktop": {"packages": ["cask:claude"], "manual": ["Keep its folder access narrow; do not point it at credential directories."]},
+    "chatgpt": {"packages": ["cask:chatgpt"], "manual": ["Keep its folder access narrow; do not point it at credential directories."]},
+    "finicky": {"packages": ["cask:finicky"], "manual": ["Finicky routing rules live in the finicky configuration; review them before use."]},
+    "lock-my-keyboard": {"packages": ["tap:mahboobmonnamd/lock-my-keyboard", "cask:mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"], "min_macos": 26, "manual": ["Unsigned, non-notarized owner utility: review the source and explicitly trust the cask yourself; never disable Gatekeeper globally."]},
     "shell-quality": {"packages": ["brew:shellcheck", "brew:shfmt"]}
   }
 }

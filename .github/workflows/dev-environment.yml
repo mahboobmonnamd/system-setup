@@ -150,3 +150,88 @@ jobs:
           command -v code
           code --version
 
+  unified-setup:
+    # The real `make setup` workflow on a disposable runner. Each scenario has its own
+    # empty HOME, so Stow links and the remembered selection start clean.
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+      - name: Minimal setup, repeated installation and remembered selection
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:$PATH"
+          export HOMEBREW_CACHE="$(brew --cache)"
+          if ! dscl /Search -read "/Users/$(id -un)" UserShell | grep -E ' /[^ ]*/zsh$'; then
+            sudo chsh -s /bin/zsh "$(id -un)"
+          fi
+          export HOME="$RUNNER_TEMP/minimal" XDG_CONFIG_HOME="$RUNNER_TEMP/minimal/.config"
+          mkdir -p "$HOME"
+          make setup YES=1 PROFILE=personal PROFILES=minimal
+          for tool in git jq rg stow; do command -v "$tool"; done
+          test -L "$HOME/.gitconfig"
+          test -L "$HOME/.ssh/config"
+          test ! -e "$HOME/.config/zsh"
+          test ! -d /Applications/Seyal.app
+          test -f "$XDG_CONFIG_HOME/system-setup/selection.json"
+          # Repeat from the remembered selection, twice, with no variables.
+          make setup YES=1
+          make setup YES=1
+          make plan | grep -q 'remembered selection'
+          # No identity yet: verification is incomplete, which is not success.
+          status=0; make verify || status=$?
+          test "$status" = 2
+          ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519_personal"
+          printf 'CI User\nci@example.com\ny\n' | bash scripts/git_setup.sh personal
+          make verify
+          rm -f stow/git/.config/git/identity-*.gitconfig stow/git/.config/git/allowed_signers
+      - name: Foundation exclusions and an excluded configuration
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:$PATH"
+          export HOMEBREW_CACHE="$(brew --cache)"
+          export HOME="$RUNNER_TEMP/excluded" XDG_CONFIG_HOME="$RUNNER_TEMP/excluded/.config"
+          mkdir -p "$HOME"
+          make setup YES=1 PROFILE=personal PROFILES=developer SKIP="seyal mise macos atuin config:nvim"
+          test -L "$HOME/.gitconfig"
+          test -e "$HOME/.config/starship.toml"
+          test ! -e "$HOME/.config/nvim"
+          test ! -e "$HOME/.config/atuin"
+          test ! -d /Applications/Seyal.app
+          make check-profile
+          make setup YES=1
+          rm -f stow/git/.config/git/identity-*.gitconfig stow/git/.config/git/allowed_signers
+          export HOME="$RUNNER_TEMP/no-ssh" XDG_CONFIG_HOME="$RUNNER_TEMP/no-ssh/.config"
+          mkdir -p "$HOME"
+          make setup YES=1 PROFILE=personal PROFILES=minimal SKIP="config:ssh"
+          test -L "$HOME/.gitconfig"
+          test ! -e "$HOME/.ssh/config"
+      - name: Configuration-only mode for tools that are already installed
+        run: |
+          set -euo pipefail
+          export PATH="/opt/homebrew/bin:$PATH"
+          export HOMEBREW_CACHE="$(brew --cache)"
+          export HOME="$RUNNER_TEMP/configonly" XDG_CONFIG_HOME="$RUNNER_TEMP/configonly/.config"
+          mkdir -p "$HOME"
+          make configure CONFIGS=starship
+          make configure CONFIGS=starship
+          test -e "$HOME/.config/starship.toml"
+          test ! -e "$HOME/.gitconfig"
+          test ! -e "$HOME/.config/zsh"
+          test ! -e "$XDG_CONFIG_HOME/system-setup/selection.json"
+          make configure CONFIGS=git-delta
+          test -L "$HOME/.gitconfig"
+          test -e "$HOME/.config/git-delta/delta.gitconfig"
+          # A tool that is not installed is an error, never an installation.
+          if make configure CONFIGS=finicky; then exit 1; fi
+          test ! -e "$HOME/.config/finicky"
+          test ! -d /Applications/Finicky.app
+          # An existing file is never replaced.
+          export HOME="$RUNNER_TEMP/conflict" XDG_CONFIG_HOME="$RUNNER_TEMP/conflict/.config"
+          mkdir -p "$HOME"
+          printf '[user]\n\tname = Mine\n' > "$HOME/.gitconfig"
+          if make configure CONFIGS=git; then exit 1; fi
+          grep -q 'name = Mine' "$HOME/.gitconfig"
+          test ! -L "$HOME/.gitconfig"
+          rm -f stow/git/.config/git/identity-*.gitconfig stow/git/.config/git/allowed_signers

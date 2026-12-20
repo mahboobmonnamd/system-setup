@@ -33,8 +33,10 @@ make plan                                       # read-only preview of the remem
 make verify
 ```
 
-`make install` (packages only) and `make configure` (configuration only) remain
-separate. `make configure` applies our Zsh, Git, SSH, Neovim, Starship, Atuin
+Every tool and application the older bundles install is selectable in `make setup`,
+grouped by category (languages, mobile, cloud and data, containers, Kubernetes,
+developer utilities, AI agents, applications, security). `make install` (packages only) and `make configure` (configuration only) remain
+separate; `make configure CONFIGS=starship` configures only that installed tool. `make configure` applies our Zsh, Git, SSH, Neovim, Starship, Atuin
 and lazygit configuration to tools you already installed; `CONFIGS=lazygit`
 adds one and `SKIP=config:nvim` excludes one. Dependencies (for example Git
 configuration for the delta pager) follow automatically.

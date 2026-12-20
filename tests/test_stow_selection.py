@@ -104,6 +104,19 @@ class StowSelectionTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
         self.assertFalse(self.log.exists())
 
+    def test_stow_failure_restores_the_ssh_config_moved_aside(self):
+        ssh = self.home / ".ssh"
+        ssh.mkdir(mode=0o700)
+        (ssh / "config").write_text("Host mine\n")
+        stow = self.bin / "stow"
+        stow.write_text("#!/bin/sh\necho 'conflict' >&2\nexit 1\n")
+        result = self.run_stow("git ssh", ok=False)
+        self.assertEqual((ssh / "config").read_text(), "Host mine\n")
+        self.assertFalse((ssh / "config").is_symlink())
+        self.assertEqual(list(ssh.glob("config.pre-stow.*")), [])
+        self.assertIn("Restored", result.stdout)
+        self.assertIn("existing files were not replaced", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
