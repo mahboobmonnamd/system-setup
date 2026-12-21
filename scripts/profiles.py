@@ -500,7 +500,7 @@ def describe(plan, installed):
         print("  Then:", step)
     print("macOS preferences:", "previewed by make macos-plan; applied only after explicit consent"
           if plan["macos"] else "not selected")
-    print("  No local Brewfile execution, package removal, service/VM startup or login.")
+    print("  No package removal, service/VM startup or login.")
     if installed is not None:
         print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
     for conflict in plan["blockers"] + engine_conflicts(plan, installed):
