@@ -16,23 +16,23 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | Lima guest only | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
 | Developer CLI tools | Free | Open-source licences reported by Homebrew | language and infrastructure profiles | `brew info` |
-| Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as Lima | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
+| Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as Lima | optional tool, approval needed | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
 | OpenTofu | Free | MPL-2.0 | Personal infrastructure tool | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
 | Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | work profile; confirm employer approval | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
-| OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
-| Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | excluded | [licence](https://docs.docker.com/subscription/desktop-license/) |
-| Tailscale | **Paid for commercial use** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
-| Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | commented | [licence](https://obsidian.md/license) |
-| Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
+| OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | not offered | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
+| Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | not offered | [licence](https://docs.docker.com/subscription/desktop-license/) |
+| Tailscale | **Paid for commercial use** | Personal plan is non-commercial | not offered | [pricing](https://tailscale.com/pricing) |
+| Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | optional tool | [licence](https://obsidian.md/license) |
+| Google Chrome | Free | Google terms | not offered | [enterprise](https://chromeenterprise.google/browser/download/) |
 | Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | Visual Studio Code tool; confirm employer approval | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
-| Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
-| Loop, Finicky | Free | GPL-3.0, MIT | Loop default on personal; work opt-in; Finicky commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
-| Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | commented | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
-| Discord | Unclear | Licence is worded "personal"; no ban or permission found | excluded | [terms](https://discord.com/terms) |
-| Google Drive, personal account | Unclear | Keep company data in an employer-managed account | excluded | [terms](https://policies.google.com/terms) |
-| Slack | Not checked | Use the employer's workspace | commented | |
-| age, sops, restic, rclone | Free | Open source; listed in the personal manifest, not needed for work | add if needed | `brew info` |
+| Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | optional tool, approval needed | [FAQ](https://bitwarden.com/help/billing-faqs/) |
+| Loop, Finicky | Free | GPL-3.0, MIT | Optional tools; Loop and Finicky need approval on a work Mac | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
+| Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | optional tool, approval needed | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
+| Discord | Unclear | Licence is worded "personal"; no ban or permission found | not offered | [terms](https://discord.com/terms) |
+| Google Drive, personal account | Unclear | Keep company data in an employer-managed account | not offered | [terms](https://policies.google.com/terms) |
+| Slack | Not checked | Use the employer's workspace | not offered | |
+| age, sops, restic, rclone | Free | Open source; the backup tool; not needed for work | optional tool | `brew info` |
 
 ## Agent accounts for work
 
@@ -42,7 +42,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 - Codex: the CLI is Apache-2.0. Use an employer-provided Business, Enterprise or API account. Individual ChatGPT plans [may train on content](https://openai.com/policies/how-your-data-is-used-to-improve-model-performance/) unless turned off.
 - Never sign personal accounts into a work guest, or company accounts into the personal one.
 
-## Dropped from the earlier base, personal and work manifests
+## Left out of the catalogue
 
 | Entries | Reason | If needed again |
 |---|---|---|
@@ -80,10 +80,6 @@ Choice: Obsidian over a folder of plain Markdown, with core plugins only (daily 
 Logseq was not chosen: its Markdown edition now receives only security and dependency fixes, and the main edition stores a database whose Markdown export loses properties ([announcement](https://logseq.io/p/e3YDyX5AYr)). Cloud-first tools keep the data with the vendor.
 
 Notes about people, performance and risks at work are the employer's data: keep them in a separate vault on approved storage, use only an employer-approved AI account on it, and do not back it up to a personal account. The workspace design itself (structure, note types, templates, views, review rhythm, retention and AI workflow) is a separate piece of work.
-
-## Earlier work profile
-
-The earlier Brewfile bundles and `legacy-*` targets were removed; `brew/profiles.json` is the only catalogue.
 
 ## Before the reset
 

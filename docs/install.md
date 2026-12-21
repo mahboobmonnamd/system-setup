@@ -2,7 +2,7 @@
 
 **A repeatable Apple Silicon Mac development environment, with optional isolated AI coding agents.**
 
-This is the detailed reference for customization, the maintainer's legacy workstation workflow, recovery and optional isolated development. New users should start with the [short default setup](../README.md).
+This is the detailed reference for customization, recovery and optional isolated development. New users should start with the [short default setup](../README.md).
 
 [Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Installation checklist](#0-before-erasing-an-existing-mac--mandatory) · [Daily workflow](../site/src/content/docs/getting-started/daily.md) · [Contributing](../CONTRIBUTING.md)
 
@@ -10,7 +10,7 @@ This is the detailed reference for customization, the maintainer's legacy workst
 
 | Goal | Existing setup path |
 | --- | --- |
-| Native development | Curated developer persona and selected language toolchains |
+| Native development | Developer profiles and selected language toolchains |
 | Personal or work Mac | Choose the corresponding application profile; review its contents first |
 | AI coding in Linux | Optional Lima guest with explicit qualification and scoped credentials |
 | Desktop OS testing | Optional UTM; see [desktop VM testing](desktop-vms.md) |
@@ -143,7 +143,7 @@ to check the binary, then open Neovim normally and verify the reviewed
 LazyVim configuration and editor workflow separately (plugin bootstrap may
 download dependencies). Type into Seyal and check resize, input and paste.
 
-Check only the runtimes installed by your persona. Run the commands below
+Check only the runtimes installed by your profiles. Run the commands below
 from a trusted neutral directory, or use a reviewed project's pinned versions:
 
 ```sh
@@ -293,13 +293,13 @@ remain manual: ordinary user preference backups do not qualify their recovery.
 
 ### First launch checklist
 
-Only check applications actually selected. The personal application examples below refer to the optional legacy bundle.
+Only check applications actually selected; the Personal setup installs Seyal, Brave and Bitwarden, and the rest below are optional tools.
 
 - [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
-- [ ] OrbStack (personal): complete initial setup and verify Docker access.
-- [ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
+- [ ] OrbStack (container engine tool, personal): complete initial setup and verify Docker access.
+- [ ] Loop (optional tool): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
 - [ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.
-- [ ] Obsidian (personal): open or selectively restore your vault.
+- [ ] Obsidian (optional tool): open or selectively restore your vault.
 - [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
 - [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
 
@@ -331,7 +331,7 @@ git fetch origin
 gh auth login --git-protocol ssh
 ```
 
-Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](guide/git.html).
+Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](https://mahboobmonnamd.github.io/system-setup/tools/git/).
 
 ## 4. Lima for Linux agents (optional)
 
