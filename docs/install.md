@@ -95,8 +95,10 @@ configuration and fzf-git apply only when Zsh is the account's login shell;
 nothing changes the login shell.
 
 The selection is remembered in `~/.config/system-setup/selection.json`
-(mode 0600, outside the repository). Employer approval is never remembered:
-set `WORK_APPROVED=1` for each run that needs it. Variables on the command
+(mode 0600, outside the repository). Employer approval is never remembered.
+On a Work Mac, interactive `make setup` asks once per run whether your employer has
+approved the items that need it; answering no leaves them out. For `make plan` and
+automation (`YES=1`), set `WORK_APPROVED=1` for each run that needs it. Variables on the command
 line override the remembered values:
 
 | Command | Use |

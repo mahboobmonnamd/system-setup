@@ -220,7 +220,8 @@ make plan PROFILE=work PROFILES=devops TOOLS=containers
 ```
 
 For the last example, review IT policy first. Only after approval may you
-repeat the selection with `WORK_APPROVED=1` and explicitly install. The work
+run `make setup` and answer yes to the employer-approval question (or repeat
+the selection with `WORK_APPROVED=1` in automation) and explicitly install. The work
 container engine is Colima with Docker clients; launching Colima, linking
 Compose/Buildx plugins, credentials and contexts are manual. Work VM, host
 agent, explicitly selected Seyal and infrastructure-as-code capabilities require
