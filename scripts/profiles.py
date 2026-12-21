@@ -729,6 +729,7 @@ def _checklist(screen, title, rows, chosen, single):
                 text = f"  {mark} {label}"
                 style = curses.A_REVERSE if top + line == row else curses.A_NORMAL
             screen.addnstr(line + 2, 0, text, width - 1, style)
+        screen.addnstr(height - 1, 0, f"Full details: {DOCS_URL}", width - 1, curses.A_DIM)
         screen.refresh()
         key = screen.getch()
         if key in (curses.KEY_UP, ord("k")):
