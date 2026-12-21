@@ -58,24 +58,6 @@ class CatalogueTests(unittest.TestCase):
             self.assertLessEqual(set(entry.get("modules", [])), set(self.data["modules"]), name)
             self.assertTrue(entry.get("modules") or entry.get("tools"), name)
 
-    @staticmethod
-    def legacy_packages(commented=False):
-        pattern = r'^\s*#?\s*(brew|cask|tap) "([^"]+)"' if commented else r'^\s*(brew|cask|tap) "([^"]+)"'
-        found = {}
-        for path in sorted((ROOT / "brew").glob("Brewfile.*")):
-            if path.suffix in (".example", ".local"):
-                continue
-            for line in path.read_text().splitlines():
-                match = __import__("re").match(pattern, line)
-                if match:
-                    found.setdefault(f"{match[1]}:{match[2]}", path.suffix[1:])
-        return found
-
-    def test_every_supported_legacy_package_is_selectable_in_the_catalogue(self):
-        known = {p for m in self.data["modules"].values() for f in ("packages", "personal", "work")
-                 for p in m.get(f, [])}
-        self.assertEqual({p: b for p, b in self.legacy_packages().items() if p not in known}, {})
-
     def test_every_module_is_reachable_by_a_category_or_profile(self):
         listed = {name for items in self.data["categories"].values() for name in items}
         presets = {t for e in self.data["profiles"].values() for t in e.get("tools", [])}
@@ -804,6 +786,6 @@ class GuestSeparationTests(unittest.TestCase):
         def make(target):
             return subprocess.run(["make", "-s", target], cwd=ROOT, capture_output=True, text=True).stdout
         general, guest = make("help"), make("help-guest")
-        for command in ("devctl", "ai-toolkit", "agent-sandbox", "make vm", "make utm"):
+        for command in ("devctl", "ai-toolkit", "agent-sandbox", "TOOLS=lima"):
             self.assertIn(command, guest)
             self.assertNotIn(command, general.replace("make help-guest", ""))

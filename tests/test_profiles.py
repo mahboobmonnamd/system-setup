@@ -147,25 +147,6 @@ class ResolverTests(unittest.TestCase):
             self.assertTrue(profiles.engine_conflicts(self.plan(tools="container-client"), {"cask:orbstack"}))
             self.assertFalse(profiles.engine_conflicts(self.plan(), {"brew:colima"}))
 
-    def test_shared_legacy_declarations_still_match(self):
-        # Catalogue intentionally selects a subset of legacy declarations, not arbitrary Ruby.
-        mapping = {
-            "minimal": ("", ("shell",)),
-            "developer": ("", ("host", "shell", "dev", "personal")),
-            "systems": ("", ("host", "shell", "dev", "personal")),
-            "devops": ("", ("host", "shell", "dev", "personal")),
-            "minimal:containers": ("containers", ("shell", "personal")),
-            "minimal:lima": ("lima", ("shell", "vm")),
-            "minimal:utm": ("utm", ("shell", "utm")),
-            "minimal:seyal": ("seyal", ("shell", "host")),
-        }
-        for key, (capability, manifests) in mapping.items():
-            result = self.plan(key.split(":")[0], capability)
-            lines = {line.split(" #", 1)[0].strip() for manifest in manifests
-                     for line in (ROOT / "brew" / f"Brewfile.{manifest}").read_text().splitlines()}
-            for package in result["packages"]:
-                self.assertIn(profiles.package_line(package), lines, (key, package))
-
     def test_exact_tap_and_cask_identities(self):
         self.assertTrue(profiles.is_present("brew:git", {"brew:homebrew/core/git"}))
         self.assertFalse(profiles.is_present("cask:seyal-org/tap/seyal", {"cask:other/tap/seyal"}))
@@ -227,7 +208,7 @@ class ExecutionTests(unittest.TestCase):
                 patch.object(profiles.subprocess, "run", side_effect=run):
             profiles.install(plan, set())
         self.assertEqual(len(calls), 3)
-        self.assertEqual(calls[0][-1], "--prerequisites-only")
+        self.assertTrue(calls[0][-1].endswith("scripts/bootstrap.sh"))
         self.assertEqual(calls[-1][-2:], ["install", "go"])
 
     def test_skip_is_applied_to_manifest_and_provisioning(self):
@@ -279,8 +260,6 @@ class ExecutionTests(unittest.TestCase):
             (repo / "scripts/profiles.py").write_text(source)
             shutil.copy(ROOT / "brew/profiles.json", repo / "brew/profiles.json")
             shutil.copytree(ROOT / "stow", repo / "stow")
-            local = repo / "brew/Brewfile.local"
-            local.write_text('raise "local manifest must not run"\n')
             before = list(home.iterdir())
             env = {**os.environ, "HOME": str(home)}
             result = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=minimal", "CAPABILITIES="],
@@ -289,7 +268,6 @@ class ExecutionTests(unittest.TestCase):
             self.assertIn("brew:git", result.stdout)
             self.assertNotIn("cask:orbstack", result.stdout)
             self.assertEqual(list(home.iterdir()), before)
-            self.assertEqual(local.read_text(), 'raise "local manifest must not run"\n')
             default = subprocess.run(["make", "plan", "PROFILE=personal"], cwd=repo,
                                      env={**env, "PROFILES": "developer"},
                                      capture_output=True, text=True, timeout=30)
@@ -308,10 +286,6 @@ class ExecutionTests(unittest.TestCase):
             self.assertNotIn("unknown brew:mise", skipped.stdout)
             self.assertIn("Omitted package requests: brew:atuin, brew:mise", skipped.stdout)
             self.assertIn("Runtime provisioning skipped: node, python", skipped.stdout)
-            legacy = subprocess.run(["make", "-n", "dev", "SKIP=mise"], cwd=repo, env=env,
-                                    capture_output=True, text=True, timeout=30)
-            self.assertNotEqual(legacy.returncode, 0)
-            self.assertIn("SKIP is supported by", legacy.stderr)
 
 
 if __name__ == "__main__":

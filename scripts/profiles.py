@@ -521,8 +521,8 @@ def install(plan, installed):
     if not plan["packages"]:
         print("No packages selected; no bootstrap or installation needed.")
         return
-    # Existing pinned/checksummed installer; never call legacy full bootstrap.
-    subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh"), "--prerequisites-only"],
+    # Existing pinned/checksummed prerequisites installer.
+    subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh")],
                    check=True, cwd=ROOT)
     config_blockers = brew_config_blockers()
     if config_blockers:

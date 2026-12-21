@@ -57,8 +57,8 @@ jobs:
           make bootstrap
           make bootstrap
           test "$(scripts/devctl status)" = 'agent: not created'
-          make vm
-          make vm
+          make install PROFILE=personal PROFILES=minimal TOOLS=lima
+          make install PROFILE=personal PROFILES=minimal TOOLS=lima
           /opt/homebrew/bin/limactl --version
           status=$(scripts/devctl status)
           printf '%s\n' "$status"
@@ -98,13 +98,11 @@ jobs:
           make macos-plan MACOS_SKIP="dock text"
       - name: Install every profile
         run: |
-          make bootstrap
-          make shell-tools
-          make dev
-          make vm
-          make personal
+          make install PROFILE=personal PROFILES=fullstack \
+            TOOLS="lima containers container-tools iac kubernetes shell-quality vscode loop"
+          export PATH="/opt/homebrew/bin:$PATH"
           command -v tofu
-          make work
+          make install PROFILE=work WORK_APPROVED=1 PROFILES=cloud
           command -v terraform
       - name: Link settings and dotfiles into an empty home, twice
         run: |

@@ -945,7 +945,7 @@ class ManagedVM:
         try:
             result = self.lima("--version", capture=True)
         except FileNotFoundError as exc:
-            raise HostError("Install native Homebrew Lima with make vm.") from exc
+            raise HostError("Install native Homebrew Lima: make setup with TOOLS=lima.") from exc
         match = re.fullmatch(rb"limactl version (\d+)\.(\d+)\.(\d+)\s*", result.stdout)
         if not match or int(match[1]) != 2 or int(match[2]) < 3:
             raise HostError("Managed networking requires a stable Lima 2.x release, version 2.3 or later.")
@@ -1316,7 +1316,7 @@ class ManagedVM:
             raise HostError(f"An earlier revision's disk image is still attached at {self.earlier_mount}, "
                             "so its guest may be running. Stop it first: see docs/reset.md.")
         if not os.access(LIMACTL, os.X_OK):
-            raise HostError("Install native Homebrew Lima with make vm.")
+            raise HostError("Install native Homebrew Lima: make setup with TOOLS=lima.")
         if overrides and self.instance_dir.exists():
             raise HostError("Sizing flags on up are only for first creation; use devctl resize during maintenance.")
         self.prepare_layout(create=True)

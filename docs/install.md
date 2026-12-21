@@ -57,7 +57,7 @@ xcode-select --install
 
 Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
 
-On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
+On macOS 26+, LockMyKeyboard is an optional tool (`TOOLS=lock-my-keyboard`). Review its unsigned release and follow its explicit cask-trust instructions; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
 
 ## 2. Install Mac tools and settings
 
@@ -117,35 +117,10 @@ line override the remembered values:
 Omitted tools are never uninstalled, and no service, VM or agent is started.
 If setup is interrupted, rerun `make setup`; the selection was saved before
 anything was applied and every step is repeatable. AI, containers and
-virtualization remain opt-in; Xcode and account/SDK onboarding are manual. The
-older `make bootstrap`, `make dotfiles`, `make dev`, `make personal`,
-`make work` and `make stow` commands still work independently; `profiles.json`
-is the authoritative selection catalogue and every tool and application the
-legacy Brewfiles install is selectable in it (a test enforces this); those
-Brewfiles are frozen compatibility bundles. Do not run both unless you want the broader tools.
+virtualization remain opt-in; Xcode and account/SDK onboarding are manual. `make bootstrap` installs only the prerequisites (Command Line Tools and the pinned Homebrew); `make setup` runs it for you. `profiles.json` is the single catalogue for every package, and the old Brewfile bundles (`make dev`, `make personal`, `make work`, `make dotfiles`, `make vm`, `make utm`, `make add`, `make check`) were removed. Use `TOOLS=...` instead (for example `TOOLS=lima`).
 See [selective profiles and examples](development-modes.md#selective-development-profiles).
 
-The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
-
-#### Legacy maintainer workstation workflow (optional)
-
-This older broad bundle reflects the maintainer's workstation. It is not required for new users or selective profiles. Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
-
-```sh
-mkdir -p ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
-cd ~/Developer/system-setup
-git rev-parse HEAD
-make bootstrap
-eval "$(/opt/homebrew/bin/brew shellenv)"
-make dotfiles
-make dev
-make personal
-make macos
-exec zsh -l
-```
-
-Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
+The Seyal cask is installed with an explicit trust of that one cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before installing. It does not disable system Gatekeeper.
 
 The setup checkout supplies Mac shell and application settings. Keep the trusted checkout outside `~/Developer/Developer-vm` if using shared Lima; `~/Developer/system-setup` is outside that share. The shell uses its linked checkout, so do not move it without relinking. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
 
@@ -153,7 +128,7 @@ Use native Mac tools for human-operated development. If you run an agent directl
 
 ### Functional verification
 
-`make check-profile` confirms selected Homebrew package installation only.
+`make check-profile` (or `make verify`) confirms selected Homebrew package installation only.
 Repeat the same profiles, tools, skips and policy used during install.
 In a new Seyal/Terminal window (or your chosen terminal), confirm the expected
 shell, prompt, directory navigation, Git and fuzzy search. If using Zsh:
@@ -179,14 +154,14 @@ rustc --version
 cargo --version
 ```
 
-For the full legacy native runtime bundle, `make dev-check` runs compile/run
+`make dev-check` runs compile/run
 smoke tests for Rust, Node, Go and Python together. It is not the selective
 profile inventory check. Finish by building and testing your actual project;
 mobile SDKs, VM isolation and GUI behavior require separate qualification.
 
 ### Optional desktop OS testing
 
-Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
+Select UTM (`TOOLS=utm`) only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
 
 ### Optional AI development toolkit
 
@@ -336,10 +311,10 @@ brew --version
 mise --version
 git --version
 nvim --version | head -n 1
-make check PROFILE=personal
+make verify
 ```
 
-Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
+`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 
@@ -364,7 +339,7 @@ Requires permission to run VMs and Rosetta. New guest sizes are chosen from the 
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm
+make setup ADD=lima
 devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```

@@ -2,20 +2,9 @@
 
 Default rule: the Mac is a full development machine for the person. Autonomous agents run in the most contained mode the machine allows, chosen in [development modes](development-modes.md). Nothing here uninstalls software from an existing Mac; it only changes what a fresh install brings back.
 
-## Which manifest goes on which Mac
+## Which software goes on which Mac
 
-| Manifest | Personal Mac | Company laptop | Contents |
-|---|---|---|---|
-| `Brewfile.host` | `make bootstrap` | `make bootstrap` | Seyal terminal |
-| `Brewfile.dev` | `make dev` | `make dev` | VS Code, runtimes, linters, utilities, lazydocker, dive, Kubernetes |
-| `Brewfile.vm` | `make vm` | only if local VMs are allowed | lima |
-| `Brewfile.utm` | `make utm`, on demand | explicit IT approval only | UTM desktop OS testing |
-| `Brewfile.shell` | `make dotfiles` | `make dotfiles` | terminal tools used by the dotfiles, one font |
-| `Brewfile.personal` | `make personal` | never | bitwarden, brave-browser, obsidian, loop, claude (desktop), chatgpt (desktop), orbstack, age, sops, restic, rclone, opentofu; others commented |
-| `Brewfile.work` | never | `make work` | Terraform; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved |
-| `Brewfile.local` | with `make dotfiles` | with `make dotfiles` | private, untracked additions for that Mac |
-
-`make check PROFILE=work` or `PROFILE=personal` lists installed packages that the chosen machine's manifests do not track.
+`brew/profiles.json` is the only catalogue. [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/) lists it for Personal, Work, Minimal and every profile; Personal and Work differ in the machine-specific entries (Seyal, Brave, Bitwarden, OpenTofu or Terraform, OrbStack or Colima), and anything needing employer approval is gated on Work. Nothing here uninstalls software.
 
 ## Business-use check, December 2026
 
@@ -23,12 +12,12 @@ This records what vendors' licences and terms said when read. It is not legal ad
 
 | Software | Business use | Condition | Company laptop | Source |
 |---|---|---|---|---|
-| Lima | Free | Apache-2.0 | `make vm`, only if VMs are allowed | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
+| Lima | Free | Apache-2.0 | Lima tool, only if VMs are allowed | [licence](https://github.com/lima-vm/lima/blob/master/LICENSE) |
 | Herdr | Free | Apache-2.0 from v0.8.0; earlier versions differed | Lima guest only | [licence](https://github.com/herdrdev/herdr/blob/master/LICENSE) |
 | Shell bundle tools | Free | Open-source licences reported by Homebrew or the repository | shell bundle | `brew info` |
-| `Brewfile.dev` CLI tools | Free | Open-source licences reported by Homebrew | `make dev` | `brew info` |
-| Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as `make vm` | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
-| OpenTofu | Free | MPL-2.0 | `make personal` | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
+| Developer CLI tools | Free | Open-source licences reported by Homebrew | language and infrastructure profiles | `brew info` |
+| Colima; Docker CLI, Compose and Buildx | Free | MIT; the Docker clients are Apache-2.0 and need no Docker Desktop subscription. Colima runs a Lima VM, so it needs the same approval as Lima | commented until IT allows local VMs | [licence](https://github.com/abiosoft/colima/blob/main/LICENSE) |
+| OpenTofu | Free | MPL-2.0 | Personal infrastructure tool | [licence](https://github.com/opentofu/opentofu/blob/main/LICENSE) |
 | Terraform | Allowed with conditions | BUSL-1.1: internal use is permitted, offering a competing hosted product is not; not open source | work profile; confirm employer approval | [licence](https://github.com/hashicorp/terraform/blob/main/LICENSE) |
 | JetBrains Mono Nerd Font | Free | SIL OFL for the font; bundled icon sets were not audited | shell bundle | [licence](https://github.com/JetBrains/JetBrainsMono/blob/master/OFL.txt) |
 | OrbStack | **Paid for commercial use** | The free tier follows the use, not the owner of the Mac: freelance, client or employer work needs a licence even on a personal machine. The pages also mention a US$10,000 yearly earnings threshold; do not read it as an exemption without checking the terms | excluded | [licensing](https://docs.orbstack.dev/licensing), [terms](https://docs.orbstack.dev/legal/terms) |
@@ -36,7 +25,7 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Tailscale | **Paid for commercial use** | Personal plan is non-commercial | excluded | [pricing](https://tailscale.com/pricing) |
 | Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | commented | [licence](https://obsidian.md/license) |
 | Google Chrome | Free | Google terms | commented | [enterprise](https://chromeenterprise.google/browser/download/) |
-| Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | `make dev`; confirm employer approval | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
+| Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | Visual Studio Code tool; confirm employer approval | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | commented | [FAQ](https://bitwarden.com/help/billing-faqs/) |
 | Loop, Finicky | Free | GPL-3.0, MIT | Loop default on personal; work opt-in; Finicky commented | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
 | Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | commented | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
@@ -58,27 +47,27 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | Entries | Reason | If needed again |
 |---|---|---|
 | antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code and Codex. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
-| claude-code, codex (host CLIs) | Commented out in the personal and work manifests; the guest has pinned copies. | Uncomment after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, installed by `make personal`. |
+| claude-code, codex (host CLIs) | Optional tools (Claude Code, Codex), never selected by default; the guest has pinned copies. | Select them after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, an optional app. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
-| android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` (in `make dev`) installs most per project. | `mise use`, or `make add NAME=... TO=dev`. Xcode from the App Store for native work. |
-| vfkit | Extra VM engine. | Colima (`make work`) or OrbStack (`make personal`). |
+| android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` installs most per project. | `mise use`. Xcode from the App Store for native work. |
+| vfkit | Extra VM engine. | Colima (Work) or OrbStack (Personal) through the container engine tool. |
 | UTM | Restored only as an optional desktop OS testing tool, not a container or agent engine. | [Desktop VM testing](desktop-vms.md). Guest OS licences are separate. |
 | podman, podman-desktop | A second engine family beside Docker; on the Mac it needs a Docker compatibility socket and its own VM tool | Colima, which reuses Lima and runs the Docker engine itself |
 | rancher | An Electron app with k3s, heavier than Colima for the same Docker engine | Colima, or `kind` for a cluster |
-| docker, docker-compose, docker-buildx in `make dev` | OrbStack bundles its own copies; with them a personal Mac had two of each | Listed beside Colima in `Brewfile.work` |
-| krew | Plugin manager that downloads unreviewed binaries. | `make add NAME=krew TO=dev`. |
+| docker, docker-compose, docker-buildx alongside OrbStack | OrbStack bundles its own copies; with them a personal Mac had two of each | Installed only beside Colima on Work |
+| krew | Plugin manager that downloads unreviewed binaries. | `brew install krew` yourself. |
 | ghostty | Optional standalone terminal; not part of the managed setup | Install separately only if you choose to use it |
 | claudecode.nvim (LazyVim extra) | It cannot reach the agent in the guest, and in host mode its editor tools run outside the agent's command sandbox | `:LazyExtras`, `ai.claudecode`, in sandboxed host mode |
 | vim-herdr-navigation (`Ctrl-h/j/k/l` across Herdr and Neovim) | Herdr runs only in the guest and uses its default navigation keys | `Ctrl-b h/j/k/l` |
 | pane-numbers Herdr plugin | Dead in the guest for the same reason, and its key is Herdr's default detach | `Ctrl-b h/j/k/l`, `Ctrl-b Tab` or the mouse |
-| tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `make add NAME=... TO=dev`. |
+| tokei, fx, glow, duf, procs, gping, watch, htop, fish, nmap | Rarely used, or duplicated by a kept tool. | `brew install` it yourself. |
 | google-chrome, google-drive, discord, finicky | Second browser, sync and messaging clients, window and URL helpers. | Commented lines in the machine manifests. |
 | appcleaner, ngrok, raspberry-pi-imager, browserino | Occasional utilities; ngrok publishes local services. | Install when the task arises. |
-| slack | Follows the employer's workspace. | Commented line in `Brewfile.work`. |
+| slack | Follows the employer's workspace. | Install it yourself. |
 
-`mise` and similar shell hooks activate only when the tool is present. On macOS, install `direnv` for projects that require .envrc, and Yazi only if you want a file manager. Zsh plugins come from Homebrew; fzf-git.sh is pinned and checksum-verified during `make shell-tools`. No Zinit is needed. Lima provisioning is unchanged.
+`mise` and similar shell hooks activate only when the tool is present. On macOS, install `direnv` for projects that require .envrc, and Yazi only if you want a file manager. Zsh plugins come from Homebrew; fzf-git.sh is pinned and checksum-verified during `make setup` or `make configure`. No Zinit is needed. Lima provisioning is unchanged.
 
-Restored in `make dev` after review: mise, uv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
+Included in the language, Kubernetes and utility tools after review: mise, uv, shellcheck, shfmt, pre-commit, yamllint, markdownlint-cli2, just, yq, sd, dust, btop, tlrc, wget, watchexec, hyperfine, difftastic, xh, git-absorb, lazydocker, dive, kubernetes-cli, kubecolor, kubectx, k9s, helm, kustomize, stern, kind, and profile-specific infrastructure tooling (OpenTofu for personal, Terraform for work). They are human-operated and hold your credentials; [development modes](development-modes.md) says how agents are kept away from them.
 
 ## Terminal and editor shortcuts
 
@@ -94,10 +83,10 @@ Notes about people, performance and risks at work are the employer's data: keep 
 
 ## Earlier work profile
 
-The previous `Brewfile.work` (Colima and Slack on top of a broad base; Colima is kept, commented until approved) and the `legacy-*` targets are replaced by the manifests above. The old files remain at commit `debe085e348bda5540ac1e51e15078b4f7a739a7`.
+The earlier Brewfile bundles and `legacy-*` targets were removed; `brew/profiles.json` is the only catalogue.
 
 ## Before the reset
 
-`make check PROFILE=personal` lists installed packages that the manifests do not track. Software installed outside Homebrew does not appear; review `/Applications` and decide on each deliberately.
+Software installed outside Homebrew does not appear; review `/Applications` and decide on each deliberately.
 
-LockMyKeyboard is installed by `make personal` (not the core host profile) on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. On company Macs, obtain employer approval first. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).
+LockMyKeyboard is an optional tool on macOS Tahoe or later. Its current cask installs an unsigned, non-notarized release and removes quarantine; review the source and checksum, explicitly trust the specific cask before installing, and grant Accessibility only when you choose to use it. On company Macs, obtain employer approval first. See [installation instructions](https://github.com/mahboobmonnamd/lock-my-keyboard).

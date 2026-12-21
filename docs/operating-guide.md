@@ -23,17 +23,14 @@ These commands use Lima's resource flags only; they do not change mounts, networ
 Every Mac, including one that may not run VMs:
 
 ```sh
-make bootstrap
-make dotfiles
-make dev
-make work        # or: make personal
+make setup       # choose Personal or Work, your profiles and tools
 ```
 
 Then, only where local VMs are allowed, the isolated agent guest:
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license   # once, as an administrator, if Rosetta is missing
-make vm
+make setup ADD=lima
 ./scripts/devctl up
 ./scripts/devctl qualify
 ./scripts/devctl shell
@@ -41,21 +38,11 @@ make vm
 
 Without the guest, run `make agent-sandbox` (Claude Code) or merge [`agents/codex-config.toml`](../agents/codex-config.toml) into the agent's user settings before its first host session; see [sandboxed host agents](development-modes.md#sandboxed-host-agents). That mode is weaker than the guest: the agent runs as you and can read most of your home directory. Use it only with nothing more sensitive than the repository on the Mac.
 
-`make bootstrap` can be rerun. The Ubuntu image, Claude Code and Herdr binaries are pinned by digest; the complete Codex package is version-pinned and verified against official release metadata and checksum manifest at provisioning; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies, Ubuntu security packages and signed ARM64 Google Chrome Stable follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
+`make setup` can be rerun. The Ubuntu image, Claude Code and Herdr binaries are pinned by digest; the complete Codex package is version-pinned and verified against official release metadata and checksum manifest at provisioning; Claude Code self-updates are disabled in the guest, so upgrades are reviewed changes to `vm/provision.sh`. Homebrew dependencies, Ubuntu security packages and signed ARM64 Google Chrome Stable follow their repositories. Record the repository commit, Lima version and guest package versions when reproducing a specific build. Project toolchains and dependency locks belong to the project.
 
 The guest's size is set in [`vm/lima.yaml`](../vm/lima.yaml). A changed template applies to a newly created guest only; archive your tasks before replacing one.
 
-Host additions are separate, explicit targets:
-
-| Command | Adds |
-|---|---|
-| `make dev` | Human-operated tools: mise, uv, linters, utilities, lazydocker, dive, Kubernetes tools. The Docker engine and CLIs come from the profile. |
-| `make vm` | Lima, for the isolated guest. Skip it where company policy restricts VMs. |
-| `make dotfiles` | Shell tools in `brew/Brewfile.shell` plus the terminal [dotfiles](../DOTFILES.md). |
-| `make personal` | Personal Mac only: Bitwarden, Brave, Obsidian, OrbStack (the Docker engine, with its docker, compose and buildx) and backup/secret tools, plus OpenTofu. |
-| `make work` | Company laptop only. Terraform is installed; Colima with the Docker CLI, Compose and Buildx, and the other applications, stay commented until approved, because Colima also runs a VM. |
-
-Run only one of `make work` or `make personal` on a Mac. [Application decisions](applications.md) records the business-use check and what was dropped.
+Host additions are tools in `make setup` (for example `TOOLS="lima containers kubernetes"`); each Personal or Work choice is listed in [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/). Use only one machine policy on a Mac. [Application decisions](applications.md) records the business-use check and what was dropped.
 
 ## Guest agent instructions
 

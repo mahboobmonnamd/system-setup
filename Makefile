@@ -1,14 +1,10 @@
-# Managed host and guest entry points. Everything beyond bootstrap is opt-in.
+# Workstation entry points: `make help`; the optional guest and AI tools: `make help-guest`.
 
 # Dotfile packages linked by `make stow`. ssh and finicky are opt-in:
 #   make stow PACKAGES="ssh finicky"
 PACKAGES ?= zsh git nvim starship atuin lazygit
 
-# Where `make add` records a package. The default is the untracked local file.
-# Override: make add NAME=foo TO=host|shell|dev|vm|utm|work|personal|local
-TO ?= local
-
-# Which machine `make check` compares against: work or personal.
+# The machine policy: work or personal.
 PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
 # Empty means "use the remembered selection, then the default" (scripts/profiles.py).
@@ -21,22 +17,12 @@ MACOS_SKIP ?=
 WORK_APPROVED ?= 0
 export PACKAGES PROFILE PROFILES TOOLS CONFIGS ADD WORK_APPROVED SKIP MACOS_SKIP YES FRESH MACOS_APPLY
 
-# Legacy install targets have independent Brewfiles. Refuse a skip they
-# cannot honor instead of silently installing the excluded tools.
-ifneq ($(strip $(SKIP)),)
-ifneq ($(filter bootstrap host brew sync shell-tools personal work vm dev utm dotfiles add,$(MAKECMDGOALS)),)
-$(error SKIP is supported by plan/install/check-profile and curated Dock only; use the selective installer)
-endif
-endif
-
-.PHONY: help host brew sync bootstrap shell-tools personal work vm dev dev-check \
-	dotfiles stow unstow macos macos-plan touchid guide add check utm \
+.PHONY: help bootstrap dev-check stow unstow macos macos-plan touchid guide \
 	health profiles plan install check-profile \
 	setup configure verify update help-guest
 
 help:
-	@echo "make bootstrap    core host for every mode (CLT, Homebrew, Seyal)"
-	@echo "make host         alias for make bootstrap (also: brew, sync)"
+	@echo "make bootstrap    prerequisites only: Command Line Tools and pinned Homebrew (setup runs this itself)"
 	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
 	@echo ""
 	@echo "Setup (docs/install.md)"
@@ -55,16 +41,9 @@ help:
 	@echo ""
 	@echo "Isolated agent guest, AI tools and VMs are separate from setup: make help-guest"
 	@echo ""
-	@echo "Optional host setup"
-	@echo "make dotfiles     install shell tools and link dotfiles"
-	@echo "make shell-tools  install shell tools and the pinned fzf-git script"
-	@echo "make personal     applications for the personal Mac (includes OrbStack)"
-	@echo "make work         applications for a company laptop (Colima once approved, no OrbStack)"
-	@echo "make add          install + record: make add NAME=ripgrep [TO=shell] [CASK=1]"
-	@echo "make check        PROFILE=work|personal: installed but untracked (read-only)"
-	@echo "make stow         symlink dotfiles into \$$HOME  (currently: $(PACKAGES))"
+	@echo "Other"
+	@echo "make stow         symlink dotfiles into \$$HOME (default: $(PACKAGES)); make configure is the usual way"
 	@echo "make unstow       remove those symlinks"
-	@echo "make dev          native development tools and default language toolchains"
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal muscle-memory HTML guide"
@@ -73,13 +52,11 @@ help:
 	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo ""
-	@echo "Variables: TO=host|shell|dev|vm|utm|work|personal|local  (for make add; default: $(TO))"
 
 # Optional and independent of `make setup` (Lima itself is a tool you can select there).
 help-guest:
 	@echo "Isolated agent guest (docs/isolated-development.md, docs/development-modes.md)"
-	@echo "make vm           install Lima (or select Lima in make setup)"
-	@echo "make utm          install UTM for desktop OS testing (docs/desktop-vms.md)"
+	@echo "Lima and UTM are installed like any tool: make setup (TOOLS=lima, TOOLS=utm)"
 	@echo "scripts/devctl    up | status | shell | run | exec | archive | stop | qualify"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
 	@echo "make agent-sandbox  merge the Claude Code sandbox policy into ~/.claude/settings.json"
@@ -96,31 +73,8 @@ agent-sandbox:
 update:
 	@python3 -B scripts/profiles.py update
 
-shell-tools:
-	brew bundle --file=brew/Brewfile.shell
-	bash scripts/install_fzf_git.sh
-	@if [ -f brew/Brewfile.local ]; then brew bundle --file=brew/Brewfile.local; fi
-
-personal:
-	brew bundle --file=brew/Brewfile.personal
-
-work:
-	brew bundle --file=brew/Brewfile.work
-
-dev:
-	brew bundle --file=brew/Brewfile.dev
-	bash scripts/native_runtimes.sh install
-
 dev-check:
 	bash scripts/native_runtimes.sh check
-
-vm:
-	brew bundle --file=brew/Brewfile.vm
-
-utm:
-	brew bundle --file=brew/Brewfile.utm
-
-dotfiles: shell-tools stow
 
 # Prepare/link only the selected packages; Zsh requires a Zsh login shell on Mac.
 stow:
@@ -128,18 +82,6 @@ stow:
 
 unstow:
 	stow --dir=stow --target=$(HOME) --delete $(PACKAGES)
-
-check:
-	@PROFILE="$(PROFILE)" bash scripts/brew_check.sh
-
-# Install a formula/cask and append it to a Brewfile (default: local) in one
-# step, so installed != tracked never happens. CASK=1 forces cask when a name
-# exists as both a formula and a cask.
-add:
-	@test -n "$(NAME)" || { echo "usage: make add NAME=<pkg> [TO=host|shell|dev|vm|utm|work|personal|local] [CASK=1]"; exit 1; }
-	@CASK="$(CASK)" bash scripts/brew_add.sh "$(NAME)" "$(TO)"
-
-host brew sync: bootstrap
 
 bootstrap:
 	/bin/bash -p scripts/bootstrap.sh

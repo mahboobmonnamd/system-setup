@@ -85,7 +85,7 @@ ai-toolkit serena codex    # user level, all projects
 ai-toolkit serena cursor   # run inside each checkout that Cursor opens
 ```
 
-On a native Mac, install `uv` first (`make dev`), then use the same commands
+On a native Mac, install `uv` first (select Python and uv in `make setup`), then use the same commands
 through `make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install serena 2.1.0'` and
 `ARGS='serena claude'` or `ARGS='serena codex'`. For Cursor, `make` would target
 this repository, so run `bash PATH_TO_SYSTEM_SETUP/scripts/ai_toolkit.sh serena cursor`

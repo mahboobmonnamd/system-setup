@@ -18,7 +18,7 @@ From the setup checkout on the Mac:
 ```sh
 ./scripts/devctl sizing
 softwareupdate --install-rosetta --agree-to-license
-make vm
+make setup ADD=lima
 devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```

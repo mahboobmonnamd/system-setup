@@ -2,11 +2,11 @@
 
 Optional settings for the human-operated macOS shell. Coding agents run in the [managed guest](docs/install.md#4-lima-for-linux-agents-optional), not here.
 
-Each folder under `stow/` mirrors `$HOME`. `make setup` (or `make configure`) resolves and links the curated packages for your selected or already installed tools: `git`, `ssh`, `git-delta`, `zsh`, `nvim`, `starship`, `atuin`, `lazygit`. The older `make dotfiles` installs `brew/Brewfile.shell` and links the default shell packages. Seyal is installed by the host bundle; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. On Mac, Zsh linking and fzf-git setup require Zsh as the configured login shell; other shells are not changed. Stow prepares only selected package directories (SSH is untouched unless selected). The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
+Each folder under `stow/` mirrors `$HOME`. `make setup` (or `make configure`) resolves and links the curated packages for your selected or already installed tools: `git`, `ssh`, `git-delta`, `zsh`, `nvim`, `starship`, `atuin`, `lazygit`. Seyal is installed by `make setup` on personal Macs; Herdr and its configuration are provisioned inside Lima. `ssh` and `finicky` are opt-in: `make stow PACKAGES="ssh finicky"`. On Mac, Zsh linking and fzf-git setup require Zsh as the configured login shell; other shells are not changed. Stow prepares only selected package directories (SSH is untouched unless selected). The Kubernetes and Docker keybindings below need `make dev` and a Docker engine.
 
 **Rule:** no alias ever shadows a standard command (cat/ls/grep/find behave exactly as on any machine). Modern tools are used by their own names.
 
-The earlier full-access host setup (broad Brewfiles, host agent clients, `legacy-*` targets) was removed. It remains readable at commit `debe085e348bda5540ac1e51e15078b4f7a739a7`.
+The earlier full-access host setup and its Brewfile bundles were removed. It remains readable at commit `debe085e348bda5540ac1e51e15078b4f7a739a7`.
 
 ## Daily drivers
 
@@ -34,7 +34,7 @@ It starts with a progressive path and points to each tool's built-in help.
 | `gpr` / `gundo` | create PR with gh / soft-undo last commit(s) |
 | `obs` / `odaily` / `ocd` | open vault / today’s note / jump to vault |
 
-On macOS, `make shell-tools` installs Homebrew-managed shell plugins and a checksum-pinned [fzf-git.sh](https://github.com/junegunn/fzf-git.sh/tree/57ef995e245923ae05721e876c42100a1896ad6c) (MIT) script. Plugins and fzf-git are sourced locally; no plugin manager or plugin downloads at shell startup. Starship is retained; the Mac prompt avoids repeated host identity subprocesses. `make dotfiles` also links the configuration. Lima's existing package and shell setup is unchanged.
+On macOS, `make setup` installs Homebrew-managed shell plugins and a checksum-pinned [fzf-git.sh](https://github.com/junegunn/fzf-git.sh/tree/57ef995e245923ae05721e876c42100a1896ad6c) (MIT) script. Plugins and fzf-git are sourced locally; no plugin manager or plugin downloads at shell startup. Starship is retained; the Mac prompt avoids repeated host identity subprocesses. `make setup` or `make configure` links the configuration. Lima's existing package and shell setup is unchanged.
 
 The shell also *trains* you: type a command that has an alias and
 `you-should-use` prints the shorter form until it sticks.
@@ -137,17 +137,17 @@ log; `git undo` un-commits keeping changes.
 ## Install when needed (deliberately NOT installed)
 
 Policy: tools get installed when a real need appears, not "just in case".
-Everything below is one command away and license-safe for work; move it into
-the Brewfile once it earns frequent use.
+Everything below is one command away and license-safe for work; add it to
+`brew/profiles.json` once it earns frequent use.
 
 | Need | Install |
 |---|---|
-| Terraform linting | `brew install tflint` (OpenTofu itself comes with `make dev`) |
+| Terraform linting | `brew install tflint` (OpenTofu itself is part of the infrastructure tool) |
 | Scan image/IaC for CVEs & secrets | `brew install trivy` |
 | Dockerfile linting | `brew install hadolint` |
 | Validate k8s manifests offline | `brew install kubeconform` |
 | Cluster sanity audit | `brew install popeye` |
-| Encrypt secrets in a git repo (GitOps) | `brew install sops age` (already in `make personal`) |
+| Encrypt secrets in a git repo (GitOps) | `brew install sops age` (already in the backup tool) |
 | Shared per-project git hooks | `brew install lefthook` |
 | Large files in a repo | `brew install git-lfs && git lfs install` |
 | Release Go binaries | `brew install goreleaser` |
@@ -162,16 +162,9 @@ the Brewfile once it earns frequent use.
 (`delve` and `ruff` are absent on purpose — Mason inside Neovim installs its
 own copies for debugging/linting.)
 
-## Machine-specific packages
-
-`brew/Brewfile.local` (gitignored) holds entries that shouldn't be public —
-mainly Mac App Store apps, whose numeric IDs are account-specific. Copy
-`Brewfile.local.example` to `Brewfile.local`, uncomment the apps you want, and
-`make shell-tools` installs them after `Brewfile.shell`.
-
 ## Containers & k8s
 
-Development containers run rootless in the guest. On a personal Mac, `make personal` installs OrbStack. A company laptop uses Colima from `make work` instead, once IT approves a VM. Never expose an engine socket to a guest or agent.
+Development containers run rootless in the guest. On a personal Mac the container engine tool installs OrbStack. A company laptop uses Colima instead, once IT approves a VM. Never expose an engine socket to a guest or agent.
 
 ## Mac-level setup
 
@@ -199,13 +192,12 @@ the public repo.
 ## Repo layout
 
 ```
-Makefile            bootstrap / opt-in bundles / stow / add / guide entry points
-brew/               Brewfile.{host,dev,vm,shell,work,personal} and local.example
+Makefile            setup / bootstrap / stow / guide entry points
+brew/               profiles.json, the single package and profile catalogue
 stow/               shell and application configuration packages, including Herdr config for Lima
 scripts/devctl      the agent guest: up, status, shell, exec, stop
 agents/             guest agent roles and optional macOS host sandbox settings
 docs/guide/         HTML learning path and cheatsheets (make guide)
-scripts/brew_add.sh   make add — install a pkg and record it in a Brewfile
 scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap
 ```
 

@@ -229,9 +229,16 @@ run_agent() {
         self.assertIn("--disable-setuid-sandbox", accept)
         self.assertNotIn("--no-sandbox", accept)
 
-    def test_loop_is_default_personal_only(self):
-        self.assertIn('\ncask "loop"', (VM.parent / "brew/Brewfile.personal").read_text())
-        self.assertNotIn('\ncask "loop"', (VM.parent / "brew/Brewfile.work").read_text())
+    def test_loop_is_optional_and_needs_work_approval(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("profiles", VM.parent / "scripts/profiles.py")
+        profiles = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(profiles)
+        data = profiles.catalogue()
+        for machine in ("personal", "work"):
+            self.assertNotIn("cask:loop", profiles.resolve(data, machine, ["developer"], [], True)["packages"])
+        self.assertTrue(profiles.resolve(data, "work", ["minimal"], ["loop"])["blockers"])
+        self.assertIn("cask:loop", profiles.resolve(data, "personal", ["minimal"], ["loop"])["packages"])
 
     def test_scripts_parse(self):
         for name in ("provision.sh", "accept.sh"):

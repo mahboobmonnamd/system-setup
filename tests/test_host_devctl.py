@@ -15,6 +15,9 @@ from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("profiles", ROOT / "scripts/profiles.py")
+profiles = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(profiles)
 loader = importlib.machinery.SourceFileLoader("devctl", str(ROOT / "scripts/devctl"))
 spec = importlib.util.spec_from_loader(loader.name, loader)
 devctl = importlib.util.module_from_spec(spec)
@@ -945,95 +948,54 @@ esac
                                 check=True, capture_output=True, text=True, env=env)
         self.assertEqual(int(result.stdout.strip(), 8), 0o077)
 
-    def test_default_make_entry_points_select_minimal_bootstrap(self):
-        for target in ("bootstrap", "host", "brew", "sync"):
-            with self.subTest(target=target):
-                result = subprocess.run(["make", "-n", target], cwd=ROOT, check=True,
-                                        capture_output=True, text=True)
-                self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
-        manifest = (ROOT / "brew/Brewfile.host").read_text().splitlines()
-        self.assertEqual([line for line in manifest if line.startswith(('tap ', 'brew ', 'cask '))],
-                         ['tap "seyal-org/tap"', 'cask "seyal-org/tap/seyal", trusted: true'])
-        self.assertNotIn("lock-my-keyboard", "\\n".join(manifest))
-        self.assertIn('cask "mahboobmonnamd/lock-my-keyboard/lock-my-keyboard"',
-                      (ROOT / "brew/Brewfile.personal").read_text())
-        # Lima is separate so a Mac that may not run VMs still gets a working host.
-        vm = (ROOT / "brew/Brewfile.vm").read_text().splitlines()
-        self.assertEqual([line for line in vm if line and not line.startswith("#")], ['brew "lima"'])
-        self.assertNotIn("Brewfile.vm", (ROOT / "scripts/bootstrap.sh").read_text())
-        plan = subprocess.run(["make", "-n", "vm"], cwd=ROOT, check=True,
-                              capture_output=True, text=True).stdout
-        self.assertEqual(plan.strip(), "brew bundle --file=brew/Brewfile.vm")
-        desktop = ROOT / "brew/Brewfile.utm"
-        self.assertEqual([line for line in desktop.read_text().splitlines()
-                          if line and not line.startswith("#")], ['cask "utm"'])
-        for path in (ROOT / "brew").glob("Brewfile.*"):
-            if path != desktop and path.name != "Brewfile.local":
-                self.assertNotRegex(path.read_text(), r'(?m)^cask "utm"')
-        self.assertNotIn("Brewfile.utm", (ROOT / "scripts/bootstrap.sh").read_text())
+    def test_bootstrap_installs_only_prerequisites_and_legacy_bundles_are_gone(self):
+        result = subprocess.run(["make", "-n", "bootstrap"], cwd=ROOT, check=True, capture_output=True, text=True)
+        self.assertEqual(result.stdout.strip(), "/bin/bash -p scripts/bootstrap.sh")
+        self.assertNotIn("bundle", (ROOT / "scripts/bootstrap.sh").read_text())
+        self.assertEqual(list((ROOT / "brew").glob("Brewfile*")), [])
+        for target in ("host", "sync", "shell-tools", "personal", "work", "dev", "utm", "dotfiles",
+                       "add", "check"):
+            self.assertNotEqual(subprocess.run(["make", "-n", target], cwd=ROOT, capture_output=True).returncode,
+                                0, target)
 
-    def test_maintained_manifests_carry_no_host_coding_agents(self):
-        banned = {"antigravity", "antigravity-cli", "claude", "claude-code", "codex", "cursor",
-                  "opencode", "opencode-desktop", "openclaw", "warp", "terax", "chatgpt",
+    def test_catalogue_carries_no_host_coding_agents_by_default(self):
+        data = profiles.catalogue()
+        banned = {"antigravity", "antigravity-cli", "claude-code", "codex", "cursor", "opencode",
+                  "opencode-desktop", "openclaw", "warp", "terax", "chatgpt", "claude",
                   "ollama-app", "grok-build-app"}
-        manifests = sorted((ROOT / "brew").glob("Brewfile.*"))
-        self.assertEqual([path.name for path in manifests if path.name != "Brewfile.local"],
-                         ["Brewfile.dev", "Brewfile.host", "Brewfile.local.example",
-                          "Brewfile.personal", "Brewfile.shell", "Brewfile.utm", "Brewfile.vm", "Brewfile.work"])
-        for path in manifests:
-            if path.name == "Brewfile.local":
-                continue
-            names = set(re.findall(r'^(?:brew|cask) "([^"]+)"', path.read_text(), re.M))
-            allowed = {"claude", "chatgpt"} if path.name == "Brewfile.personal" else set()  # owner's choice
-            self.assertFalse((names & banned) - allowed, path.name)
+        for machine in ("personal", "work"):
+            for name in data["profiles"]:
+                result = profiles.resolve(data, machine, [name], [], True)
+                names = {profiles.package_identity(p)[1] for p in result["packages"]}
+                self.assertFalse(names & banned, (machine, name))
 
-    def test_work_machine_manifests_exclude_software_not_free_or_not_allowed_there(self):
-        def active(name):
-            text = (ROOT / "brew" / name).read_text()
-            return set(re.findall(r'^((?:brew|cask) "[^"]+")', text, re.M))
+    def test_work_and_personal_selections_keep_their_policies(self):
+        data = profiles.catalogue()
 
-        work = set().union(*(active(f"Brewfile.{name}") for name in ("host", "shell", "dev", "vm", "work")))
-        # The Docker CLI formula is Apache-2.0; the Docker Desktop app is not free for every employer.
-        self.assertFalse(work & {'cask "orbstack"', 'cask "docker"', 'cask "docker-desktop"',
-                                 'cask "tailscale-app"', 'cask "discord"', 'cask "google-drive"',
-                                 'cask "brave-browser"'})
-        # Explicit work-profile decision: employer-approved Terraform, not OpenTofu.
-        self.assertIn('brew "hashicorp/tap/terraform"', active("Brewfile.work"))
-        self.assertNotIn('brew "opentofu"', work)
-        # Colima runs a VM, so a company laptop gets an engine only after IT approves one.
-        # Each Mac has one Docker engine: no second engine or bundled CLI is installed beside it.
-        self.assertFalse(work & {'brew "colima"', 'brew "podman"', 'brew "docker"'})
-        for line in ("colima", "docker", "docker-compose", "docker-buildx"):
-            self.assertRegex((ROOT / "brew/Brewfile.work").read_text(), rf'(?m)^# brew "{line}"$')
-        personal = set().union(*(active(f"Brewfile.{name}") for name in ("host", "shell", "dev", "vm", "personal")))
-        self.assertIn('cask "orbstack"', personal)
-        self.assertFalse(personal & {'brew "colima"', 'brew "podman"', 'brew "docker"',
-                                     'brew "docker-compose"', 'brew "docker-buildx"'})
-        for profile in ("work", "personal"):
-            plan = subprocess.run(["make", "-n", profile], cwd=ROOT, check=True,
-                                  capture_output=True, text=True).stdout
-            self.assertIn(f"brew/Brewfile.{profile}", plan)
-            other = "personal" if profile == "work" else "work"
-            self.assertNotIn(f"brew/Brewfile.{other}", plan)
+        def names(machine, selected, tools=()):
+            return set(profiles.resolve(data, machine, selected, list(tools), True)["packages"])
 
-    def test_dev_tools_used_by_the_dotfiles_are_restored(self):
-        dev = (ROOT / "brew/Brewfile.dev").read_text()
+        work = names("work", ["developer", "cloud"], ["containers", "kubernetes"])
+        # Docker Desktop is not free for every employer and Colima is a VM: only an approved choice installs them.
+        self.assertFalse(work & {"cask:orbstack", "cask:docker", "cask:tailscale-app", "cask:brave-browser",
+                                 "brew:opentofu", "brew:podman"})
+        self.assertIn("brew:hashicorp/tap/terraform", work)
+        self.assertFalse(names("work", ["developer"]) & {"brew:colima", "brew:docker"})
+        personal = names("personal", ["developer", "cloud"], ["containers"])
+        self.assertTrue({"cask:orbstack", "brew:opentofu"} <= personal)
+        self.assertFalse(personal & {"brew:colima", "brew:podman", "brew:docker", "brew:docker-compose"})
+
+    def test_dev_tools_used_by_the_dotfiles_are_in_the_catalogue(self):
+        data = profiles.catalogue()
         aliases = (ROOT / "stow/zsh/.config/zsh/aliases.zsh").read_text()
+        plan = profiles.resolve(data, "personal", ["devops"], ["container-tools", "shell-quality"], True)
         for tool in ("kubecolor", "lazydocker"):
             self.assertIn(tool, aliases)
-            self.assertRegex(dev, rf'(?m)^brew "{tool}"')
+            self.assertIn(f"brew:{tool}", plan["packages"])
         for tool in ("kubernetes-cli", "helm", "k9s", "kind", "mise", "shellcheck"):
-            self.assertRegex(dev, rf'(?m)^brew "{tool}"')
-        self.assertEqual(re.findall(r'(?m)^cask "([^"]+)"', dev), ["visual-studio-code"])
-        for profile in ("personal", "work"):
-            self.assertNotRegex((ROOT / "brew" / f"Brewfile.{profile}").read_text(),
-                                r'(?m)^cask "visual-studio-code"')
-
-    def test_drift_check_needs_to_know_which_machine_it_is_on(self):
-        result = subprocess.run(["bash", ROOT / "scripts/brew_check.sh"], capture_output=True,
-                                text=True, env={"PATH": "/usr/bin:/bin"})
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("PROFILE=work", result.stderr)
+            self.assertIn(f"brew:{tool}", plan["packages"])
+        self.assertNotIn("cask:visual-studio-code", profiles.resolve(data, "personal", ["developer"], [], True)["packages"])
+        self.assertIn("cask:visual-studio-code", profiles.resolve(data, "personal", ["developer"], ["vscode"], True)["packages"])
 
     def test_shared_herdr_settings_need_no_plugin(self):
         # The same file is copied into the guest, which has no plugins installed.
