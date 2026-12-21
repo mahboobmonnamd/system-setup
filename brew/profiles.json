@@ -50,7 +50,7 @@
     "lazygit": {"description": "lazygit with delta diffs", "tools": ["brew:lazygit"], "needs": ["git-delta"]}
   },
   "modules": {
-    "git-ssh": {"title": "Git and SSH setup", "purpose": "Per-account Git identities, signed commits and SSH keys, set up by this installer", "packages": ["brew:git", "brew:stow"], "manual": ["Git identity, SSH key and signing are completed by make setup or scripts/git_setup.sh; no unrelated developer tools are required."]},
+    "git-ssh": {"title": "Git and SSH setup", "purpose": "Per-account Git identities, signed commits and SSH keys, set up by this installer", "packages": ["brew:git", "brew:stow"], "manual": ["Git identity, SSH key and signing are set up by make setup or scripts/git_setup.sh."]},
     "base": {"title": "Git, ripgrep, jq, Stow", "purpose": "Version control, fast text search, JSON processing and the tool that links configuration files", "packages": ["brew:git", "brew:jq", "brew:ripgrep", "brew:stow"]},
     "node": {"title": "Node.js", "purpose": "JavaScript runtime, installed through mise", "packages": ["brew:mise"], "runtimes": ["node"]},
     "go": {"title": "Go", "purpose": "Go toolchain, installed through mise", "packages": ["brew:mise"], "runtimes": ["go"]},
@@ -70,8 +70,8 @@
     "azure": {"title": "Azure CLI", "purpose": "Command line for Microsoft Azure", "packages": ["cask:azure-cli"], "manual": ["Configure an approved Azure account independently if needed."]},
     "gcp": {"title": "Google Cloud CLI", "purpose": "Command line for Google Cloud", "packages": ["cask:gcloud-cli"], "manual": ["Configure an approved Google Cloud account independently if needed."]},
     "developer-tools": {"title": "Everyday developer tools", "purpose": "GitHub CLI, delta diffs, lazygit, gitleaks secret scanning, fzf, fd, bat, eza, zoxide and the mise runtime manager", "packages": ["brew:stow", "brew:gh", "brew:git-delta", "brew:lazygit", "brew:mise", "brew:gitleaks", "brew:fzf", "brew:fd", "brew:bat", "brew:eza", "brew:zoxide"]},
-    "shell": {"title": "Curated Zsh", "purpose": "Prompt, shared history, completions, suggestions, highlighting and a Nerd Font", "packages": ["brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab", "cask:font-jetbrains-mono-nerd-font"], "manual": ["Curated shell packages; review and link the relevant tracked configuration separately to activate plugins and shortcuts."]},
-    "neovim": {"title": "Neovim", "purpose": "Terminal text editor", "packages": ["brew:neovim"], "manual": ["Neovim configuration is a separate choice; no LazyVim configuration is linked."]},
+    "shell": {"title": "Curated Zsh", "purpose": "Prompt, shared history, completions, suggestions, highlighting and a Nerd Font", "packages": ["brew:starship", "brew:atuin", "brew:zsh-completions", "brew:zsh-autosuggestions", "brew:zsh-syntax-highlighting", "brew:zsh-you-should-use", "brew:fzf-tab", "cask:font-jetbrains-mono-nerd-font"], "manual": ["The Zsh configuration is linked when Zsh is your login shell; open a new terminal afterwards."]},
+    "neovim": {"title": "Neovim", "purpose": "Terminal text editor", "packages": ["brew:neovim"], "manual": ["Open Neovim once so its plugins can finish installing."]},
     "vscode": {"title": "Visual Studio Code", "purpose": "Graphical code editor", "packages": ["cask:visual-studio-code"]},
     "seyal": {"title": "Seyal terminal", "purpose": "Terminal app (personal Macs only; a work Mac keeps its approved terminal)", "manual": ["Seyal uses the repository's trusted project cask; review the distribution and keep Gatekeeper enabled. Use SKIP=seyal to keep your current terminal."], "personal": ["tap:seyal-org/tap", "cask:seyal-org/tap/seyal"]},
     "backup": {"title": "Backup and secrets tools", "purpose": "age, sops, restic and rclone", "packages": ["brew:age", "brew:sops", "brew:restic", "brew:rclone"], "manual": ["Configure backup destinations, encryption and schedules independently."]},
@@ -85,7 +85,7 @@
     "dev-utilities": {"title": "Extra command-line utilities", "purpose": "sd, dust, btop, tlrc, wget, watchexec, difftastic and git-absorb", "packages": ["brew:sd", "brew:dust", "brew:btop", "brew:tlrc", "brew:wget", "brew:watchexec", "brew:difftastic", "brew:git-absorb"]},
     "quality-tools": {"title": "Code quality tools", "purpose": "pre-commit, yamllint and markdownlint", "packages": ["brew:pre-commit", "brew:yamllint", "brew:markdownlint-cli2"]},
     "container-tools": {"title": "Container helpers", "purpose": "lazydocker, dive, kubecolor and kind; they need a container engine", "packages": ["brew:lazydocker", "brew:dive", "brew:kubecolor", "brew:kind"], "manual": ["These talk to a container engine; select containers or container-client separately. No engine is started."]},
-    "bitwarden": {"title": "Bitwarden", "purpose": "Password manager", "packages": ["cask:bitwarden"], "manual": ["Prefer the company password manager for work secrets."]},
+    "bitwarden": {"title": "Bitwarden", "purpose": "Password manager", "packages": ["cask:bitwarden"], "manual": ["Use your company's password manager for work secrets."]},
     "brave": {"title": "Brave browser", "purpose": "Web browser", "packages": ["cask:brave-browser"]},
     "obsidian": {"title": "Obsidian", "purpose": "Markdown note-taking app", "packages": ["cask:obsidian"]},
     "loop": {"title": "Loop", "purpose": "Window snapping", "packages": ["cask:loop"], "manual": ["Grant Accessibility permission yourself."]},
