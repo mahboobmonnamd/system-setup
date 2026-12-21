@@ -331,7 +331,7 @@ git fetch origin
 gh auth login --git-protocol ssh
 ```
 
-Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](guide/git.html).
+Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](https://mahboobmonnamd.github.io/system-setup/tools/git/).
 
 ## 4. Lima for Linux agents (optional)
 

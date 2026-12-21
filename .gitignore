@@ -26,6 +26,5 @@ stow/git/.config/git/allowed_signers
 /site/node_modules/
 /site/.astro/
 /site/dist/
-/site/public/
 /site/src/content/docs/reference/full/
 /site/src/content/docs/mac-setup/profile-contents.md

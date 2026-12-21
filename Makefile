@@ -46,7 +46,7 @@ help:
 	@echo "make unstow       remove those symlinks"
 	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
-	@echo "make guide        open the terminal muscle-memory HTML guide"
+	@echo "make guide        open the terminal cheat sheets (GitHub Pages)"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
 	@echo "make macos        back up and apply selected user preferences — run yourself"
 	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
@@ -99,7 +99,7 @@ health:
 	bash scripts/health.sh
 
 guide:
-	open docs/guide/index.html
+	open https://mahboobmonnamd.github.io/system-setup/tools/
 
 # Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit

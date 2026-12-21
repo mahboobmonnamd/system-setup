@@ -16,4 +16,4 @@ Use the short task guides for daily work. These full references retain the repos
 | Security | [Guest isolation](./full/isolated-development/), [Guest contract](./full/guest-contract/) |
 | Qualification | [Workflow qualification](./full/workflow-qualification/), [Development reliability](./full/development-reliability/) |
 
-[Plain Markdown command reference](../commands.md) · [Repository source](https://github.com/mahboobmonnamd/system-setup)
+[Command reference](full/commands/) · [Repository source](https://github.com/mahboobmonnamd/system-setup)

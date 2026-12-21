@@ -1,43 +1,28 @@
 # Documentation site maintenance
 
-GitHub Pages builds the Starlight site in `site/`, using GitHub Actions. The site is
-static and uses the project URL `/system-setup/`. No server or database is needed.
+Markdown is the only source. GitHub Pages builds the Starlight site in `site/` with GitHub Actions;
+the site is static and served from `/system-setup/`.
 
-## Edit and preview
+## Where to edit
 
-- Short task guides and terminal references: `site/src/content/docs/`.
-- Full references: edit the original Markdown in this repository (README, DOTFILES,
-  docs, desktop or vm). The build copies these and rewrites site links automatically.
-- Existing checked-in HTML is retained for offline `make guide` and legacy bookmarks.
-  Refresh it if you change the original reference Markdown.
+- Task guides, tool cheat sheets and short references: `site/src/content/docs/`.
+- Full runbooks and specifications: the Markdown in this repository (`docs/*.md`, `DOTFILES.md`, `vm/SPEC.md`).
+  `site/scripts/prepare.py` imports them as *Reference > Full runbooks* and rewrites their links.
+- What each setup installs: generated from `brew/profiles.json` by the same script. Do not edit it.
+- Generated and ignored: `site/src/content/docs/reference/full/`, `site/src/content/docs/mac-setup/profile-contents.md`,
+  `site/dist/`. There is no committed HTML.
+- Old `.html` URLs redirect to their new pages; the table is `retired` in `site/astro.config.mjs`.
 
-With Node.js 24 and Python 3 installed:
+## Preview and validate
+
+With Node.js 24 and Python 3:
 
 ```sh
 cd site
 npm ci
-npm run dev
+npm run dev        # preview, including the /system-setup/ prefix
+npm run build      # prepare, build and validate
 ```
 
-Build and validate the exact Pages artifact with `npm run build`; serve it with
-`npm run preview`. The build checks local links, fragment IDs, old URLs and search.
-Open the URL printed by Astro (including the `/system-setup/` prefix).
-
-## Keep old documents in sync
-
-From the repository root, when editing the original Markdown:
-
-```sh
-python3 -m pip install -r docs/requirements.txt
-python3 scripts/build_docs.py --refresh
-python3 tests/site_links.py docs
-```
-
-Do not edit generated HTML or `site/public`, `site/dist`, or
-`site/src/content/docs/reference/full` manually. The legacy documents remain
-available at their former URLs; the main page is now the task-oriented homepage.
-The full command reference is available at `/system-setup/reference/full/commands/`;
-old command-section bookmarks are preserved by the homepage.
-
-Pages builds on pull requests and publishes only from main. Merge authorization
-and existing workstation checks remain unchanged.
+The build checks local links, fragment IDs, redirects from retired URLs, the full references and the search index.
+`python3 -B -m unittest discover -s tests` also checks that relative Markdown links resolve.

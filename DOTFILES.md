@@ -11,8 +11,8 @@ The earlier full-access host setup and its Brewfile bundles were removed. It rem
 ## Daily drivers
 
 **Muscle-memory guide:** [live on GitHub Pages](https://mahboobmonnamd.github.io/system-setup/)
-· local: [`docs/guide/index.html`](docs/guide/index.html) (`make guide`).
-Separate pages for shell, [fzf-git (printable)](docs/guide/fzf-git.html), guest Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
+· `make guide` opens it.
+Separate pages for shell, [fzf-git (printable)](https://mahboobmonnamd.github.io/system-setup/tools/fzf-git/), guest Herdr, nvim, lazygit, lazydocker, yazi, k9s, git, and Obsidian.
 It starts with a progressive path and points to each tool's built-in help.
 
 | Command | What |
@@ -57,7 +57,7 @@ After `make stow`:
 | `odaily` | Open today’s daily note |
 | `ocd` | cd into the vault |
 
-Short cheat sheet: [`docs/guide/obsidian.html`](docs/guide/obsidian.html).
+Short cheat sheet: [`docs/guide/obsidian.html`](https://mahboobmonnamd.github.io/system-setup/tools/obsidian/).
 
 ## Seyal and Herdr (host / guest)
 
@@ -197,7 +197,6 @@ brew/               profiles.json, the single package and profile catalogue
 stow/               shell and application configuration packages, including Herdr config for Lima
 scripts/devctl      the agent guest: up, status, shell, exec, stop
 agents/             guest agent roles and optional macOS host sandbox settings
-docs/guide/         HTML learning path and cheatsheets (make guide)
 scripts/git_setup.sh  interactive ssh-key + git-identity bootstrap
 ```
 

@@ -15,7 +15,7 @@ Find the command you need, then follow the linked section for the full explanati
 | Herdr help | Ctrl+B, then ? | Herdr | See built-in keys |
 | Stop a named session intentionally | `hk NAME` | Linux | **Ends its running panes** |
 
-[Herdr keys and navigation](guide/herdr.html) · [Recover a detached session](recover.html#step-1) · [Resume a saved conversation](recover.html#step-2)
+[Herdr keys and navigation](https://mahboobmonnamd.github.io/system-setup/tools/herdr/) · [Recover a detached session](https://mahboobmonnamd.github.io/system-setup/maintenance/troubleshooting/) · [Resume a saved conversation](https://mahboobmonnamd.github.io/system-setup/maintenance/troubleshooting/)
 
 ## Guest work
 
@@ -27,7 +27,7 @@ Find the command you need, then follow the linked section for the full explanati
 | Copy one file out | `devctl pull-file ABSOLUTE_GUEST_PATH NEW_MAC_FILE` | Mac | Destination must not exist |
 | Copy an idle directory out | `devctl pull-dir ABSOLUTE_GUEST_PATH NEW_MAC_TGZ` | Mac | Destination must not exist |
 
-[Agent workflow](agent-workflow.html)
+[Agent workflow](agent-workflow.md)
 
 ## VM & maintenance
 
@@ -44,33 +44,33 @@ Find the command you need, then follow the linked section for the full explanati
 
 When a running guest has pending updates or you are unsure of its readiness, **do not use an entry command that may provision it**. Use an existing guest tab. If your version offers `devctl reconnect`, it is the reconnect-only path. Only apply updates or resize during idle maintenance.
 
-[What devctl recover does and why](maintenance-recovery.html) · [Safe reconnect](recover.html#step-1) · [Maintenance](recover.html#step-3) · [VM controls and cleanup](operating-guide.html#control-and-cleanup) · [GitHub and agent sign-in](install.html#github-and-agent-sign-in)
+[What devctl recover does and why](maintenance-recovery.md) · [Safe reconnect](https://mahboobmonnamd.github.io/system-setup/maintenance/troubleshooting/) · [Maintenance](https://mahboobmonnamd.github.io/system-setup/maintenance/troubleshooting/) · [VM controls and cleanup](operating-guide.md#control-and-cleanup) · [GitHub and agent sign-in](install.md#github-and-agent-sign-in)
 
 ## Terminal shortcuts
 
 | Task | Key or command | Where | More keys |
 |---|---|---|---|
-| Search shell history | Ctrl+R | Shell | [Shell](guide/shell.html) |
-| Search files | Ctrl+T | Shell | [Shell](guide/shell.html) |
-| Stop a TCP listener | `kill_port 3000` (or `kill_port -9 3000` to force on Mac) | Shell | [Shell](guide/shell.html) |
-| Git TUI | `lg` | Shell | [lazygit](guide/lazygit.html) |
-| Pick Git objects | Ctrl+G then b/h/f/etc. | Mac shell | [fzf-git printable sheet](guide/fzf-git.html) |
-| File manager | `y` | Linux / optional Mac | [yazi](guide/yazi.html) |
-| Neovim | `nvim` | Shell | [Neovim](guide/nvim.html) |
+| Search shell history | Ctrl+R | Shell | [Shell](https://mahboobmonnamd.github.io/system-setup/tools/shell/) |
+| Search files | Ctrl+T | Shell | [Shell](https://mahboobmonnamd.github.io/system-setup/tools/shell/) |
+| Stop a TCP listener | `kill_port 3000` (or `kill_port -9 3000` to force on Mac) | Shell | [Shell](https://mahboobmonnamd.github.io/system-setup/tools/shell/) |
+| Git TUI | `lg` | Shell | [lazygit](https://mahboobmonnamd.github.io/system-setup/tools/lazygit/) |
+| Pick Git objects | Ctrl+G then b/h/f/etc. | Mac shell | [fzf-git printable sheet](https://mahboobmonnamd.github.io/system-setup/tools/fzf-git/) |
+| File manager | `y` | Linux / optional Mac | [yazi](https://mahboobmonnamd.github.io/system-setup/tools/yazi/) |
+| Neovim | `nvim` | Shell | [Neovim](https://mahboobmonnamd.github.io/system-setup/tools/nvim/) |
 
-[All terminal cheat sheets](guide/) · [Git identities](guide/git.html) · [Terminal clipboard](operating-guide.html#clipboard-and-image-import)
+[All terminal cheat sheets](https://mahboobmonnamd.github.io/system-setup/tools/) · [Git identities](https://mahboobmonnamd.github.io/system-setup/tools/git/) · [Terminal clipboard](operating-guide.md#clipboard-and-image-import)
 
 ## Install, update & backup
 
 | Need | Go directly to |
 |---|---|
-| New Mac | [Installation checklist](install.html) |
-| Decide Mac or Linux development | [Development modes](development-modes.html) |
-| Optional AI tools and MCP | [AI development toolkit](ai-toolkit.html) |
-| Recover files and Git worktrees | [Backup and reset](reset.html#guest-work) |
-| Understand the VM security boundary | [Guest security contract](guest-contract.html) |
-| Validate a disposable VM | [Reliability checklist and live evidence](development-reliability.html) |
-| Review every setting | [Dotfiles](dotfiles.html) |
+| New Mac | [Installation checklist](install.md) |
+| Decide Mac or Linux development | [Development modes](development-modes.md) |
+| Optional AI tools and MCP | [AI development toolkit](ai-toolkit.md) |
+| Recover files and Git worktrees | [Backup and reset](reset.md#guest-work) |
+| Understand the VM security boundary | [Guest security contract](../vm/SPEC.md) |
+| Validate a disposable VM | [Reliability checklist and live evidence](development-reliability.md) |
+| Review every setting | [Dotfiles](../DOTFILES.md) |
 
-If you are new to the setup, the optional [guided installation](start.html) and [daily workflow](daily.html) are still available. Use the full runbooks for any destructive action.
+If you are new to the setup, the optional [guided installation](https://mahboobmonnamd.github.io/system-setup/getting-started/install/) and [daily workflow](https://mahboobmonnamd.github.io/system-setup/getting-started/daily/) are still available. Use the full runbooks for any destructive action.
 
