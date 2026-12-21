@@ -21,7 +21,7 @@ The Mac stays a full development machine for the person. Agents run in the most 
 | Sandboxed host | the agent's own sandbox, configured from `agents/` | Agents with approval prompts | VMs are unavailable or prohibited, the agent is approved, and the Mac holds nothing the agent must not read. Weaker than the others: see below |
 | Remote | an employer devbox, Codespaces or a cloud agent | Agents and people | Corporate-network work, amd64 or heavy builds, repositories that must not share a trust domain |
 
-The bootstrap no longer installs Lima. The isolated guest and its contract (ADR 001, `vm/SPEC.md`) are unchanged and remain the preferred place for an unattended agent.
+Setup never installs Lima unless you select it. The isolated guest and its contract (ADR 001, `vm/SPEC.md`) are unchanged and remain the preferred place for an unattended agent.
 
 ## Choosing on a company laptop
 
@@ -103,18 +103,15 @@ These hold work, so never clear them by size, age or folder name:
 
 A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go and Python 3.13), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
 
-The developer tools in `brew/profiles.json` restore what the earlier base gave a developer, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and the Work container engine lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
+The developer tools in `brew/profiles.json` provide what a developer needs day to day, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and the Work container engine lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
-The catalogue's defaults leave out host coding agents (commented lines only), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
+The catalogue's defaults leave out host coding agents (never selected by default), extra container/VM engines (Podman machine, Rancher Desktop, vfkit), local models, Android Studio and the rarely used utilities. [Application decisions](applications.md) has the full list and the business-use check.
 
 ## Selective development profiles
 
-Start from the developer persona, not the hardware or an inventory of apps.
-The original targets (`bootstrap`, `dotfiles`, `dev`, `personal`, `work`,
-`vm`, `utm`, and `check`) remain available. The new path does not invoke
-the broad legacy installers or link their configuration.
+Start from a developer profile, not the hardware or an inventory of apps.
 
-| Persona | Additional default tools or decisions |
+| Profile | Additional default tools or decisions |
 |---|---|
 | `developer` (default) | Terminal, editor, Git/GitHub, fuzzy search, diff/navigation, prompt, history, completion and secret-scanning tools |
 | `web` — frontend developer | Node through mise; project-managed TypeScript and browser tooling |
@@ -126,7 +123,7 @@ the broad legacy installers or link their configuration.
 | `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML and shell quality tools |
 | `data` — data engineer | Python through mise, uv, DuckDB; notebook packages per project |
 
-Every developer persona inherits the general developer foundation: Apple Silicon
+Every developer profile inherits the general developer foundation: Apple Silicon
 prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
 fd, bat, eza, zoxide, Stow; the tuned Zsh completion, autosuggestions, alias
 reminders, highlighting, fzf-tab, Starship, Atuin and JetBrains Mono Nerd Font;
@@ -155,7 +152,7 @@ the curated Zsh config adds its bin directory, otherwise use
 `"$(brew --prefix libpq)/bin/psql" --version`. No database server is started.
 
 Other optional tools include database analytics clients, backup utilities,
-AI CLI agents, containers, Lima and UTM. No persona implicitly starts an agent,
+AI CLI agents, containers, Lima and UTM. No profile implicitly starts an agent,
 container engine, VM or cluster. See official Homebrew entries for
 [Android Studio](https://formulae.brew.sh/cask/android-studio),
 [Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
@@ -203,7 +200,7 @@ The macOS preview and settings apply remain explicit, because they modify
 personal preferences. Review Neovim's configuration before launching it;
 LazyVim bootstraps its plugins separately.
 
-### Developer persona examples
+### Developer profile examples
 
 ```sh
 # Default recommendations: no individual tools to pick.
@@ -229,7 +226,7 @@ Compose/Buildx plugins, credentials and contexts are manual. Work VM, host
 agent, explicitly selected Seyal and infrastructure-as-code capabilities require
 the same explicit acknowledgement. Do not treat a command flag as employer
 approval. Personal container choice is OrbStack, not Colima. Seyal uses the
-same explicitly trusted project cask as legacy bootstrap; review its source
+same explicitly trusted project cask as every other setup path; review its source
 and keep system Gatekeeper enabled.
 
 ### Skip exceptions to the curated toolset
@@ -272,9 +269,9 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
 
 ### Specialized utility or service host (optional)
 
-`PROFILES=minimal` is intentionally not a developer persona; it uses the
+`PROFILES=minimal` is intentionally not a developer profile; it uses the
 existing macOS terminal/editor and installs only Git, jq and ripgrep plus
-prerequisites. Do not mix it with developer personas. Optional tooling is still
+prerequisites. Do not mix it with developer profiles. Optional tooling is still
 selectable; for example a service host requiring a container engine:
 
 ```sh

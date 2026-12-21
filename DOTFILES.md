@@ -57,7 +57,7 @@ After `make stow`:
 | `odaily` | Open today’s daily note |
 | `ocd` | cd into the vault |
 
-Short cheat sheet: [`docs/guide/obsidian.html`](https://mahboobmonnamd.github.io/system-setup/tools/obsidian/).
+Short cheat sheet: [Obsidian on the docs site](https://mahboobmonnamd.github.io/system-setup/tools/obsidian/).
 
 ## Seyal and Herdr (host / guest)
 
@@ -170,7 +170,7 @@ Development containers run rootless in the guest. On a personal Mac the containe
 
 Deliberately minimal: Spotlight stays as the launcher.
 
-- **Loop** (default personal install; work opt-in) — window snapping; needs
+- **Loop** (optional tool; needs employer approval on a work Mac) — window snapping; needs
   Accessibility permission
 - `make macos-plan` / `make macos` — preview then explicitly back up and apply
   original curated developer preferences, including fast repeat, trackpad gestures,

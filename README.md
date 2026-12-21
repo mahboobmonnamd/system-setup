@@ -83,7 +83,7 @@ Open Seyal and start developing.
 
 The default is a general developer workstation. For web, backend, mobile,
 systems, cloud, DevOps or data work, use a ready-made [developer profile](docs/development-modes.md#selective-development-profiles).
-All customization, skipped tools, alternative editors, runtimes, optional
+All customization, skipped tools, runtimes, optional
 AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
 Nothing requires an AI subscription or a VM.
 
