@@ -789,3 +789,25 @@ class GuestSeparationTests(unittest.TestCase):
         for command in ("devctl", "ai-toolkit", "agent-sandbox", "TOOLS=lima"):
             self.assertIn(command, guest)
             self.assertNotIn(command, general.replace("make help-guest", ""))
+
+
+class ValidationMatrixTests(unittest.TestCase):
+    data = profiles.catalogue()
+
+    def test_every_machine_profile_and_tool_resolves(self):
+        for machine in ("personal", "work"):
+            for name in self.data["profiles"]:
+                for tool in [None, *(m for m in self.data["modules"] if m != "base")]:
+                    with self.subTest(machine=machine, profile=name, tool=tool):
+                        result = profiles.resolve(self.data, machine, [name], [tool] if tool else [], True)
+                        self.assertTrue(result["packages"])
+
+    def test_work_defaults_need_approval_only_for_infrastructure_as_code(self):
+        blocked = {}
+        for name in self.data["profiles"]:
+            result = profiles.resolve(self.data, "work", [name], [], False)
+            self.assertFalse({"cask:claude-code", "cask:codex", "brew:lima", "cask:utm"} & set(result["packages"]), name)
+            if result["blockers"]:
+                blocked[name] = result["blockers"]
+        self.assertEqual(list(blocked), ["cloud"])
+        self.assertIn("iac", blocked["cloud"][0])
