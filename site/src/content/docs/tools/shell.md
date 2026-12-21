@@ -12,7 +12,7 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 
 | Keys / command | Action                                              |
 |----------------|-----------------------------------------------------|
-| `tldr command` | Short, practical examples (installed by `make dev`) |
+| `tldr command` | Short, practical examples (installed by the utilities tool) |
 | `man command` | The full manual                                     |
 | you-should-use | Reminds you of an alias when you type the long form |
 | `Ctrl`+`R` | atuin: search what you ran before                   |
@@ -89,6 +89,6 @@ Jump, search history, pick files — without typing full paths or scrolling `his
 - Find any past `brew` or `make` command with `Ctrl`+`R` and re-run it. Type 2–3 distinctive chars, not the whole line.
 - From anywhere, insert a nested file path into `bat ` using only `Ctrl`+`T`. Preview should show bat on the right.
 
-Mac plugins are installed with `make shell-tools`, then sourced locally; no Zinit. Linux retains its existing provisioning.
+Mac plugins are installed by `make setup`, then sourced locally; no Zinit. Linux retains its existing provisioning.
 
 Config: `stow/zsh/.config/zsh/{aliases,exports,functions,fzf,plugins}.zsh` · local: `env.local.zsh`

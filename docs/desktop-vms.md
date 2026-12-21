@@ -1,13 +1,13 @@
 # Desktop OS testing with UTM
 
-UTM is an optional human-operated desktop VM tool for GUI applications, installers, permissions, display/input and OS compatibility. Keep OrbStack for containers and Lima (`make vm`, `devctl`) for the managed agent guest. UTM does not inherit Lima's firewall, credentials or isolation contract. Do not run unattended privileged agents or untrusted malware in these test VMs.
+UTM is an optional human-operated desktop VM tool for GUI applications, installers, permissions, display/input and OS compatibility. Keep OrbStack for containers and Lima (the Lima tool, `devctl`) for the managed agent guest. UTM does not inherit Lima's firewall, credentials or isolation contract. Do not run unattended privileged agents or untrusted malware in these test VMs.
 
 ## Install only when needed
 
 On an Apple Silicon Mac in a native ARM64 shell, from the setup checkout:
 
 ```sh
-make utm
+make setup ADD=utm
 brew info --cask utm
 utmctl list
 open -a UTM

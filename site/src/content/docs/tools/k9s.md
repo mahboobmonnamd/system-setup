@@ -67,4 +67,4 @@ Outside k9s: `kgp` / `kcc` (current context) / `kgctx` / `kuc` / `kns`, or `ster
 - Against a kind cluster: open k9s, switch to pods with `:``pods`, filter, open logs, go back. No kubectl for this drill.
 - From the shell, use `k get ns` once, then do the same discovery only inside k9s. Feel when TUI beats one-liners.
 
-Alias `k` → kubecolor in `stow/zsh/.config/zsh/aliases.zsh` · cluster tools from `make dev` (kind, stern, helm, kustomize)
+Alias `k` → kubecolor in `stow/zsh/.config/zsh/aliases.zsh` · cluster tools from the Kubernetes and container tools (kind, stern, helm, kustomize)

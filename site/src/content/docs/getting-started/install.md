@@ -21,7 +21,7 @@ xcode-select --install
 ## 2. Install
 
 Run each command in order; stop on errors. Inspect the reviewed revision
-and package plan before installing. The personal developer profile trusts
+and package plan before installing. The optional Seyal terminal trusts
 only the named [Seyal cask](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb);
 Gatekeeper remains enabled.
 
@@ -29,31 +29,37 @@ Gatekeeper remains enabled.
 mkdir -p ~/Developer
 git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
 cd ~/Developer/system-setup
-make plan PROFILE=personal
-make install PROFILE=personal
-eval "$(/opt/homebrew/bin/brew shellenv)"
+make setup
 ```
 
-## 3. Configure and finish
+## 3. Choose, review and confirm
 
-On a fresh account, apply the curated settings. Keep existing personal
-configuration and resolve Stow conflicts before linking; preview macOS
-preferences before applying them.
+`make setup` asks in plain words (menu numbers or names; Enter accepts the default):
+
+1. **Machine:** Personal, Work or Minimal.
+2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more; combine as many as you like.
+3. **Extra tools:** optional, pick several (for example Claude Code, Codex, Lima, VS Code).
+4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
+
+It then shows one summary and installs nothing until you confirm. On a Work Mac it asks whether
+your employer has approved anything that needs approval. What each choice includes is listed in
+[What each setup installs](../../mac-setup/profile-contents/). Foundation parts and configuration
+can be changed under "advanced"; exclude parts in automation with `SKIP='mise macos'`.
+Choices are remembered in
+`~/.config/system-setup/selection.json`.
 
 ```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-make check-profile PROFILE=personal
+make verify
+make setup ADD='aws mobile'
+make configure
+make update
 ```
 
-Zsh files are linked only when your login shell is Zsh. The developer
-preferences default screenshots to the clipboard; the terminal lists every
-successful settings command, backup location and customization choices. `check-profile` checks installed packages;
-[verify functionality](../verify/) before relying on them.
+Zsh files are linked only when your login shell is Zsh. `make verify` checks
+packages, configuration links and Git identity; [verify functionality](../verify/)
+before relying on them.
 
-Open Seyal and [configure your Git identity](../../mac-setup/git/) when needed.
+Open a new terminal and [configure your Git identity](../../mac-setup/git/) when needed.
 [Specialized developer profiles](../../mac-setup/profiles/) and
 [macOS customization](../../mac-setup/settings/) are optional. See the
 [full installation and recovery reference](../../reference/full/install/)

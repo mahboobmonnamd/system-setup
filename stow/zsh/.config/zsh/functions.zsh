@@ -197,18 +197,6 @@ odaily() {
   open -a Obsidian "$note"
 }
 
-obsync() {
-  local linked="${${(%):-%x}:A:h:h:h:h:h}"
-  [[ -x "$linked/scripts/devctl" ]] || linked="$HOME/system-setup"
-  local setup="${SYSTEM_SETUP:-$linked}"
-  if [[ -x $setup/scripts/obsidian_vault_sync.sh ]]; then
-    OBSIDIAN_VAULT="$OBSIDIAN_VAULT" bash "$setup/scripts/obsidian_vault_sync.sh"
-  else
-    echo "obsidian_vault_sync.sh not found at $setup/scripts/" >&2
-    return 1
-  fi
-}
-
 # Run the managed VM controller from any Mac directory; never shadow system tools.
 devctl() {
   # Resolve the checkout that supplies this stowed file.

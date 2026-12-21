@@ -43,16 +43,21 @@ fi
 CURATED_DOCK=${CURATED_DOCK:-0}
 HOT_CORNERS=${HOT_CORNERS:-0}
 RELOAD_UI=${RELOAD_UI:-0}
-DEV_TERMINAL=${DEV_TERMINAL:-auto}
-DEV_EDITOR=${DEV_EDITOR:-auto}
 PROFILE=${PROFILE:-personal}
 PROFILES=${PROFILES:-developer}
-CAPABILITIES=${CAPABILITIES:-}
+TOOLS=${TOOLS:-}
 SKIP=${SKIP:-}
 MACOS_SKIP=${MACOS_SKIP:-}
 # Match the same space-separated selector convention as the package plan.
 MACOS_SKIP=${MACOS_SKIP//$'\t'/ }
 MACOS_SKIP=${MACOS_SKIP//$'\n'/ }
+
+for removed in DEV_TERMINAL DEV_EDITOR CAPABILITIES; do
+  if [[ -n ${!removed:-} ]]; then
+    echo "$removed was removed: use TOOLS to add tools and SKIP to remove them (Seyal is optional: TOOLS=seyal)." >&2
+    exit 2
+  fi
+done
 
 invalid() { echo "Invalid setting: $1" >&2; exit 2; }
 case "$MACOS_SETTINGS" in developer|basic) ;; *) invalid MACOS_SETTINGS;; esac
@@ -68,8 +73,6 @@ case "$SCREENSHOT_FOLDER" in preserve|screenshots) ;; *) invalid SCREENSHOT_FOLD
 case "$SCREENSHOT_SHADOW" in preserve|show|hide) ;; *) invalid SCREENSHOT_SHADOW;; esac
 case "$KEY_REPEAT" in preserve|fast) ;; *) invalid KEY_REPEAT;; esac
 case "$PROFILE" in personal|work) ;; *) invalid PROFILE;; esac
-case "$DEV_TERMINAL" in auto|seyal|existing) ;; *) invalid DEV_TERMINAL;; esac
-case "$DEV_EDITOR" in auto|neovim|vscode|existing) ;; *) invalid DEV_EDITOR;; esac
 for flag in "$CURATED_DOCK" "$HOT_CORNERS" "$TRACKPAD_GESTURES" "$RELOAD_UI"; do
   case "$flag" in 0|1) ;; *) invalid "boolean option (must be 0 or 1)";; esac
 done
@@ -169,8 +172,8 @@ if [[ $CURATED_DOCK == 1 ]] && enabled dock; then
     exit 1
   fi
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-  dock_selection=$(PROFILE="$PROFILE" PROFILES="$PROFILES" CAPABILITIES="$CAPABILITIES" SKIP="$SKIP" \
-    DEV_TERMINAL="$DEV_TERMINAL" DEV_EDITOR="$DEV_EDITOR" python3 -B "$script_dir/profiles.py" dock-selection)
+  dock_selection=$(PROFILE="$PROFILE" PROFILES="$PROFILES" TOOLS="$TOOLS" SKIP="$SKIP" \
+    python3 -B "$script_dir/profiles.py" dock-selection)
   select_curated_dock
   if [[ -n ${dock_paths[0]:-} ]]; then pins=1; dock=1; fi
 fi

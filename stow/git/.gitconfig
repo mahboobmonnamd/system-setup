@@ -1,17 +1,11 @@
 [include]
 	path = ~/.config/git/common.gitconfig
 
-[core]
-	editor = nvim
-	pager = delta
+# Optional delta pager (stow package git-delta). A missing file is ignored, so
+# Git works unchanged until delta is installed and configured.
+[include]
+	path = ~/.config/git-delta/delta.gitconfig
 
-# --- delta: syntax-highlighted diffs (git diff / git show / git log -p) -----
-[interactive]
-	diffFilter = delta --color-only
-[delta]
-	navigate = true          # n / N jump between files in a diff
-	light = true             # colors tuned for a light terminal background
-	line-numbers = true
 # --- Commit signing (SSH — reuses the identity keys, no GPG needed) ---------
 # Commits show "Verified" on GitHub once the PUBLIC key is uploaded there as a
 # "Signing Key" (git_setup.sh prints a reminder). Signing is turned ON in the
@@ -46,3 +40,7 @@
 	path = ~/.config/git/identity-work.gitconfig
 [includeIf "hasconfig:remote.*.url:git@github.com-work:*/*"]
 	path = ~/.config/git/identity-work.gitconfig
+
+# --- Machine-local overrides (not managed): move an existing ~/.gitconfig here
+[include]
+	path = ~/.gitconfig.local

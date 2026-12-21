@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Check the exact GitHub Pages artifact, including old routes and fragment links."""
+"""Check the exact GitHub Pages artifact: links, fragments, redirects from retired URLs and search."""
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from prepare import BASE, DOCS, SITE, SOURCES
+import json
+import subprocess
+from prepare import BASE, SITE, SOURCES
 
 
 class Page(HTMLParser):
@@ -22,9 +24,17 @@ class Page(HTMLParser):
                 self.links.append(fields[key])
 
 
+def retired_routes():
+    """The redirect table declared in astro.config.mjs (single source)."""
+    script = "import('./astro.config.mjs').then(m => console.log(JSON.stringify(m.default.redirects)))"
+    out = subprocess.run(["node", "--input-type=module", "-e", script], cwd=SITE, capture_output=True,
+                         text=True, check=True).stdout
+    return json.loads(out)
+
+
 def check():
     root = SITE / "dist"
-    pages = {p: Page(p) for p in root.rglob("*.html")}
+    pages = {p: Page(p) for p in root.rglob("*.html") if p.is_file()}
     errors = []
     for path, page in pages.items():
         for link in page.links:
@@ -44,15 +54,11 @@ def check():
                 u.fragment and target in pages and unquote(u.fragment) not in pages[target].ids
             ):
                 errors.append(f"{path.relative_to(root)}: {link}")
-    for old in DOCS.rglob("*.html"):
-        rel = old.relative_to(DOCS)
-        if rel == Path("index.html"):
-            rel = Path("commands.html")
-        new = root / rel
-        if new not in pages:
-            errors.append(f"Missing legacy route: {rel}")
-        elif not Page(old).ids.issubset(pages[new].ids):
-            errors.append(f"Missing legacy anchors: {rel}")
+    for old, new in retired_routes().items():
+        if not (root / new.removeprefix(BASE) / "index.html").is_file():
+            errors.append(f"Redirect target missing for {old}: {new}")
+        if not (root / old.lstrip("/")).is_file() and not (root / old.lstrip("/") / "index.html").is_file():
+            errors.append(f"Retired route has no redirect page: {old}")
     for route in SOURCES:
         if root / f"reference/full/{route}/index.html" not in pages:
             errors.append(f"Missing full reference: {route}")
@@ -60,7 +66,7 @@ def check():
         errors.append("Pagefind search index missing")
     if errors:
         raise SystemExit("Broken documentation artifact:\n" + "\n".join(errors))
-    print(f"Checked {len(pages)} HTML pages, legacy URLs, full references and search index.")
+    print(f"Checked {len(pages)} HTML pages, retired-URL redirects, full references and search index.")
 
 
 if __name__ == "__main__":

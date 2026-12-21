@@ -2,7 +2,7 @@
 
 **A repeatable Apple Silicon Mac development environment, with optional isolated AI coding agents.**
 
-This is the detailed reference for customization, the maintainer's legacy workstation workflow, recovery and optional isolated development. New users should start with the [short default setup](../README.md).
+This is the detailed reference for customization, recovery and optional isolated development. New users should start with the [short default setup](../README.md).
 
 [Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Installation checklist](#0-before-erasing-an-existing-mac--mandatory) · [Daily workflow](../site/src/content/docs/getting-started/daily.md) · [Contributing](../CONTRIBUTING.md)
 
@@ -10,7 +10,7 @@ This is the detailed reference for customization, the maintainer's legacy workst
 
 | Goal | Existing setup path |
 | --- | --- |
-| Native development | Curated developer persona and selected language toolchains |
+| Native development | Developer profiles and selected language toolchains |
 | Personal or work Mac | Choose the corresponding application profile; review its contents first |
 | AI coding in Linux | Optional Lima guest with explicit qualification and scoped credentials |
 | Desktop OS testing | Optional UTM; see [desktop VM testing](desktop-vms.md) |
@@ -57,75 +57,72 @@ xcode-select --install
 
 Wait for the installer to finish; verify `xcode-select -p` and `git --version`. Use a native ARM64 terminal, not a Rosetta shell.
 
-On macOS 26+, the personal profile (`make personal`) includes [LockMyKeyboard](https://github.com/mahboobmonnamd/lock-my-keyboard). Review its unsigned release and follow its explicit cask-trust instructions before `make personal`; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
+On macOS 26+, LockMyKeyboard is an optional tool (`TOOLS=lock-my-keyboard`). Review its unsigned release and follow its explicit cask-trust instructions; do not disable Gatekeeper globally. Work Macs need employer approval for applications and VMs.
 
 ## 2. Install Mac tools and settings
 
-**Prefer the developer persona** for a new workstation. After cloning the
-repository and installing Apple Silicon Command Line Tools, run:
+**Use `make setup`.** After cloning the repository and installing Apple
+Silicon Command Line Tools, run:
 
 ```sh
-make profiles
-make plan PROFILE=personal PROFILES=fullstack
-make install PROFILE=personal PROFILES=fullstack
+make setup
 eval "$(/opt/homebrew/bin/brew shellenv)"
-make check-profile PROFILE=personal PROFILES=fullstack
+make verify
 ```
 
-Choose a persona and personal/work policy; the persona already includes its
-recommended tools. No separate selections are required. The example installs
-a frontend and backend toolchain (Node, Python, HTTP and PostgreSQL clients),
-Seyal, Neovim and the curated Zsh tools. Omit `PROFILES` for the general
-developer baseline. Backend, mobile, systems, cloud, DevOps and data are also
-ready-made bundles. After reviewing the plan and existing configuration,
-activate the recommended settings in a new account:
+`make setup` is interactive and uses plain words and menu numbers, not internal
+names. It asks, in order: the machine setup (Personal, Work or Minimal), your
+developer profiles (Web, Backend, Mobile and so on), optional individual tools
+(choose several), then whether to set up your Git identity and SSH key and
+whether to apply the previewed macOS preferences (a separate confirmation). It
+ends with one summary and asks before installing anything. What each choice
+installs is listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
+Personal includes Brave, Bitwarden and the developer foundation; Work
+omits the apps and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
+Lima, UTM, Claude Code and Codex are optional tools. Foundation parts and
+configuration can be changed under "advanced"; exclude parts in automation with
+`SKIP='mise macos'`. Homebrew and GNU Stow are installed automatically.
+`PROFILES=minimal` stays small: Git, Stow, jq, ripgrep and the Git/SSH
+configuration, with no GUI applications or runtimes.
 
-```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-```
+Order of application: Homebrew prerequisites, packages, runtimes, Stow
+configuration (Git before the configurations that depend on it), fzf-git, an
+offer to set up your Git identity, SSH key and signing, then the macOS
+preview with an explicit consent question. Existing files are never replaced.
+A conflict stops that package and the ones that need it, and is listed. Keep
+local Git settings in `~/.gitconfig.local`; it is included last. Zsh
+configuration and fzf-git apply only when Zsh is the account's login shell;
+nothing changes the login shell.
 
-The plan prints the relevant dotfile command if you chose another editor.
-On macOS, Zsh configuration and its fzf-git helper are applied only when the
-account's configured login shell is Zsh (not merely the current process or
-`$SHELL`). Otherwise they are skipped; no login shell is changed. Only selected
-Stow packages prepare their directories and local overrides.
-Terminal/editor and stack overrides are advanced options; for example
-`make plan PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"` omits those
-requests. Repeat the same options for install/check and use the plan's
-filtered configuration command (not the broad default Stow list). Mise
-manages Node, Go and Python; Rustup manages Rust. The general developer persona installs no language runtime or runtime manager by default; a language-specific persona or capability selects the appropriate tools. Skipping mise or rustup
-also omits that manager's runtime provisioning. Homebrew may install
-dependencies, and skipping never removes existing tools. The installer
-never replaces existing settings or uninstalls software. AI, containers and
-virtualization remain opt-in; Xcode and account/SDK onboarding are manual.
-The specialized `PROFILES=minimal` is for utility/service hosts, not the
-normal workstation default. See [selective profiles and examples](development-modes.md#selective-development-profiles).
-The complete legacy setup remains available below; do not run it in addition to the selective installer unless you intentionally want the broader tools.
+The selection is remembered in `~/.config/system-setup/selection.json`
+(mode 0600, outside the repository). Employer approval is never remembered.
+On a Work Mac, interactive `make setup` asks once per run whether your employer has
+approved the items that need it; answering no leaves them out. For `make plan` and
+automation (`YES=1`), set `WORK_APPROVED=1` for each run that needs it. Variables on the command
+line override the remembered values:
 
-The host Brewfile explicitly trusts the named Seyal cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before bootstrap. It does not disable system Gatekeeper.
+| Command | Use |
+|---|---|
+| `make plan` | Read-only plan: packages, configuration status, macOS preview |
+| `make setup` | Interactive; reapplication is safe and idempotent |
+| `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. Profiles are presets: `ADD`, `TOOLS` and the interactive menu add tools to them and `SKIP` removes. |
+| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; add `MACOS_APPLY=1` to consent to macOS preferences |
+| `make install` | Packages and runtimes only |
+| `make configure CONFIGS=starship` | Configure just that installed tool: no install plan, no unrelated checks; a missing tool is an error, never an install. `CONFIGS=installed` covers every installed tool; `SKIP=config:nvim` excludes one |
+| `make configure` | Apply the configuration the remembered selection resolves to |
+| `make verify` | Packages, configuration links and the effective Git identity, signing and SSH key selection (read-only). Exit 0 verified, 1 failed, 2 incomplete because Git identity is not set up |
+| `make update` | Upgrade only selected, installed packages after listing them. Any explicit or remembered selection stays scoped to it; only with no selection at all does it keep the old whole-Homebrew upgrade |
+| `FRESH=1`, `SKIP=none` | Ignore the remembered selection, or clear a remembered list |
 
-#### Legacy maintainer workstation workflow (optional)
+`TOOLS=lazygit` adds just that package, without the rest of its bundle (a work-policy bundle keeps its approval requirement). `PROFILES=minimal` never silently inherits a remembered selection's tools, exclusions or configurations: use `FRESH=1`, or clear them with `TOOLS=none SKIP=none CONFIGS=none`. `DEV_TERMINAL`, `DEV_EDITOR` and `CAPABILITIES` were removed and fail with guidance (`SKIP=seyal`, `SKIP=neovim`, `TOOLS`).
 
-This older broad bundle reflects the maintainer's workstation. It is not required for new users or selective profiles. Run each step successfully before proceeding. For a private repository, authenticate the initial HTTPS clone using a scoped credential or create/register an SSH key first; never embed tokens in URLs.
+Omitted tools are never uninstalled, and no service, VM or agent is started.
+If setup is interrupted, rerun `make setup`; the selection was saved before
+anything was applied and every step is repeatable. AI, containers and
+virtualization remain opt-in; Xcode and account/SDK onboarding are manual. `make bootstrap` installs only the prerequisites (Command Line Tools and the pinned Homebrew); `make setup` runs it for you. `profiles.json` is the single catalogue for every package, and the old Brewfile bundles (`make dev`, `make personal`, `make work`, `make dotfiles`, `make vm`, `make utm`, `make add`, `make check`) were removed. Use `TOOLS=...` instead (for example `TOOLS=lima`).
+See [selective profiles and examples](development-modes.md#selective-development-profiles).
 
-```sh
-mkdir -p ~/Developer
-git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
-cd ~/Developer/system-setup
-git rev-parse HEAD
-make bootstrap
-eval "$(/opt/homebrew/bin/brew shellenv)"
-make dotfiles
-make dev
-make personal
-make macos
-exec zsh -l
-```
-
-Use `make work` **instead of** `make personal` on an approved company Mac. Personal installs OrbStack, Loop, Brave, Bitwarden, Obsidian, OpenTofu and backup tools; work installs Terraform and leaves other applications/containers opt-in. Homebrew and Ubuntu packages follow their repositories; this is repeatable setup, not a byte-identical snapshot.
+The Seyal cask is installed with an explicit trust of that one cask from the project's tap, not the entire tap. Review the [cask source](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb) before installing. It does not disable system Gatekeeper.
 
 The setup checkout supplies Mac shell and application settings. Keep the trusted checkout outside `~/Developer/Developer-vm` if using shared Lima; `~/Developer/system-setup` is outside that share. The shell uses its linked checkout, so do not move it without relinking. Set `SYSTEM_SETUP` if you keep a separate trusted controller checkout.
 
@@ -133,8 +130,8 @@ Use native Mac tools for human-operated development. If you run an agent directl
 
 ### Functional verification
 
-`make check-profile` confirms selected Homebrew package installation only.
-Repeat the same persona, capabilities, skips and policy used during install.
+`make check-profile` (or `make verify`) confirms selected Homebrew package installation only.
+Repeat the same profiles, tools, skips and policy used during install.
 In a new Seyal/Terminal window (or your chosen terminal), confirm the expected
 shell, prompt, directory navigation, Git and fuzzy search. If using Zsh:
 
@@ -148,7 +145,7 @@ to check the binary, then open Neovim normally and verify the reviewed
 LazyVim configuration and editor workflow separately (plugin bootstrap may
 download dependencies). Type into Seyal and check resize, input and paste.
 
-Check only the runtimes installed by your persona. Run the commands below
+Check only the runtimes installed by your profiles. Run the commands below
 from a trusted neutral directory, or use a reviewed project's pinned versions:
 
 ```sh
@@ -159,14 +156,14 @@ rustc --version
 cargo --version
 ```
 
-For the full legacy native runtime bundle, `make dev-check` runs compile/run
+`make dev-check` runs compile/run
 smoke tests for Rust, Node, Go and Python together. It is not the selective
 profile inventory check. Finish by building and testing your actual project;
 mobile SDKs, VM isolation and GUI behavior require separate qualification.
 
 ### Optional desktop OS testing
 
-Run `make utm` only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
+Select UTM (`TOOLS=utm`) only when a graphical OS test is needed. See [desktop VM testing](desktop-vms.md) for Ubuntu and Windows ARM64 profiles, accelerated graphics checks and safe test snapshots. This does not replace OrbStack or Lima.
 
 ### Optional AI development toolkit
 
@@ -232,7 +229,7 @@ Valid skip groups: `appearance finder text keyboard dock trackpad screenshots sa
 Use `MACOS_SKIP` to keep a personal group or override it manually in System
 Settings afterwards. Skips take precedence over explicit options.
 
-For example, `make macos-plan PROFILES=mobile CAPABILITIES="ios" DEV_EDITOR=vscode CURATED_DOCK=1`
+For example, `make macos-plan PROFILES=mobile SKIP=neovim TOOLS=vscode CURATED_DOCK=1`
 previews the mobile-oriented Dock with the selected installed editor and SDK app.
 For screenshots, `make macos-plan SCREENSHOT_TARGET=file` previews saving to
 `~/Screenshots`; `SCREENSHOT_FOLDER=preserve` retains an existing file location
@@ -298,13 +295,13 @@ remain manual: ordinary user preference backups do not qualify their recovery.
 
 ### First launch checklist
 
-Only check applications actually selected. The personal application examples below refer to the optional legacy bundle.
+Only check applications actually selected; the Personal setup installs Brave and Bitwarden, and the rest below, including Seyal, are optional tools.
 
 - [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
-- [ ] OrbStack (personal): complete initial setup and verify Docker access.
-- [ ] Loop (personal): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
+- [ ] OrbStack (container engine tool, personal): complete initial setup and verify Docker access.
+- [ ] Loop (optional tool): grant Accessibility manually; configure radial trigger and window shortcuts without conflicts.
 - [ ] Bitwarden and Brave (personal): sign in, restore required profile/extensions and configure autofill as desired.
-- [ ] Obsidian (personal): open or selectively restore your vault.
+- [ ] Obsidian (optional tool): open or selectively restore your vault.
 - [ ] LockMyKeyboard (where installed): verify launch and intended keyboard-lock behavior.
 - [ ] Neovim: open once, allow reviewed plugin setup to finish, and verify editing and Space-g-g.
 
@@ -316,10 +313,10 @@ brew --version
 mise --version
 git --version
 nvim --version | head -n 1
-make check PROFILE=personal
+make verify
 ```
 
-Substitute PROFILE=work as appropriate. The check is a read-only inventory, not a security qualification. `make dev` installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
+`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. The setup does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 
@@ -327,7 +324,7 @@ Substitute PROFILE=work as appropriate. The check is a read-only inventory, not 
 ./scripts/git_setup.sh personal
 ```
 
-The script links the managed SSH configuration through GNU Stow, included in the minimal profile, creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+`make setup` offers this step. The script links the managed Git and SSH configuration through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, move it to `~/.gitconfig.local`. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
 
 ```sh
 git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
@@ -336,7 +333,7 @@ git fetch origin
 gh auth login --git-protocol ssh
 ```
 
-Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](guide/git.html).
+Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](https://mahboobmonnamd.github.io/system-setup/tools/git/).
 
 ## 4. Lima for Linux agents (optional)
 
@@ -344,7 +341,7 @@ Requires permission to run VMs and Rosetta. New guest sizes are chosen from the 
 
 ```sh
 softwareupdate --install-rosetta --agree-to-license
-make vm
+make setup ADD=lima
 devctl up --isolated  # choose --shared instead to mount ~/Developer/Developer-vm read/write
 devshell
 ```

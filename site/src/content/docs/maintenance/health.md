@@ -11,10 +11,10 @@ From the setup checkout:
 
 ```sh
 make health
-make check PROFILE=personal
+make verify
 ```
 
-Use `PROFILE=work` if appropriate. Review disk usage, local worktrees and package inventory.
+Review disk usage, local worktrees and package inventory.
 
 ## Linux guest (optional)
 

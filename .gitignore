@@ -11,11 +11,7 @@ stow/git/.config/git/identity-*.gitconfig
 # Local-only SSH overrides (kept out of the public repo).
 stow/ssh/.ssh/config.local
 
-# Scratch Brewfile dumps
-brew/Brewfile.dumped
 
-# Machine-specific brew entries (mas apps etc.) — keep the .example, ignore the real
-brew/Brewfile.local
 
 
 # Python bytecode from local Herdr plugins
@@ -30,5 +26,5 @@ stow/git/.config/git/allowed_signers
 /site/node_modules/
 /site/.astro/
 /site/dist/
-/site/public/
 /site/src/content/docs/reference/full/
+/site/src/content/docs/mac-setup/profile-contents.md

@@ -2,19 +2,18 @@
 
 **A curated development environment for Apple Silicon Macs.**
 
-Get a productive terminal-first workstation with Seyal, Neovim, Git, Zsh,
+Get a productive terminal-first workstation with Neovim, Git, Zsh,
 fuzzy search, shell shortcuts and sensible macOS settings. No need to choose
 every application yourself. Language-specific developer profiles, AI tools
 and virtual machines are available when you need them.
 
-[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [Customize your setup](docs/development-modes.md#selective-development-profiles) · [Full setup and recovery guide](docs/install.md)
+[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/) · [Full setup and recovery guide](docs/install.md)
 
 ## Quick start
 
 Use an Apple Silicon Mac with macOS up to date. No reset is required. Back up
-existing data and configuration before changing them. For a company Mac, use
-the [work profile guide](docs/development-modes.md#general-developer-onboarding)
-after obtaining employer approval.
+existing data first. On a company Mac, choose **Work** below; anything that needs
+your employer's approval is asked about during setup.
 
 ### 1. Prepare
 
@@ -24,49 +23,58 @@ Open Terminal, install Apple's Command Line Tools, and wait for it to finish.
 xcode-select --install
 ```
 
-### 2. Install
+### 2. Run the installer
 
-Run each command in order, stopping on errors. Inspect the reviewed revision
-and the installation plan before applying it. The default uses the named
-trusted [Seyal cask](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb);
-Gatekeeper remains enabled.
+Run these in order. Nothing is installed until you confirm at the end.
 
 ```sh
 mkdir -p ~/Developer
 git clone https://github.com/mahboobmonnamd/system-setup.git ~/Developer/system-setup
 cd ~/Developer/system-setup
-make plan PROFILE=personal
-make install PROFILE=personal
-eval "$(/opt/homebrew/bin/brew shellenv)"
+make setup
 ```
 
-### 3. Configure and finish
+### 3. Answer a few questions
 
-On a fresh user account, apply the curated shell and macOS settings. On an
-existing account, keep personal configuration and resolve any Stow conflicts
-before linking. Preview the macOS changes before applying them.
+`make setup` asks, in plain words (type a menu number or a name; Enter accepts the default):
+
+1. **Machine:** Personal, Work or Minimal.
+2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
+3. **Extra tools:** optional, pick several (for example Claude Code, Codex, Lima, VS Code).
+4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
+
+It then shows one summary and asks before installing. What each choice includes is
+listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
+Seyal, a terminal app, is an optional tool you can tick on a Personal Mac; Work Macs keep their own terminal.
+Existing files are never replaced; a conflict stops only that configuration and
+is reported.
+
+Your choices are saved in `~/.config/system-setup/selection.json` (local and
+untracked). Then:
 
 ```sh
-make stow
-bash scripts/install_fzf_git.sh
-make macos-plan
-make macos
-make check-profile PROFILE=personal
+make verify                 # packages, configuration links and Git identity
+make setup ADD='aws mobile' # add profiles, tools or configurations later
+make configure              # (re)apply our configuration to tools you already have
+make update                 # upgrade only the selected packages, after review
+make help                   # every command
 ```
 
-Zsh configuration is applied only when Zsh is your login shell. The settings
-summary lists every applied settings command and the backup location; screenshots default to the clipboard.
-`check-profile` checks package installation. [Verify functionality](docs/install.md#functional-verification)
+Use `make plan PROFILE=personal` to preview without applying (after the first
+`make setup` a bare `make plan` reuses your choices) and
+`make setup YES=1 PROFILE=personal PROFILES="web mobile"` for automation
+(macOS preferences need `MACOS_APPLY=1`). Omitted tools are never uninstalled
+and no service, VM or agent is started. Zsh configuration applies only when Zsh
+is your login shell. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
 
-Open Seyal and start developing. [Configure Git identity](docs/install.md#3-git-on-mac)
-when you are ready to commit.
+Open a new terminal window and start developing.
 
 ## Make it yours
 
 The default is a general developer workstation. For web, backend, mobile,
-systems, cloud, DevOps or data work, use a ready-made [developer profile](docs/development-modes.md#selective-development-profiles).
-All customization, skipped tools, alternative editors, runtimes, optional
+systems, cloud, DevOps or data work, use a ready-made developer profile (see [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/)).
+All customization, skipped tools, runtimes, optional
 AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
 Nothing requires an AI subscription or a VM.
 
