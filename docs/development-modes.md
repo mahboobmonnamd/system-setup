@@ -127,11 +127,10 @@ Every developer profile inherits the general developer foundation: Apple Silicon
 prerequisites and Homebrew; Git, gh, delta, lazygit, gitleaks, jq, ripgrep, fzf,
 fd, bat, eza, zoxide, Stow; the tuned Zsh completion, autosuggestions, alias
 reminders, highlighting, fzf-tab, Starship, Atuin and JetBrains Mono Nerd Font;
-a terminal and editor. Seyal is the recommended
-personal terminal, Neovim the default editor. Work Macs keep their existing
-terminal so the third-party trusted cask is not silently approved. To keep
-your own terminal or editor, exclude Seyal or Neovim (`SKIP=seyal`,
-`SKIP=neovim`); `TOOLS=vscode` adds Visual Studio Code.
+a terminal and editor. Neovim is the default editor. Seyal is an optional
+personal terminal (`TOOLS=seyal`); Work Macs keep their existing terminal so
+the third-party trusted cask is not silently approved. To keep your own editor,
+exclude Neovim (`SKIP=neovim`); `TOOLS=vscode` adds Visual Studio Code.
 
 A profile is only a preset of tools from one catalogue (`brew/profiles.json`),
 so every choice is additive: `TOOLS` adds to the presets and `SKIP` removes.
@@ -185,7 +184,7 @@ you installed yourself) and `make verify`. Variables given on the command
 line override the remembered values; `ADD='aws mobile'` extends it,
 `FRESH=1` ignores it and `none` clears a list (`SKIP=none`).
 
-The default `PROFILES=developer` is the foundation: Seyal (personal Macs),
+The default `PROFILES=developer` is the foundation:
 Mise, Neovim, curated Zsh, Git/SSH configuration and macOS preferences, and
 no language runtime. Specialized profiles add Node/Go/Python (Mise) or Rust
 (Rustup). Profiles can be combined and never limit individual choices.
@@ -298,7 +297,7 @@ OrbStack conflicts. GUI preference changes are not needed on service hosts.
   inventory is unknown. Invalid selectors and policy/conflict blockers stop
   installation. No automatic profile detection or saved personal selection.
 - Repeat the same explicit selection for `make install`. It uses the existing
-  pinned Homebrew prerequisite bootstrap without its Seyal installation,
+  pinned Homebrew prerequisite bootstrap,
   a temporary deduplicated Brewfile generated from the plan, and
   [Homebrew Bundle's no-upgrade mode](https://docs.brew.sh/Brew-Bundle-and-Brewfile).
   No package cleanup, forced upgrade, or uninstall is requested. Inherited Bundle cleanup/skip flags

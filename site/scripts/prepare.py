@@ -89,7 +89,7 @@ def profile_contents():
            "## Personal", "", data["machines"]["personal"] + ".", "", table(base),
            "## Work", "", data["machines"]["work"] + ".", "",
            table(modules("work", ["developer"])),
-           "Work leaves out Seyal, the browser and password manager, and installs no AI agents. "
+           "Work leaves out the browser and password manager, and installs no AI agents. "
            "Apps, container tools and agents chosen later need your employer's approval.", "",
            "## Minimal", "", data["machines"]["minimal"] + ".", "", table(modules("personal", ["minimal"])),
            "## Developer profiles", "",

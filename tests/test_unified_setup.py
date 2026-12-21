@@ -92,7 +92,9 @@ class ResolutionTests(unittest.TestCase):
 
     def test_developer_foundation_is_preselected_for_personal_and_work(self):
         personal = plan()
-        self.assertTrue({"brew:mise", profiles.SEYAL, "brew:neovim"} <= set(personal["packages"]))
+        self.assertTrue({"brew:mise", "brew:neovim"} <= set(personal["packages"]))
+        self.assertNotIn(profiles.SEYAL, personal["packages"])
+        self.assertIn(profiles.SEYAL, plan(tools="seyal")["packages"])
         self.assertTrue(personal["macos"])
         self.assertEqual(personal["configs"][:3], ["git", "ssh", "git-delta"])
         work = plan(machine="work")
@@ -422,7 +424,7 @@ class SetupFlowTests(Home):
     def test_summary_is_concise_and_links_the_profile_tables(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            profiles.summary(self.data, plan("backend", "lima"), True, False, [])
+            profiles.summary(self.data, plan("backend", "lima seyal"), True, False, [])
         text = out.getvalue()
         self.assertIn("Lima", text)
         self.assertIn("Seyal terminal", text)
@@ -444,7 +446,7 @@ class RemovedOptionTests(Home):
     data = profiles.catalogue()
 
     def test_removed_options_fail_with_replacement_guidance(self):
-        for name, hint in (("DEV_TERMINAL", "SKIP=seyal"), ("DEV_EDITOR", "SKIP=neovim"), ("CAPABILITIES", "TOOLS")):
+        for name, hint in (("DEV_TERMINAL", "TOOLS=seyal"), ("DEV_EDITOR", "SKIP=neovim"), ("CAPABILITIES", "TOOLS")):
             with self.assertRaisesRegex(ValueError, f"{name} was removed.*{hint}"):
                 profiles.build_selection(self.data, {name: "auto" if name != "CAPABILITIES" else "go"})
         with patch.dict(os.environ, {"DEV_EDITOR": "vscode", "PROFILE": "personal"}), \
@@ -795,13 +797,13 @@ class ScopeTests(unittest.TestCase):
             self.assertNotIn(agent, work)
             self.assertIn(f"| {agent} (optional) |", page)
         self.assertNotIn("brew:", page)
-        self.assertIn("Seyal", page.split("## Work")[0])
+        self.assertIn("Seyal terminal", page)
         self.assertTrue(profiles.DOCS_URL.endswith("/mac-setup/profile-contents/"))
         self.assertEqual({m for m, i in data["modules"].items() if "title" not in i or "purpose" not in i}, set())
 
     def test_personal_includes_a_browser_and_work_and_minimal_do_not(self):
         personal = plan("developer")["packages"]
-        self.assertTrue({profiles.SEYAL, "cask:brave-browser", "cask:bitwarden"} <= set(personal))
+        self.assertTrue({"cask:brave-browser", "cask:bitwarden"} <= set(personal))
         self.assertFalse({"brew:lima", "cask:utm", "cask:claude-code", "cask:codex"} & set(personal))
         work = plan("developer", machine="work")
         self.assertFalse({"cask:brave-browser", "cask:claude-code", "cask:codex"} & set(work["packages"]))

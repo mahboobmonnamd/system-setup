@@ -577,7 +577,7 @@ def run_configuration(plan, installed):
 
 # --- Remembered selection -------------------------------------------------------
 LISTS = {"PROFILES": "profiles", "TOOLS": "tools", "SKIP": "skip", "CONFIGS": "configs", "MACOS_SKIP": "macos_skip"}
-REMOVED = {"DEV_TERMINAL": "keep your terminal with SKIP=seyal",
+REMOVED = {"DEV_TERMINAL": "Seyal is optional now: add it with TOOLS=seyal",
            "DEV_EDITOR": "keep your editor with SKIP=neovim, or add Visual Studio Code with TOOLS=vscode",
            "CAPABILITIES": "use TOOLS, which adds to a profile (SKIP removes a profile default); it no longer replaces"}
 
@@ -995,7 +995,7 @@ def main():
         for category, items in data["categories"].items():
             print(f"{category}: " + " ".join(items))
         print("Configurations:", " ".join(data["configs"]), "(CONFIGS=name adds, SKIP=config:name excludes)")
-        print("Developer profile: Seyal on personal Macs (existing terminal on work Macs), Neovim, curated Zsh.")
+        print("Developer profile: Neovim, curated Zsh and developer tools; add Seyal (personal Macs) with TOOLS=seyal.")
         print("SKIP='atuin flutter' omits selected modules or top-level packages; never uninstalls.")
         print(f"Remembered selection: {selection_path()} (make setup writes it; ADD=, FRESH=1 and none adjust it).")
         print("Choose machine policy PROFILE=personal|work; lists are space separated.")

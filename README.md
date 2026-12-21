@@ -2,7 +2,7 @@
 
 **A curated development environment for Apple Silicon Macs.**
 
-Get a productive terminal-first workstation with Seyal, Neovim, Git, Zsh,
+Get a productive terminal-first workstation with Neovim, Git, Zsh,
 fuzzy search, shell shortcuts and sensible macOS settings. No need to choose
 every application yourself. Language-specific developer profiles, AI tools
 and virtual machines are available when you need them.
@@ -45,7 +45,7 @@ make setup
 
 It then shows one summary and asks before installing. What each choice includes is
 listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
-Seyal is the terminal app Personal installs; a Work Mac keeps its own terminal.
+Seyal, a terminal app, is an optional tool you can tick on a Personal Mac; Work Macs keep their own terminal.
 Existing files are never replaced; a conflict stops only that configuration and
 is reported.
 
@@ -68,7 +68,7 @@ and no service, VM or agent is started. Zsh configuration applies only when Zsh
 is your login shell. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
 
-Open a new terminal window (Seyal on Personal) and start developing.
+Open a new terminal window and start developing.
 
 ## Make it yours
 

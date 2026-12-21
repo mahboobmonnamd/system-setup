@@ -21,7 +21,7 @@ xcode-select --install
 ## 2. Install
 
 Run each command in order; stop on errors. Inspect the reviewed revision
-and package plan before installing. The personal developer profile trusts
+and package plan before installing. The optional Seyal terminal trusts
 only the named [Seyal cask](https://github.com/seyal-org/homebrew-tap/blob/main/Casks/seyal.rb);
 Gatekeeper remains enabled.
 
@@ -59,7 +59,7 @@ Zsh files are linked only when your login shell is Zsh. `make verify` checks
 packages, configuration links and Git identity; [verify functionality](../verify/)
 before relying on them.
 
-Open Seyal and [configure your Git identity](../../mac-setup/git/) when needed.
+Open a new terminal and [configure your Git identity](../../mac-setup/git/) when needed.
 [Specialized developer profiles](../../mac-setup/profiles/) and
 [macOS customization](../../mac-setup/settings/) are optional. See the
 [full installation and recovery reference](../../reference/full/install/)

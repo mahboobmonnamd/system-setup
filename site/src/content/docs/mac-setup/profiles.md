@@ -30,10 +30,9 @@ The general Developer profile intentionally installs no language runtime; specia
 
 Review the summary and the macOS preview before confirming. Choosing individual tools is optional.
 A profile is a preset of tools from one catalogue; `TOOLS=gcp` adds a tool
-to it, `SKIP=aws` removes one, and you can combine profiles. `SKIP=seyal` or
-`SKIP=neovim` keep your existing terminal or editor.
+to it, `SKIP=aws` removes one, and you can combine profiles. `TOOLS=seyal` adds the optional Seyal terminal on a personal Mac and `SKIP=neovim` keeps your existing editor.
 Skip exceptions with `SKIP="atuin libpq"` on plan/install/check; this
-omits top-level requests, never uninstalls. Foundation parts (`seyal`, `mise`,
+omits top-level requests, never uninstalls. Foundation parts (`mise`,
 `shell`, `git-ssh`, `macos`) can be excluded the same way. Mise manages Node, Go and Python; Rustup
 manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a

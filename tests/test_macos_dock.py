@@ -159,18 +159,19 @@ class CuratedDockTests(unittest.TestCase):
                  "/System/Applications/Utilities/Terminal.app", "/Applications/Visual Studio Code.app",
                  "/Applications/Brave Browser.app", "/Applications/Obsidian.app", "/Applications/OrbStack.app",
                  "/System/Applications/System Settings.app"]
-        self.assertEqual(self.select(paths), [paths[0], paths[2], paths[4]])
+        self.assertEqual(self.select(paths), [paths[0], paths[2], paths[5]])
+        self.assertEqual(self.select(paths, TOOLS="seyal"), [paths[0], paths[2], paths[4]])
         self.assertEqual(self.select(paths, PROFILE="work", SKIP="neovim", TOOLS="vscode"),
                          [paths[0], paths[2], paths[5], paths[6]])
 
     def test_mobile_dock_only_includes_selected_installed_sdk_apps(self):
         paths = ["/Applications/Seyal.app", "/Applications/Xcode.app", "/Applications/Android Studio.app"]
-        self.assertEqual(self.select(paths, PROFILES="mobile"), paths)
-        self.assertEqual(self.select(paths, PROFILES="mobile", TOOLS="lima"), paths)
-        self.assertEqual(self.select(paths, PROFILES="mobile", SKIP="ios android"), paths[:1])
-        self.assertEqual(self.select(paths, TOOLS="android"), [paths[0], paths[2]])
-        self.assertEqual(self.select(paths, PROFILES="mobile", SKIP="seyal"), paths[1:])
-        self.assertEqual(self.select(paths), paths[:1])
+        self.assertEqual(self.select(paths, PROFILES="mobile", TOOLS="seyal"), paths)
+        self.assertEqual(self.select(paths, PROFILES="mobile", TOOLS="lima seyal"), paths)
+        self.assertEqual(self.select(paths, PROFILES="mobile", TOOLS="seyal", SKIP="ios android"), paths[:1])
+        self.assertEqual(self.select(paths, TOOLS="android seyal"), [paths[0], paths[2]])
+        self.assertEqual(self.select(paths, PROFILES="mobile"), paths[1:])
+        self.assertEqual(self.select(paths, TOOLS="seyal"), paths[:1])
 
     def test_no_app_paths_selects_nothing(self):
         self.assertEqual(self.select([]), [])

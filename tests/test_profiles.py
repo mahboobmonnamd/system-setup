@@ -27,13 +27,13 @@ class ResolverTests(unittest.TestCase):
         for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data"):
             plan = self.plan(selected)
             self.assertIn("developer", plan["profiles"])
-            self.assertTrue({profiles.SEYAL, "brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
+            self.assertTrue({"brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
                              "brew:atuin"} <= set(plan["packages"]), selected)
             self.assertFalse({"cask:orbstack", "brew:lima", "cask:codex"} & set(plan["packages"]))
             self.assertFalse(plan["blockers"], selected)
 
     def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):
-        plan = self.plan("developer", machine="work")
+        plan = self.plan("developer", "seyal", machine="work")
         self.assertNotIn(profiles.SEYAL, plan["packages"])
         self.assertIn("brew:neovim", plan["packages"])
         self.assertEqual(plan["blockers"], [])
@@ -95,7 +95,7 @@ class ResolverTests(unittest.TestCase):
         self.assertTrue({"brew:mise", "brew:rustup", "cask:flutter"} <= set(plan["packages"]))
         self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
         self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
-        self.assertEqual(profiles.dock_apps(plan), ["seyal"])
+        self.assertEqual(profiles.dock_apps(plan), ["existing"])
         self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "nvim", "lazygit"])
         self.assertEqual(profiles.config_steps(plan)[1:], ["install the reviewed fzf-git script (only with a Zsh login shell)"])
 
@@ -127,7 +127,7 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse(self.plan("cloud", "lima claude", machine="work", skip="iac claude lima")["blockers"])
         for token in ("tap:seyal-org/tap", "starrship"):
             with self.assertRaises(ValueError):
-                self.plan("developer", skip=token)
+                self.plan("developer", "seyal", skip=token)
         self.assertFalse(self.plan("developer", skip="ios")["blockers"])
 
     def test_skip_engine_uses_actual_remaining_clients(self):
@@ -272,7 +272,7 @@ class ExecutionTests(unittest.TestCase):
                                      env={**env, "PROFILES": "developer"},
                                      capture_output=True, text=True, timeout=30)
             self.assertEqual(default.returncode, 0, default.stderr)
-            self.assertIn(profiles.SEYAL, default.stdout)
+            self.assertNotIn(profiles.SEYAL, default.stdout)
             self.assertIn("brew:neovim", default.stdout)
             for name in ("git", "ssh", "git-delta", "zsh", "nvim", "starship", "atuin", "lazygit"):
                 self.assertRegex(default.stdout, rf"\n  {name}\s+(will link|linked|stow not installed yet)")

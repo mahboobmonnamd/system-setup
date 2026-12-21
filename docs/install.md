@@ -77,8 +77,8 @@ developer profiles (Web, Backend, Mobile and so on), optional individual tools
 whether to apply the previewed macOS preferences (a separate confirmation). It
 ends with one summary and asks before installing anything. What each choice
 installs is listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
-Personal includes Seyal, Brave, Bitwarden and the developer foundation; Work
-omits them and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
+Personal includes Brave, Bitwarden and the developer foundation; Work
+omits the apps and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
 Lima, UTM, Claude Code and Codex are optional tools. Foundation parts and
 configuration can be changed under "advanced"; exclude parts in automation with
 `SKIP='mise macos'`. Homebrew and GNU Stow are installed automatically.
@@ -295,7 +295,7 @@ remain manual: ordinary user preference backups do not qualify their recovery.
 
 ### First launch checklist
 
-Only check applications actually selected; the Personal setup installs Seyal, Brave and Bitwarden, and the rest below are optional tools.
+Only check applications actually selected; the Personal setup installs Brave and Bitwarden, and the rest below, including Seyal, are optional tools.
 
 - [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
 - [ ] OrbStack (container engine tool, personal): complete initial setup and verify Docker access.
