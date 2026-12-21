@@ -22,9 +22,6 @@ export PACKAGES PROFILE PROFILES TOOLS CONFIGS ADD WORK_APPROVED SKIP MACOS_SKIP
 	setup configure verify update help-guest
 
 help:
-	@echo "make bootstrap    prerequisites only: Command Line Tools and pinned Homebrew (setup runs this itself)"
-	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
-	@echo ""
 	@echo "Setup (docs/install.md)"
 	@echo "make setup       interactive: profiles, foundation, tools, configuration; shows the plan, then applies"
 	@echo "                 automation: make setup YES=1 PROFILE=personal PROFILES='web mobile' [MACOS_APPLY=1]"
@@ -38,6 +35,8 @@ help:
 	@echo "                 PROFILE=personal|work PROFILES='web backend' TOOLS='aws containers'"
 	@echo "                 SKIP='atuin macos' (omit; nothing is uninstalled; 'none' clears a saved list)"
 	@echo "make check-profile  package inventory only (read-only)"
+	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
+	@echo "make bootstrap    prerequisites only: Command Line Tools and pinned Homebrew (setup runs this itself)"
 	@echo ""
 	@echo "Isolated agent guest, AI tools and VMs are separate from setup: make help-guest"
 	@echo ""

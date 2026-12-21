@@ -95,8 +95,10 @@ configuration and fzf-git apply only when Zsh is the account's login shell;
 nothing changes the login shell.
 
 The selection is remembered in `~/.config/system-setup/selection.json`
-(mode 0600, outside the repository). Employer approval is never remembered:
-set `WORK_APPROVED=1` for each run that needs it. Variables on the command
+(mode 0600, outside the repository). Employer approval is never remembered.
+On a Work Mac, interactive `make setup` asks once per run whether your employer has
+approved the items that need it; answering no leaves them out. For `make plan` and
+automation (`YES=1`), set `WORK_APPROVED=1` for each run that needs it. Variables on the command
 line override the remembered values:
 
 | Command | Use |
@@ -314,7 +316,7 @@ nvim --version | head -n 1
 make verify
 ```
 
-`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. `make dev` does not provision Linux; install project runtimes separately there.
+`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. The setup does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 

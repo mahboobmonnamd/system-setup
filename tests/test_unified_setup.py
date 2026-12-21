@@ -338,7 +338,7 @@ class SetupFlowTests(Home):
         self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]), ("work", ["backend", "web"], ["go"]))
         self.assertEqual(saved["skip"], ["config:nvim", "macos", "mise", "python"])
         self.assertEqual(saved["configs"], ["lazygit"])
-        self.assertEqual(sum("Add by number" in prompt for prompt in shown), 1)
+        self.assertEqual(sum("Add by number" in prompt for prompt in shown), 2)  # tools, configurations
         self.assertEqual(self.order[0], "install")
 
     def test_menu_numbers_and_names_are_interchangeable(self):
@@ -349,7 +349,7 @@ class SetupFlowTests(Home):
             profiles.setup(self.data, {})
         names = [n for n in self.data["profiles"] if n != "minimal"]
         saved = profiles.load_selection()
-        self.assertEqual((saved["machine"], saved["profiles"]), ("work", names[1:3]))
+        self.assertEqual((saved["machine"], saved["profiles"]), ("work", sorted(names[1:3])))
 
     def test_additions_extend_recommendations_and_removals_stick(self):
         _, patched = self.interactive(["personal", "backend", "node go rust", "n", "y"])
@@ -378,6 +378,46 @@ class SetupFlowTests(Home):
             profiles.setup(self.data, {})
         self.assertEqual(len(shown), 5)  # machine, profiles, tools, advanced, confirm
         self.assertEqual(profiles.load_selection()["profiles"], ["developer"])
+
+    def test_work_user_is_asked_about_employer_approval_inside_the_flow(self):
+        # Work + Cloud needs approval for infrastructure as code: yes keeps it for this run only.
+        _, patched = self.interactive(["work", "cloud", "", "", "y", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        saved = profiles.load_selection()
+        self.assertIn("cloud", saved["profiles"])
+        self.assertNotIn("iac", saved["skip"])
+        self.assertEqual(self.order[0], "install")
+        self.assertNotIn("approved", json.dumps(saved))
+        # No: the gated tools are left out, so nothing blocks and the rest installs.
+        self.order.clear()
+        _, patched = self.interactive(["work", "cloud", "lima", "", "n", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        saved = profiles.load_selection()
+        self.assertIn("iac", saved["skip"])
+        self.assertNotIn("lima", saved["tools"])
+        self.assertEqual(self.order[0], "install")
+
+    def test_a_blocker_saves_the_answers_for_the_rerun(self):
+        _, patched = self.interactive(["work", "developer", "", "", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched, \
+                patch.object(profiles, "engine_conflicts", return_value=["engine conflict"]):
+            with self.assertRaisesRegex(ValueError, "choices were saved"):
+                profiles.setup(self.data, {})
+        self.assertEqual(profiles.load_selection()["machine"], "work")
+        self.assertEqual(self.order, [])
+
+    def test_signed_profile_answers_modify_the_current_profiles(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", "profiles": ["web", "backend"]})
+        _, patched = self.interactive(["", "-web", "", "", "y"])
+        with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
+            profiles.setup(self.data, {})
+        self.assertEqual(profiles.load_selection()["profiles"], ["backend"])
+
+    def test_plan_without_a_machine_explains_what_to_do(self):
+        with self.assertRaisesRegex(ValueError, "make plan PROFILE=personal"):
+            plan(machine="")
 
     def test_summary_is_concise_and_links_the_profile_tables(self):
         out = io.StringIO()

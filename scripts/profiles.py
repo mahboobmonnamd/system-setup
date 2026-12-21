@@ -81,7 +81,7 @@ def exclusions(data, tokens):
 def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(), installed=None, detect=False):
     """Profiles are presets of catalogue tools; explicit tools are added to them, SKIP removes."""
     if machine not in ("personal", "work"):
-        raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly.")
+        raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly (for example make plan PROFILE=personal PROFILES=developer), or run make setup first.")
     if not profiles:
         raise ValueError("Choose at least one profile (e.g. PROFILES=developer).")
     # A tool is a catalogue entry or, to take one package without its bundle, a catalogue package name.
@@ -706,8 +706,8 @@ def prompt_selection(data, sel, installed):
         raise ValueError("Choose personal, work or minimal.")
     if choice == "minimal":
         sel["profiles"] = ["minimal"]
-        while sel["machine"] not in ("personal", "work"):
-            sel["machine"] = ask("Approval policy for optional tools: personal or work", "personal")
+        print("  Which rules apply to optional tools?  1. personal   2. work (an employer's Mac)")
+        sel["machine"] = ask_names("Choose one", ["personal", "work"], sel["machine"] or "personal")[0]
     else:
         sel["machine"] = choice
         if sel["profiles"] == ["minimal"]:
@@ -715,8 +715,12 @@ def prompt_selection(data, sel, installed):
         print("==> 2. Developer profiles (choose any number; each adds to the developer foundation)")
         profiles_ = {n: i["description"] for n, i in data["profiles"].items() if n != "minimal"}
         menu({n: f"{data['profiles'][n]['title']:10} {text}" for n, text in profiles_.items()}, sel["profiles"])
-        chosen = ask_names("Profiles by number or name, Enter to keep", profiles_, " ".join(sel["profiles"]))
-        sel["profiles"] = [n.lstrip("+-") for n in chosen] or ["developer"]
+        chosen = ask_names("Profiles by number or name (-N removes), Enter to keep", profiles_,
+                           " ".join(sel["profiles"]))
+        plain = [n for n in chosen if n[0] not in "+-"]
+        kept = plain or sel["profiles"]
+        kept = [n for n in kept if f"-{n}" not in chosen] + [n[1:] for n in chosen if n[0] == "+"]
+        sel["profiles"] = sorted(set(kept)) or ["developer"]
     plan = plan_from(data, sel, True)
     print("==> 3. Optional tools ([x] is already included by your choices; Lima, UTM and the AI agents are optional)")
     options = [name for names in data["categories"].values() for name in names]
@@ -739,22 +743,41 @@ def prompt_selection(data, sel, installed):
     sel["skip"] = sorted(set(sel["skip"]))
     if confirm("Review foundation and configuration choices (advanced)"):
         prompt_advanced(data, sel, installed)
-    return sel
+    return sel, ask_approval(data, sel, installed)
+
+
+def ask_approval(data, sel, installed):
+    """On a work Mac, ask once about the approval-gated choices; the answer lasts for this run only."""
+    if sel["machine"] != "work" or approval():
+        return approval()
+    gated = sorted(set(plan_from(data, sel, True, installed)["modules"]) & APPROVAL_MODULES)
+    if not gated:
+        return False
+    print("==> Employer approval")
+    print("These need your employer's approval on a work Mac:",
+          ", ".join(data["modules"][m]["title"] for m in gated) + ".")
+    if confirm("Has your employer approved all of them (asked every run, never saved)"):
+        return True
+    for name in gated:
+        if name in sel["tools"]:
+            sel["tools"] = [t for t in sel["tools"] if t != name]
+        else:
+            sel["skip"] = sorted(set(sel["skip"]) | {name})
+    print("Left out for now. Run make setup again after approval to add them.")
+    return False
 
 
 def prompt_advanced(data, sel, installed):
-    print("==> Foundation (preselected; exclude what you do not want)")
-    for name, text in data["foundation"].items():
-        print(f"  {name:8} {text}")
+    print("==> Foundation (preselected; exclude what you do not want, by number or name)")
+    menu(data["foundation"], [])
     kept = [t for t in sel["skip"] if t not in data["foundation"]]
     excluded = ask_names("Exclude foundation components", data["foundation"], " ".join(
         t for t in sel["skip"] if t in data["foundation"]))
     sel["skip"] = kept + excluded
     plan = plan_from(data, sel, True, installed)
     print("==> Configurations (curated Stow packages; applied to tools you already have too)")
-    for name, info in data["configs"].items():
-        print(f"  [{'x' if name in plan['configs'] else ' '}] {name:10} {info['description']}")
-    for token in ask_names("Add NAME or remove -NAME, Enter to keep", data["configs"]):
+    menu({n: f"{n:10} {i['description']}" for n, i in data["configs"].items()}, plan["configs"])
+    for token in ask_names("Add by number or name, -N removes, Enter to keep", data["configs"]):
         name = token.lstrip("+-")
         sel["skip"] = [t for t in sel["skip"] if t != f"config:{name}"]
         if token.startswith("-"):
@@ -816,14 +839,22 @@ def macos_step(plan, sel, consent):
         print("macOS preferences not changed. Apply later with: make macos")
 
 
+def skip_label(data, token):
+    if token in data["modules"]:
+        return data["modules"][token]["title"]
+    if token.startswith("config:") and token[7:] in data["configs"]:
+        return data["configs"][token[7:]]["description"]
+    return data["foundation"].get(token, token).split(" (")[0].split(":")[0]
+
+
 def summary(data, plan, identity, macos, conflicts):
     print("==> Summary")
     print(f"Machine: {plan['machine'].capitalize()}   Profiles: {', '.join(data['profiles'][n]['title'] for n in plan['profiles'])}")
     print("Software:", "; ".join(data["modules"][m]["title"] for m in plan["modules"]) or "(none)")
     if plan["skip"]:
-        print("Left out:", " ".join(plan["skip"]))
-    if plan["manual"]:
-        print(f"Follow-up notes: {len(plan['manual'])} (run make plan to read them)")
+        print("Left out:", ", ".join(skip_label(data, t) for t in plan["skip"]))
+    for note in plan["manual"]:
+        print("  Note:", note)
     print("Settings: configuration for", ", ".join(plan["configs"]) or "(none)")
     print("  Git identity and SSH:", "set up after installation" if identity else "not now (bash scripts/git_setup.sh)")
     print("  macOS preferences:", "applied after installation" if macos else "not changed")
@@ -844,8 +875,10 @@ def setup(data, environ):
               "| skip:", " ".join(sel["skip"]) or "none", "| configs:", " ".join(sel["configs"]) or "none")
     installed = brew_inventory()
     if interactive:
-        sel = prompt_selection(data, sel, installed)
-    approved = approval()
+        sel, asked = prompt_selection(data, sel, installed)
+    else:
+        asked = False
+    approved = approval() or asked
     plan = plan_from(data, sel, approved, installed)
     identity = identity_consent(plan, interactive)
     macos = macos_consent(plan, sel, interactive)
@@ -855,6 +888,9 @@ def setup(data, environ):
     else:
         describe(plan, installed)
     if conflicts:
+        if interactive:
+            save_selection(sel)
+            raise ValueError("Resolve the blocker above, then run make setup again; your choices were saved.")
         raise ValueError("Resolve the blocker above before applying.")
     if interactive and not confirm("Install this selection"):
         print("Nothing changed.")

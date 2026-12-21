@@ -85,7 +85,7 @@ def profile_contents():
            "sidebar:", "  order: 3", "---", "",
            "Generated from the installer catalogue, so it always matches `make setup`. "
            "Everything listed under a machine setup or profile is installed by default; "
-           "untick anything you do not want in `make setup`. **(optional)** tools are only installed if you choose them.", "",
+           "remove anything you do not want in `make setup` (type `-N` for its number). **(optional)** tools are only installed if you choose them.", "",
            "## Personal", "", data["machines"]["personal"] + ".", "", table(base),
            "## Work", "", data["machines"]["work"] + ".", "",
            table(modules("work", ["developer"])),
