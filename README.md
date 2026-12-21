@@ -36,11 +36,12 @@ make setup
 
 ### 3. Answer a few questions
 
-`make setup` asks, in plain words (type a menu number or a name; Enter accepts the default):
+`make setup` asks in plain words. Move with the arrow keys, press Space to tick or untick and Enter to confirm
+(without a terminal that supports it, type menu numbers or names instead):
 
 1. **Machine:** Personal, Work or Minimal.
 2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
-3. **Extra tools:** optional, pick several (for example Claude Code, Codex, Lima, VS Code).
+3. **Extra tools:** your profiles are already ticked; add or remove several (for example Claude Code, Codex, Lima, VS Code).
 4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
 
 It then shows one summary and asks before installing. What each choice includes is
