@@ -83,7 +83,7 @@ def exclusions(data, tokens):
 def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(), installed=None, detect=False):
     """Profiles are presets of catalogue tools; explicit tools are added to them, SKIP removes."""
     if machine not in ("personal", "work"):
-        raise ValueError("Choose PROFILE=personal or PROFILE=work explicitly (for example make plan PROFILE=personal PROFILES=developer), or run make setup first.")
+        raise ValueError("Choose PROFILE=personal, work or minimal explicitly (for example make plan PROFILE=personal PROFILES=developer), or run make setup first.")
     if not profiles:
         raise ValueError("Choose at least one profile (e.g. PROFILES=developer).")
     # A tool is a catalogue entry or, to take one package without its bundle, a catalogue package name.
@@ -439,8 +439,6 @@ def config_status(name):
         return "CONFLICT: package missing from this checkout"
     if not stow:
         return "stow not installed yet"
-    if name == "ssh" and (Path.home() / ".ssh/config").is_file() and not (Path.home() / ".ssh/config").is_symlink():
-        return "existing ~/.ssh/config will be moved aside to a timestamped backup"
     result = subprocess.run([stow, "-n", "-v", f"--dir={ROOT / 'stow'}", f"--target={Path.home()}", name],
                             capture_output=True, text=True, cwd="/")
     if result.returncode:
@@ -504,7 +502,7 @@ def describe(plan, installed):
         print("  (none)")
     for step in config_steps(plan)[1:]:
         print("  Then:", step)
-    print("macOS preferences:", "previewed by make macos-plan; applied by default (MACOS_APPLY=0 skips)"
+    print("macOS preferences:", "previewed by make macos-plan; setup applies them the first time only (MACOS_APPLY=0 or 1 overrides)"
           if plan["macos"] else "not selected")
     print("  No package removal, service/VM startup or login.")
     if installed is not None:
@@ -512,6 +510,9 @@ def describe(plan, installed):
     for conflict in plan["blockers"] + engine_conflicts(plan, installed):
         print("  BLOCKED:", conflict)
     return missing, unclean
+
+
+INSTALLING = []  # set once installation has begun, so a cancel can say it may be incomplete
 
 
 def install(plan, installed):
@@ -527,6 +528,7 @@ def install(plan, installed):
     if not plan["packages"]:
         print("No packages selected; no bootstrap or installation needed.")
         return
+    INSTALLING.append(True)
     # Existing pinned/checksummed prerequisites installer.
     subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh")],
                    check=True, cwd=ROOT)
@@ -552,11 +554,11 @@ def run_configuration(plan, installed):
     """Link the resolved Stow packages one at a time, dependencies first.
 
     Stow never replaces an existing file, so a conflict stops only that package
-    and the packages that need it.
+    and the packages that need it. Returns the names that were not applied.
     """
     if not plan["configs"]:
         print("No configurations selected.")
-        return
+        return []
     if not stow_bin():
         raise ValueError("GNU Stow is missing; run make setup or make install first.")
     table = catalogue()["configs"]
@@ -575,11 +577,21 @@ def run_configuration(plan, installed):
                             cwd=ROOT).returncode:
             failed.append(name)
     if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
-        subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT, check=True)
-    if failed:
-        raise ValueError("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
-                         "(a local Git override can live in ~/.gitconfig.local), then rerun make configure. If those paths are "
-                         "links into another checkout of this repository, run make setup from that checkout.")
+        if subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT).returncode:
+            failed.append("fzf-git")
+    return failed
+
+
+def not_applied(failed):
+    configs = [name for name in failed if name != "fzf-git"]
+    parts = []
+    if configs:
+        parts.append("Not applied: " + ", ".join(configs) + ". Move aside or merge the conflicting existing files "
+                     "(a local Git override can live in ~/.gitconfig.local), then rerun make configure. If those "
+                     "paths are links into another checkout of this repository, run make setup from that checkout.")
+    if "fzf-git" in failed:
+        parts.append("The fzf-git script was not installed (it is downloaded); rerun make configure to retry.")
+    return " ".join(parts)
 
 
 # --- Remembered selection -------------------------------------------------------
@@ -649,10 +661,16 @@ def build_selection(data, environ):
     for name, key in SCALARS.items():
         if environ.get(name, "").strip():
             sel[key] = environ[name].strip()
+    # PROFILE=minimal is the Minimal machine of the interactive choice: personal rules, the minimal profile.
+    minimal_machine = environ.get("PROFILE", "").strip() == "minimal"
+    if minimal_machine:
+        if environ.get("PROFILES", "").strip() not in ("", "minimal"):
+            raise ValueError("PROFILE=minimal cannot be combined with PROFILES; choose PROFILE=personal or work for developer profiles.")
+        sel["machine"], sel["profiles"] = "personal", ["minimal"]
     # A fresh minimal host must not silently inherit another selection's extras.
     leftovers = {key: sel[key] for key in ("tools", "skip", "configs")
                  if inherited.get(key) and not environ.get(key.upper(), "").strip()}
-    if environ.get("PROFILES", "").strip() and sel["profiles"] == ["minimal"] and leftovers:
+    if (environ.get("PROFILES", "").strip() or minimal_machine) and sel["profiles"] == ["minimal"] and leftovers:
         raise ValueError(f"The remembered selection also has {leftovers}. For a fresh minimal host use FRESH=1; "
                          "to keep or clear them say so (TOOLS=none SKIP=none CONFIGS=none).")
     for token in words(environ.get("ADD", "")):
@@ -817,13 +835,13 @@ def prompt_selection(data, sel, installed):
         rows.append((None, category))
         rows += [(n, f"{data['modules'][n]['title']:28} {data['modules'][n]['purpose']}")
                  for n in names if n in options]
-    picked = checklist("3. Optional tools (your profiles are already ticked; Lima, UTM and AI agents are optional)",
+    picked = checklist("3. Optional tools (your profiles and machine defaults are already ticked; change any)",
                        rows, plan["modules"])
     if picked is not None:
         tokens = [f"-{n}" for n in options if n in plan["modules"] and n not in picked] + \
                  [n for n in picked if n not in plan["modules"]]
     else:
-        print("==> 3. Optional tools ([x] is already included by your choices; Lima, UTM and the AI agents are optional)")
+        print("==> 3. Optional tools ([x] is already included by your profiles and machine defaults; change any)")
         number = 0
         for category, names in data["categories"].items():
             print(f" {category}")
@@ -895,9 +913,15 @@ def selection_env(sel):
             "CONFIGS": " ".join(sel["configs"]), "MACOS_SKIP": " ".join(sel["macos_skip"])}
 
 
-def git_setup_env(plan):
-    # Only the Git/SSH configuration the plan applies; an excluded one is neither linked nor demanded.
-    return {**os.environ, "GIT_SETUP_CONFIGS": " ".join(c for c in plan["configs"] if c in ("git", "ssh"))}
+def git_setup_env(plan, link_ssh=False):
+    """Only the Git/SSH configuration the plan applies. The curated SSH config is opt-in: it is added
+    only when identity setup runs (it creates the key that config selects) and config:ssh is not excluded."""
+    configs = [c for c in plan["configs"] if c in ("git", "ssh")]
+    if link_ssh and "ssh" not in configs and "config:ssh" not in plan["skip"]:
+        configs.append("ssh")
+    # git_setup.sh needs Homebrew's stow, which is not on a fresh Mac's PATH.
+    return {**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}",
+            "GIT_SETUP_CONFIGS": " ".join(configs)}
 
 
 def git_check(plan):
@@ -913,13 +937,22 @@ def identity_consent(plan, interactive):
 
 
 def identity_step(plan, consent):
+    """Returns True when the identity setup was needed and failed; setup then carries on."""
     if "git" not in plan["configs"] or git_check(plan) == 0:
-        return
+        return False
     if consent:
-        subprocess.run(["/bin/bash", str(ROOT / "scripts/git_setup.sh"), plan["machine"]],
-                       env=git_setup_env(plan), check=True)
+        if subprocess.run(["/bin/bash", str(ROOT / "scripts/git_setup.sh"), plan["machine"]],
+                          env=git_setup_env(plan, link_ssh=True)).returncode:
+            print(f"Git identity setup did not finish. Rerun: bash scripts/git_setup.sh {plan['machine']}", file=sys.stderr)
+            return True
     else:
         print(f"Next: bash scripts/git_setup.sh {plan['machine']}  (Git identity, SSH key and signing)")
+    return False
+
+
+def macos_marker():
+    base = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local/state")
+    return Path(base) / "system-setup/macos/preferences-applied"
 
 
 def macos_consent(plan, sel, interactive):
@@ -927,9 +960,16 @@ def macos_consent(plan, sel, interactive):
     if not plan["macos"] or not native_mac():
         return False
     subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
-    # Applied by default; MACOS_APPLY=0 keeps the preferences unchanged in non-interactive runs.
-    return confirm("Apply these macOS preferences after installation", default=True) if interactive \
-        else os.environ.get("MACOS_APPLY", "1") != "0"
+    # Applied by default only the first time (MACOS_APPLY=0 or 1 overrides); later runs leave them alone
+    # so that a preference you changed since is not reset. make macos always applies.
+    # A preferences.* backup is written by every real apply, so Macs set up before the marker existed count too.
+    marker = macos_marker()
+    first = not (marker.exists() or any(marker.parent.glob("preferences.*")))
+    if not first:
+        print("These preferences were applied before (or an apply was interrupted); setup leaves them as they are "
+              "unless you ask: make macos.")
+    return confirm("Apply these macOS preferences after installation", default=first) if interactive \
+        else os.environ.get("MACOS_APPLY", "1" if first else "0") != "0"
 
 
 def macos_step(plan, sel, consent):
@@ -962,6 +1002,12 @@ def summary(data, plan, identity, macos, conflicts):
     print("  macOS preferences:", "applied after installation" if macos else "not changed")
     for conflict in conflicts:
         print("  BLOCKED:", conflict)
+    for name in plan["configs"]:
+        status = config_status(name)
+        if status.startswith("CONFLICT"):
+            print(f"  CONFLICT: {name}: {status[len('CONFLICT, '):] if status.startswith('CONFLICT, ') else status}")
+    for note in plan["config_notes"]:
+        print("  Not applied:", note)
     print(f"What each profile includes: {DOCS_URL}")
 
 
@@ -996,15 +1042,25 @@ def setup(data, environ):
         raise ValueError("Resolve the blocker above before applying.")
     if interactive and not confirm("Install this selection"):
         print("Nothing changed.")
-        return
+        return 0
     print("Selection saved:", save_selection(sel))
     install(plan, installed)
     after = brew_inventory()
     plan = plan_from(data, sel, approved, after)
-    run_configuration(plan, after)
-    identity_step(plan, identity)
+    failed = run_configuration(plan, after)
+    if "git" in failed:
+        print("Skipping Git identity setup: the Git configuration was not applied.")
+        identity_failed = False
+    else:
+        identity_failed = identity_step(plan, identity)
     macos_step(plan, sel, macos)
+    if failed or identity_failed:
+        if failed:
+            print(not_applied(failed), file=sys.stderr)
+        print("==> Finished with problems; fix the items above and rerun make setup.", file=sys.stderr)
+        return 1
     print("==> Done. Reapply any time with make setup; add tools with make setup ADD='aws mobile'; check with make verify.")
+    return 0
 
 
 def approval():
@@ -1080,13 +1136,23 @@ def configure(data, environ):
         print(f"  {name:10} {config_status(name)}  - {table[name]['description']}")
     for note in plan["config_notes"]:
         print("  Not applied:", note)
-    run_configuration(plan, installed)
+    failed = run_configuration(plan, installed)
+    if failed:
+        raise ValueError(not_applied(failed))
+
+
+def macos_action(data, environ, preview):
+    """make macos / macos-plan: the saved selection (machine, profiles, MACOS_SKIP), then variables given now."""
+    sel, _ = build_selection(data, environ)
+    result = subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), *(["--plan"] if preview else [])],
+                            env=selection_env(sel))
+    return result.returncode
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("profiles", "plan", "install", "configure", "setup", "verify",
-                                           "check-profile", "update", "dock-selection"))
+                                           "check-profile", "update", "dock-selection", "macos", "macos-plan"))
     args = parser.parse_args()
     data = catalogue()
     if args.action == "profiles":
@@ -1100,12 +1166,13 @@ def main():
         print("Developer profile: Neovim, curated Zsh and developer tools; add Seyal (personal Macs) with TOOLS=seyal.")
         print("SKIP='atuin flutter' omits selected modules or top-level packages; never uninstalls.")
         print(f"Remembered selection: {selection_path()} (make setup writes it; ADD=, FRESH=1 and none adjust it).")
-        print("Choose machine policy PROFILE=personal|work; lists are space separated.")
+        print("Choose machine policy PROFILE=personal|work (PROFILE=minimal: the small utility host); lists are space separated.")
         return 0
     try:
         if args.action == "setup":
-            setup(data, os.environ)
-            return 0
+            return setup(data, os.environ) or 0
+        if args.action in ("macos", "macos-plan"):
+            return macos_action(data, os.environ, args.action == "macos-plan")
         if args.action == "configure":
             configure(data, os.environ)
             return 0
@@ -1144,8 +1211,11 @@ def main():
             print("Package inventory passed; not a functional verification.")
             print("Next: make verify, then docs/install.md#functional-verification")
         return 0
-    except KeyboardInterrupt:
-        print("\nCancelled; nothing changed.", file=sys.stderr)
+    except (KeyboardInterrupt, EOFError):
+        if INSTALLING:
+            print("\nCancelled; installation may be incomplete. Re-run make setup to finish.", file=sys.stderr)
+        else:
+            print("\nCancelled; nothing changed.", file=sys.stderr)
         return 130
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Profile setup: {error}", file=sys.stderr)

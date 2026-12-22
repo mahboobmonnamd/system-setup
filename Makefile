@@ -1,10 +1,11 @@
 # Workstation entry points: `make help`; the optional guest and AI tools: `make help-guest`.
 
-# Dotfile packages linked by `make stow`. ssh and finicky are opt-in:
-#   make stow PACKAGES="ssh finicky"
+# Dotfile packages linked by `make stow`. ssh (a curated ~/.ssh/config) and finicky are opt-in:
+#   make stow PACKAGES="ssh finicky"   or   make configure CONFIGS=ssh
+# Git identity setup (scripts/git_setup.sh) links ssh itself once it has created the matching key.
 PACKAGES ?= zsh git nvim starship atuin lazygit
 
-# The machine policy: work or personal.
+# The machine policy: work or personal (minimal: the small utility-host profile on personal rules).
 PROFILE ?=
 # Workload selection is distinct from the personal/work machine policy.
 # Empty means "use the remembered selection, then the default" (scripts/profiles.py).
@@ -32,7 +33,7 @@ help:
 	@echo "                 CONFIGS=lazygit adds one; SKIP=config:nvim excludes one"
 	@echo "make verify      packages, configuration links and Git identity (read-only)"
 	@echo "make profiles    list profiles, foundation, tool categories and configurations"
-	@echo "                 PROFILE=personal|work PROFILES='web backend' TOOLS='aws containers'"
+	@echo "                 PROFILE=personal|work|minimal PROFILES='web backend' TOOLS='aws containers'"
 	@echo "                 SKIP='atuin macos' (omit; nothing is uninstalled; 'none' clears a saved list)"
 	@echo "make check-profile  package inventory only (read-only)"
 	@echo "make update       upgrade the selected packages (review first); all of Homebrew without a saved selection"
@@ -47,8 +48,8 @@ help:
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal cheat sheets (GitHub Pages)"
 	@echo "make cheatsheet   one-page shortcut sheet in the terminal (offline; printable on the site)"
-	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
-	@echo "make macos        back up and apply selected user preferences — run yourself"
+	@echo "make macos-plan   preview curated macOS user preferences for the saved selection (read-only)"
+	@echo "make macos        back up and apply them (setup applies them only the first time) — run yourself"
 	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
 	@echo "make touchid      enable Touch ID for sudo — run yourself"
 	@echo ""
@@ -86,11 +87,9 @@ unstow:
 bootstrap:
 	/bin/bash -p scripts/bootstrap.sh
 
-macos-plan:
-	bash scripts/macos.sh --plan
-
-macos:
-	bash scripts/macos.sh
+# Uses the saved selection (machine, profiles, MACOS_SKIP); variables given now take precedence.
+macos macos-plan:
+	@python3 -B scripts/profiles.py $@
 
 touchid:
 	bash scripts/touchid_sudo.sh

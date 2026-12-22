@@ -77,20 +77,26 @@ developer profiles (Web, Backend, Mobile and so on), optional individual tools
 whether to apply the previewed macOS preferences (a separate confirmation). It
 ends with one summary and asks before installing anything. What each choice
 installs is listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
-Personal includes Brave, Bitwarden and the developer foundation; Work
-omits the apps and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
-Lima, UTM, Claude Code and Codex are optional tools. Mise and curated Zsh are
+Personal includes Brave, Bitwarden, Google Chrome, Discord, Google Drive,
+Claude Code and Codex with the developer foundation (untick any); Work includes none
+of the apps or AI agents without your employer's approval; Minimal is only Git, Stow,
+jq and ripgrep (`PROFILE=minimal` in automation). Lima, UTM, Seyal and the other
+extra tools are optional. Mise and curated Zsh are
 always included. Other foundation parts can be changed under "advanced"; exclude
 them in automation with `SKIP='macos'`, and one configuration with
 `SKIP=config:NAME` (`CONFIGS=installed` links what is already installed). Homebrew and GNU Stow are installed automatically.
-`PROFILES=minimal` stays small: Git, Stow, jq, ripgrep and the Git/SSH
+`PROFILE=minimal` (or `PROFILES=minimal`) stays small: Git, Stow, jq, ripgrep and the Git
 configuration, with no GUI applications or runtimes.
 
 Order of application: Homebrew prerequisites, packages, runtimes, Stow
 configuration (Git before the configurations that depend on it), fzf-git, an
 offer to set up your Git identity, SSH key and signing, then the macOS
-preview, which is applied by default (`MACOS_APPLY=0` leaves it unchanged). Existing files are never replaced.
-A conflict stops that package and the ones that need it, and is listed. Keep
+preview. Setup applies the macOS preferences automatically only the first time (a
+`preferences-applied` marker is then written under `${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos/`);
+later runs ask with No as the default and, with `YES=1`, skip them unless `MACOS_APPLY=1`;
+`MACOS_APPLY=0` always skips. `make macos` always applies. Existing files are never replaced.
+The curated `~/.ssh/config` is opt-in (`CONFIGS=ssh`) or linked by the Git identity step.
+A conflict stops that package and the ones that need it and is listed in the summary; identity and macOS steps still run, and setup then exits non-zero. Keep
 local Git settings in `~/.gitconfig.local`; it is included last. Zsh
 configuration and fzf-git apply only when Zsh is the account's login shell;
 nothing changes the login shell.
@@ -107,7 +113,7 @@ line override the remembered values:
 | `make plan` | Read-only plan: packages, configuration status, macOS preview |
 | `make setup` | Interactive; reapplication is safe and idempotent |
 | `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. Profiles are presets: `ADD`, `TOOLS` and the interactive menu add tools to them and `SKIP` removes. |
-| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; macOS preferences are applied unless `MACOS_APPLY=0` |
+| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; macOS preferences are applied on the first setup only (`MACOS_APPLY=0` skips, `=1` forces) |
 | `make install` | Packages and runtimes only |
 | `make configure CONFIGS=starship` | Configure just that installed tool: no install plan, no unrelated checks; a missing tool is an error, never an install. `CONFIGS=installed` covers every installed tool; `SKIP=config:nvim` excludes one |
 | `make configure` | Apply the configuration the remembered selection resolves to |
@@ -209,7 +215,7 @@ The setup preview lists proposed commands. The terminal prints every successful
 actual preference write/deletion and directory action after apply, plus effective
 settings, preserved groups and the backup location. On failure it reports
 partial progress. Reapplying a value may not change an existing preference.
-Users do not need to choose options to get this curated setup. Repeat identical
+`make macos` and `make macos-plan` use the saved selection (machine, profiles, `MACOS_SKIP`); variables given on the command line override it. Users do not need to choose options to get this curated setup. Repeat identical
 options with plan and apply if customization is needed:
 
 | Option | Effect |
@@ -296,7 +302,7 @@ remain manual: ordinary user preference backups do not qualify their recovery.
 
 ### First launch checklist
 
-Only check applications actually selected; the Personal setup installs Brave and Bitwarden, and the rest below, including Seyal, are optional tools.
+Only check applications actually selected; the Personal setup installs Brave, Bitwarden, Google Chrome, Discord, Google Drive, Claude Code and Codex, and the rest below, including Seyal, are optional tools.
 
 - [ ] Seyal: open from Applications and verify the local terminal starts. Use `devctl shell` to enter Lima; Herdr is installed in the Linux guest.
 - [ ] OrbStack (container engine tool, personal): complete initial setup and verify Docker access.
@@ -325,7 +331,7 @@ make verify
 ./scripts/git_setup.sh personal
 ```
 
-`make setup` offers this step. The script links the managed Git and SSH configuration through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; choose a passphrase when creating a key. Register the displayed **public** key at https://github.com/settings/ssh/new as both an Authentication and Signing key. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, move it to `~/.gitconfig.local`. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+`make setup` offers this step. The script links the managed Git configuration, and the curated SSH config (an existing `~/.ssh/config` of yours is kept and left unlinked), through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; a new key is labelled with the email; choose a passphrase when creating it. If the GitHub CLI is signed in (`gh auth login`), the script names the account and offers to add the **public** key as both an Authentication and a Signing key (default yes for personal, no for work). Otherwise it copies the key and opens https://github.com/settings/ssh/new: add it there as both kinds. If you keep your own `~/.ssh/config`, the work profile prints the `Host github.com-work` entry to add to it; until then `make verify` reports the work identity as not effective. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, move it to `~/.gitconfig.local`. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
 
 ```sh
 git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git

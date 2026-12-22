@@ -168,7 +168,8 @@ jobs:
           make setup YES=1 PROFILE=personal PROFILES=minimal
           for tool in git jq rg stow; do command -v "$tool"; done
           test -L "$HOME/.gitconfig"
-          test -L "$HOME/.ssh/config"
+          # The curated SSH config is opt-in: identity setup links it below.
+          test ! -e "$HOME/.ssh/config"
           test ! -e "$HOME/.config/zsh"
           test ! -d /Applications/Seyal.app
           test -f "$XDG_CONFIG_HOME/system-setup/selection.json"
@@ -179,8 +180,10 @@ jobs:
           # No identity yet: verification is incomplete, which is not success.
           status=0; make verify || status=$?
           test "$status" = 2
+          mkdir -p -m 700 "$HOME/.ssh"   # setup no longer links SSH config, so ~/.ssh may not exist yet
           ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519_personal"
           printf 'CI User\nci@example.com\ny\n' | bash scripts/git_setup.sh personal
+          test -L "$HOME/.ssh/config"
           make verify
           rm -f stow/git/.config/git/identity-*.gitconfig stow/git/.config/git/allowed_signers
       - name: One tool without its bundle, remembered selections and removed options

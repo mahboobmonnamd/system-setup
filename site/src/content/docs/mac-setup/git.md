@@ -11,7 +11,7 @@ sidebar:
 ./scripts/git_setup.sh personal
 ```
 
-`make setup` offers this at the end. The script links the managed Git and SSH configuration through GNU Stow (included even in the minimal profile; delta, Neovim and other tools are not needed), creates or reuses the key, and loads it into Apple Keychain. Use the work profile instead for your approved work account. Enter your name and email; choose a passphrase when creating a key. Register the displayed **public** key as both an Authentication and Signing key in [GitHub SSH settings](https://github.com/settings/ssh/new). Never upload the private key. After registering it, run the printed `ssh -T` verification command.
+`make setup` offers this at the end. The script links the managed Git configuration and the curated SSH config (an existing `~/.ssh/config` is kept, not replaced) through GNU Stow (included even in the minimal profile; delta, Neovim and other tools are not needed), creates or reuses the key, and loads it into Apple Keychain. Use the work profile instead for your approved work account. Enter your name and email; choose a passphrase when creating a key. Register the displayed **public** key as both an Authentication and Signing key in [GitHub SSH settings](https://github.com/settings/ssh/new). Never upload the private key. After registering it, run the printed `ssh -T` verification command.
 
 It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If you already have `~/.gitconfig`, setup stops without replacing it: move it to `~/.gitconfig.local`, which the managed config includes last.
 

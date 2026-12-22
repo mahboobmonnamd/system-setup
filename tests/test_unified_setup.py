@@ -36,7 +36,7 @@ class Home(unittest.TestCase):
         self.addCleanup(patcher.stop)
         os.environ["PLAIN_PROMPTS"] = "1"  # never open curses, even when the test run has a terminal
         for name in ("PROFILE", "PROFILES", "SKIP", "CONFIGS", "ADD", "FRESH", "YES",
-                     "TOOLS", "CAPABILITIES", "MACOS_SKIP", "MACOS_APPLY", "WORK_APPROVED"):
+                     "TOOLS", "CAPABILITIES", "MACOS_SKIP", "MACOS_APPLY", "WORK_APPROVED", "XDG_STATE_HOME"):
             os.environ.pop(name, None)
 
 
@@ -57,7 +57,7 @@ class CatalogueTests(unittest.TestCase):
             self.assertLessEqual(set(profiles.requires(entry)) - {"brew:stow"}, known, name)
             self.assertLessEqual(set(entry.get("needs", [])), set(self.data["configs"]), name)
             self.assertLessEqual(set(entry.get("modules", [])), set(self.data["modules"]), name)
-            self.assertTrue(entry.get("modules") or entry.get("tools"), name)
+            self.assertTrue(entry.get("modules") or entry.get("tools") or name == "ssh", name)  # ssh is opt-in
 
     def test_every_module_is_reachable_by_a_category_or_profile(self):
         listed = {name for items in self.data["categories"].values() for name in items}
@@ -88,10 +88,11 @@ class CatalogueTests(unittest.TestCase):
 
 
 class ResolutionTests(unittest.TestCase):
-    def test_minimal_is_small_but_has_working_git_and_ssh_configuration(self):
+    def test_minimal_is_small_but_has_working_git_configuration_and_ssh_is_opt_in(self):
         result = plan("minimal")
         self.assertEqual(set(result["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow"})
-        self.assertEqual(result["configs"], ["git", "ssh"])
+        self.assertEqual(result["configs"], ["git"])
+        self.assertEqual(plan("minimal", configs="ssh")["configs"], ["git", "ssh"])
         self.assertFalse(result["macos"])
         self.assertEqual(result["runtimes"], [])
 
@@ -101,7 +102,7 @@ class ResolutionTests(unittest.TestCase):
         self.assertNotIn(profiles.SEYAL, personal["packages"])
         self.assertIn(profiles.SEYAL, plan(tools="seyal")["packages"])
         self.assertTrue(personal["macos"])
-        self.assertEqual(personal["configs"][:3], ["git", "ssh", "git-delta"])
+        self.assertEqual(personal["configs"][:2], ["git", "git-delta"])
         work = plan(machine="work")
         self.assertNotIn(profiles.SEYAL, work["packages"])
         self.assertIn("zsh", work["configs"])
@@ -124,20 +125,20 @@ class ResolutionTests(unittest.TestCase):
 
     def test_minimal_ignores_installed_tools_unless_detection_is_requested(self):
         installed = {"brew:stow", "brew:lazygit", "brew:git-delta", "brew:starship"}
-        self.assertEqual(plan("minimal", installed=installed)["configs"], ["git", "ssh"])
+        self.assertEqual(plan("minimal", installed=installed)["configs"], ["git"])
         detected = plan("minimal", installed=installed, detect=True)
-        self.assertEqual(detected["configs"], ["git", "ssh", "git-delta", "starship", "lazygit"])
+        self.assertEqual(detected["configs"], ["git", "git-delta", "starship", "lazygit"])
         self.assertNotIn("brew:lazygit", detected["packages"])
         self.assertEqual(plan("minimal", installed=installed, detect=True, skip="config:starship")["configs"],
-                         ["git", "ssh", "git-delta", "lazygit"])
+                         ["git", "git-delta", "lazygit"])
 
     def test_tool_exclusions_beat_installed_tool_detection(self):
         installed = {"brew:stow", "brew:atuin", "brew:starship", "brew:lazygit", "brew:git-delta"}
         result = plan("minimal", installed=installed, detect=True, skip="atuin")
-        self.assertEqual(result["configs"], ["git", "ssh", "git-delta", "starship", "lazygit"])
+        self.assertEqual(result["configs"], ["git", "git-delta", "starship", "lazygit"])
         # Excluding a tool a configuration needs excludes that configuration too.
         result = plan("minimal", installed=installed, detect=True, skip="git-delta")
-        self.assertEqual(result["configs"], ["git", "ssh", "starship", "atuin"])
+        self.assertEqual(result["configs"], ["git", "starship", "atuin"])
         # The same holds when the tool is already installed and the selection plans it.
         self.assertNotIn("atuin", plan("developer", installed=installed, skip="atuin")["configs"])
 
@@ -152,7 +153,7 @@ class ResolutionTests(unittest.TestCase):
 
     def test_explicit_configuration_adds_its_dependencies(self):
         result = plan("minimal", configs="lazygit")
-        self.assertEqual(result["configs"], ["git", "ssh", "git-delta", "lazygit"])
+        self.assertEqual(result["configs"], ["git", "git-delta", "lazygit"])
         self.assertTrue({"brew:lazygit", "brew:git-delta"} <= set(result["packages"]))
 
     def test_configuration_conflicts_in_selection_are_refused(self):
@@ -166,7 +167,7 @@ class ResolutionTests(unittest.TestCase):
             self.assertTrue(plan("minimal", capability, machine="work")["blockers"], capability)
             self.assertFalse(plan("minimal", capability, machine="work", approved=True)["blockers"], capability)
             self.assertFalse(plan("minimal", capability)["blockers"], capability)
-        self.assertEqual(plan("minimal", "finicky")["configs"], ["git", "ssh", "finicky"])
+        self.assertEqual(plan("minimal", "finicky")["configs"], ["git", "finicky"])
 
     def test_macos_floor_blocks_an_unsupported_system(self):
         with patch.object(profiles, "native_mac", return_value=True), \
@@ -265,12 +266,8 @@ class ConfigurationRunTests(Home):
         result["configs"] = names
         with patch.object(profiles, "stow_bin", return_value="/x/stow"), \
                 patch.object(profiles.subprocess, "run", fake):
-            try:
-                profiles.run_configuration(result, None)
-                error = None
-            except ValueError as raised:
-                error = str(raised)
-        return calls, error
+            failed = profiles.run_configuration(result, None)
+        return calls, profiles.not_applied(failed) if failed else None
 
     def test_dependencies_first_and_one_conflict_does_not_block_unrelated_packages(self):
         calls, error = self.run_config(["git", "ssh", "git-delta", "zsh"], failing=("git",))
@@ -278,6 +275,20 @@ class ConfigurationRunTests(Home):
         self.assertIn("git-delta", error)
         self.assertNotIn("zsh", error)
         self.assertIn("install_fzf_git.sh", calls[-1])
+
+    def test_fzf_git_failure_is_reported_at_the_end(self):
+        calls, error = self.run_config(["zsh"], failing=())
+        self.assertIsNone(error)
+        def fake(cmd, **kwargs):
+            return MagicMock(returncode=1 if "install_fzf_git.sh" in cmd[-1] else 0)
+        result = plan("developer")
+        result["configs"] = ["zsh"]
+        with patch.object(profiles, "stow_bin", return_value="/x/stow"), patch.object(profiles.subprocess, "run", fake):
+            failed = profiles.run_configuration(result, None)
+        self.assertEqual(failed, ["fzf-git"])
+        message = profiles.not_applied(failed)
+        self.assertIn("fzf-git", message)
+        self.assertNotIn("Move aside", message)
 
     def test_requires_stow_and_installed_prerequisites(self):
         result = plan("minimal", configs="lazygit")
@@ -311,8 +322,12 @@ class SetupFlowTests(Home):
         super().setUp()
         self.order = []
         self.data = profiles.catalogue()
+        self.config_failed = []
+        self.identity_failed = False
+        results = {"run_configuration": lambda: self.config_failed, "identity_step": lambda: self.identity_failed}
         for name in ("install", "run_configuration", "identity_step", "macos_step"):
-            patcher = patch.object(profiles, name, side_effect=lambda *a, _n=name, **k: self.order.append(_n))
+            patcher = patch.object(profiles, name, side_effect=lambda *a, _n=name, **k: (
+                self.order.append(_n), results.get(_n, lambda: None)())[1])
             patcher.start()
             self.addCleanup(patcher.stop)
         for name, value in (("brew_inventory", None), ("describe", ([], [])), ("identity_consent", False),
@@ -473,6 +488,36 @@ class SetupFlowTests(Home):
         self.assertEqual(self.order, [])
         self.assertFalse(profiles.selection_path().exists())
 
+    def run_setup(self):
+        env = {"YES": "1", "PROFILE": "personal", "PROFILES": "backend"}
+        with patch.dict(os.environ, env):
+            return profiles.setup(self.data, os.environ)
+
+    def test_a_configuration_conflict_does_not_skip_identity_or_macos_but_fails_at_the_end(self):
+        self.config_failed = ["zsh"]
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = self.run_setup()
+        self.assertEqual(code, 1)
+        self.assertEqual(self.order[-3:], ["run_configuration", "identity_step", "macos_step"])
+        self.assertIn("Not applied: zsh", err.getvalue())
+
+    def test_a_failed_git_configuration_skips_only_the_identity_step(self):
+        self.config_failed = ["git"]
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.run_setup(), 1)
+        self.assertNotIn("identity_step", self.order)
+        self.assertEqual(self.order[-1], "macos_step")
+
+    def test_a_failed_identity_step_still_reaches_macos_and_fails_at_the_end(self):
+        self.identity_failed = True
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.run_setup(), 1)
+        self.assertEqual(self.order[-1], "macos_step")
+
+    def test_clean_run_succeeds(self):
+        self.assertEqual(self.run_setup(), 0)
+
 
 class RemovedOptionTests(Home):
     data = profiles.catalogue()
@@ -603,6 +648,48 @@ class MacosConsentTests(Home):
             self.assertEqual(runs, [])
 
 
+class MacosFirstApplyTests(Home):
+    def consent(self, interactive, marker, answer="", **env):
+        if marker:
+            profiles.macos_marker().parent.mkdir(parents=True, exist_ok=True)
+            profiles.macos_marker().touch()
+        sel = {**profiles.DEFAULTS, "machine": "personal"}
+        shown = []
+        with patch.object(profiles, "native_mac", return_value=True), \
+                patch.object(profiles.subprocess, "run", return_value=MagicMock(returncode=0)), \
+                patch.dict(os.environ, env), \
+                patch("builtins.input", lambda prompt="": shown.append(prompt) or answer):
+            return profiles.macos_consent(plan(), sel, interactive), shown
+
+    def test_first_setup_applies_by_default(self):
+        self.assertTrue(self.consent(False, marker=False)[0])
+        self.assertFalse(self.consent(False, marker=False, MACOS_APPLY="0")[0])
+
+    def test_first_interactive_question_defaults_to_yes(self):
+        result, shown = self.consent(True, marker=False)
+        self.assertTrue(result)
+        self.assertIn("(Y/n)", shown[0])
+
+    def test_rerun_does_not_reapply_unless_asked(self):
+        self.assertFalse(self.consent(False, marker=True)[0])
+        self.assertFalse(self.consent(False, marker=True, MACOS_APPLY="0")[0])
+        self.assertTrue(self.consent(False, marker=True, MACOS_APPLY="1")[0])
+        result, shown = self.consent(True, marker=True)
+        self.assertFalse(result)
+        self.assertIn("(y/N)", shown[0])
+        self.assertTrue(self.consent(True, marker=True, answer="y")[0])
+
+    def test_earlier_apply_backup_counts_as_applied(self):
+        # Macs set up before the marker existed have a preferences.* backup from that apply.
+        (profiles.macos_marker().parent / "preferences.abc12345").mkdir(parents=True)
+        self.assertFalse(self.consent(False, marker=False)[0])
+
+    def test_marker_lives_in_the_macos_state_directory(self):
+        self.assertEqual(profiles.macos_marker(), self.home / ".local/state/system-setup/macos/preferences-applied")
+        with patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / "state")}):
+            self.assertEqual(profiles.macos_marker(), self.home / "state/system-setup/macos/preferences-applied")
+
+
 class UpdateTests(Home):
     def run_update(self, outdated, installed, **env):
         calls = []
@@ -702,7 +789,7 @@ class TargetedConfigureTests(Home):
                 patch.object(profiles, "config_status", return_value="will link"), \
                 patch.object(profiles, "run_configuration", lambda plan, inv: applied.append(plan)):
             profiles.configure(self.data, {"PROFILES": "minimal"})
-        self.assertEqual(applied[0]["configs"], ["git", "ssh"])
+        self.assertEqual(applied[0]["configs"], ["git"])
 
 
 class UpdateSelectionTests(Home):
@@ -759,6 +846,125 @@ class VerifyOutcomeTests(Home):
         env = profiles.git_setup_env(plan("minimal", skip="config:ssh"))
         self.assertEqual(env["GIT_SETUP_CONFIGS"], "git")
         self.assertEqual(profiles.git_setup_env(plan("minimal", skip="git-ssh"))["GIT_SETUP_CONFIGS"], "")
+
+
+class IdentityEnvironmentTests(Home):
+    def test_git_setup_finds_homebrew_tools_on_a_fresh_mac(self):
+        with patch.dict(os.environ, {"PATH": "/usr/bin:/bin"}):
+            env = profiles.git_setup_env(plan("minimal"))
+        self.assertEqual(env["PATH"].split(":")[0], str(profiles.BREW.parent))
+
+    def test_the_curated_ssh_config_is_linked_only_by_identity_setup(self):
+        self.assertEqual(profiles.git_setup_env(plan("minimal"))["GIT_SETUP_CONFIGS"], "git")
+        self.assertEqual(profiles.git_setup_env(plan("minimal"), link_ssh=True)["GIT_SETUP_CONFIGS"], "git ssh")
+        excluded = plan("minimal", skip="config:ssh")
+        self.assertEqual(profiles.git_setup_env(excluded, link_ssh=True)["GIT_SETUP_CONFIGS"], "git")
+
+    def test_failed_identity_setup_is_reported_not_raised(self):
+        with patch.object(profiles, "git_check", return_value=3), \
+                patch.object(profiles.subprocess, "run", return_value=MagicMock(returncode=1)) as run:
+            self.assertTrue(profiles.identity_step(plan("minimal"), True))
+        self.assertEqual(run.call_args.kwargs["env"]["GIT_SETUP_CONFIGS"], "git ssh")
+
+
+class SummaryConflictTests(Home):
+    def test_summary_shows_configuration_conflicts(self):
+        out = io.StringIO()
+        with patch.object(profiles, "config_status",
+                          side_effect=lambda n: "CONFLICT, nothing will be replaced: ~/.gitconfig" if n == "git" else "will link"), \
+                contextlib.redirect_stdout(out):
+            profiles.summary(profiles.catalogue(), plan("developer"), False, False, [])
+        self.assertIn("CONFLICT: git: nothing will be replaced", out.getvalue())
+        self.assertNotIn("CONFLICT: zsh", out.getvalue())
+
+
+class MinimalMachineTests(Home):
+    data = profiles.catalogue()
+
+    def test_profile_minimal_is_the_minimal_machine(self):
+        sel, _ = profiles.build_selection(self.data, {"PROFILE": "minimal"})
+        self.assertEqual((sel["machine"], sel["profiles"]), ("personal", ["minimal"]))
+        resolved = profiles.plan_from(self.data, sel)
+        self.assertEqual(set(resolved["packages"]), {"brew:git", "brew:jq", "brew:ripgrep", "brew:stow"})
+        with self.assertRaisesRegex(ValueError, "cannot be combined"):
+            profiles.build_selection(self.data, {"PROFILE": "minimal", "PROFILES": "web"})
+
+    def test_make_plan_accepts_profile_minimal(self):
+        result = subprocess.run(["make", "plan", "PROFILE=minimal"], cwd=ROOT, env=os.environ, capture_output=True,
+                                text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Profiles: minimal", result.stdout)
+        self.assertNotIn("brew:mise", result.stdout)
+
+
+class CancelTests(Home):
+    def main(self, error):
+        err = io.StringIO()
+        with patch.object(profiles, "setup", side_effect=error), \
+                patch.object(profiles.sys, "argv", ["profiles.py", "setup"]), contextlib.redirect_stderr(err):
+            return profiles.main(), err.getvalue()
+
+    def test_ctrl_d_and_ctrl_c_cancel_cleanly(self):
+        for error in (EOFError, KeyboardInterrupt):
+            code, text = self.main(error)
+            self.assertEqual(code, 130)
+            self.assertIn("nothing changed", text)
+
+    def test_cancel_after_installation_started_says_it_may_be_incomplete(self):
+        with patch.object(profiles, "INSTALLING", [True]):
+            code, text = self.main(KeyboardInterrupt)
+        self.assertEqual(code, 130)
+        self.assertIn("installation may be incomplete. Re-run make setup", text)
+        self.assertNotIn("nothing changed", text)
+
+    def test_install_marks_that_installation_began(self):
+        calls = []
+        with patch.object(profiles, "INSTALLING", []) as started, \
+                patch.object(profiles, "native_mac", return_value=True), patch.object(profiles.os, "geteuid", return_value=501), \
+                patch.object(profiles, "brew_config_blockers", return_value=[]), \
+                patch.object(profiles.os, "access", return_value=True), \
+                patch.object(profiles.subprocess, "run", side_effect=lambda *a, **k: calls.append(a) or (_ for _ in ()).throw(KeyboardInterrupt)):
+            with self.assertRaises(KeyboardInterrupt):
+                profiles.install(plan("minimal"), set())
+        self.assertEqual(started, [True])
+
+
+class MacosTargetTests(Home):
+    data = profiles.catalogue()
+
+    def run_macos(self, preview=True, **env):
+        with patch.object(profiles.subprocess, "run", return_value=MagicMock(returncode=0)) as run, \
+                patch.dict(os.environ, env):
+            code = profiles.macos_action(self.data, os.environ, preview)
+        return code, run.call_args.args[0], run.call_args.kwargs["env"]
+
+    def test_saved_selection_is_used(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "work", "profiles": ["backend"],
+                                 "macos_skip": ["dock", "text"]})
+        code, cmd, env = self.run_macos()
+        self.assertEqual(cmd[1:], [str(ROOT / "scripts/macos.sh"), "--plan"])
+        self.assertEqual((env["PROFILE"], env["PROFILES"], env["MACOS_SKIP"]), ("work", "backend", "dock text"))
+        self.assertEqual(self.run_macos(preview=False)[1][1:], [str(ROOT / "scripts/macos.sh")])
+        self.assertEqual(self.run_macos(MACOS_SKIP="finder")[2]["MACOS_SKIP"], "finder")
+
+    def test_without_a_saved_selection_the_defaults_are_unchanged(self):
+        env = self.run_macos()[2]
+        self.assertIn(env["PROFILE"], ("", "personal"))
+        self.assertEqual((env["PROFILES"], env["MACOS_SKIP"]), ("developer", ""))
+
+    def test_work_mac_gets_no_curated_dock_through_make(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "work"})
+        result = subprocess.run(["make", "macos-plan"], cwd=ROOT, env=os.environ, capture_output=True,
+                                text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Dock pins: preserved", result.stdout)
+        self.assertNotIn("persistent-apps", result.stdout)
+        self.assertFalse((self.home / ".local/state").exists())  # a preview never writes the first-apply marker
+        personal = subprocess.run(["make", "macos-plan", "PROFILE=personal"], cwd=ROOT, env=os.environ,
+                                  capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(personal.returncode, 0, personal.stderr)
+        if Path("/System/Applications").is_dir():  # pins need installed apps; Linux CI has none
+            self.assertIn("Dock pins: curated installed apps", personal.stdout)
 
 
 class MakeInterfaceTests(Home):

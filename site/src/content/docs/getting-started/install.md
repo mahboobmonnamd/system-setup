@@ -39,8 +39,8 @@ make setup
 
 1. **Machine:** Personal, Work or Minimal.
 2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more; combine as many as you like.
-3. **Extra tools:** optional, pick several (for example Claude Code, Codex, Lima, VS Code).
-4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
+3. **Tools:** your machine and profiles are already ticked (a Personal Mac includes Claude Code and Codex); add or remove any, such as Lima or VS Code.
+4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately; applied automatically only the first time).
 
 It then shows one summary and installs nothing until you confirm. On a Work Mac it asks whether
 your employer has approved anything that needs approval. What each choice includes is listed in

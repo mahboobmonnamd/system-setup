@@ -26,7 +26,7 @@ class GitSetupTests(unittest.TestCase):
             "ssh-add": 'echo "$*" >> "$SSH_ADD_LOG"',
             "pbcopy": "cat >/dev/null",
             "stow": 'echo "$*" >> "$STOW_LOG"; for a in "$@"; do case "$a" in '
-                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig"; '
+                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig" || exit 1; '
                     'for f in common.gitconfig ignore template; do ln -s "$REPO_ROOT/stow/git/.config/git/$f" "$HOME/.config/git/$f"; done ;; '
                     'ssh) mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config" ;; esac; done',
         }
@@ -66,8 +66,6 @@ class GitSetupTests(unittest.TestCase):
 
     def test_setup_links_managed_ssh_config_with_stow(self):
         self.install_existing_personal_key()
-        original_config = self.home / ".ssh/config"
-        original_config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
 
         result = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -75,13 +73,26 @@ class GitSetupTests(unittest.TestCase):
         config = self.home / ".ssh/config"
         self.assertTrue(config.is_symlink())
         self.assertIn("IdentityFile ~/.ssh/id_ed25519_personal", config.read_text())
-        backups = list((self.home / ".ssh").glob("config.pre-stow.*"))
-        self.assertEqual(len(backups), 1)
-        self.assertIn("Host local-machine", backups[0].read_text())
+        self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
         self.assertIn("--apple-use-keychain", self.ssh_add_log.read_text())
         self.assertTrue((self.home / ".ssh/config.local").exists())
         self.assertIn("ssh -T git@github.com", result.stdout + result.stderr)
-        self.assertIn("--restow git ssh", (Path(self.env["STOW_LOG"])).read_text())
+        log = Path(self.env["STOW_LOG"]).read_text()
+        self.assertIn("--restow git", log)
+        self.assertIn("--restow ssh", log)
+
+    def test_existing_ssh_config_is_kept_and_identity_setup_still_completes(self):
+        self.install_existing_personal_key()
+        config = self.home / ".ssh/config"
+        config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
+
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(config.is_symlink())
+        self.assertIn("Host local-machine", config.read_text())
+        self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
+        self.assertIn("Your ~/.ssh/config is kept", result.stderr)
+        self.assertTrue((self.home / ".config/git/identity-personal.gitconfig").exists())
 
     def test_minimal_setup_activates_git_identity_without_developer_tools(self):
         self.install_existing_personal_key()
@@ -120,13 +131,23 @@ class GitSetupTests(unittest.TestCase):
         self.assertIn("allowed_signers", self.check().stderr)
         self.assertEqual(self.check().returncode, 1)
         signers.write_text(original)
+        # A curated SSH config that no longer selects the key is reported.
+        stow_config = ROOT / "stow/ssh/.ssh/config"
+        broken_copy = self.home / "broken-ssh-config"
+        broken_copy.write_text(stow_config.read_text().replace("id_ed25519_personal", "other"))
+        fake_repo = self.home / "repo/stow/ssh/.ssh"
+        fake_repo.mkdir(parents=True)
+        (fake_repo / "config").write_text(broken_copy.read_text())
         ssh_config = self.home / ".ssh/config"
         ssh_config.unlink()
-        ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
+        ssh_config.symlink_to(fake_repo / "config")
         broken = self.check()
         self.assertEqual(broken.returncode, 1)
         self.assertIn("SSH config does not select", broken.stderr)
-        # An excluded SSH configuration is not demanded.
+        # Your own SSH config: personal repos still select the key through core.sshCommand.
+        ssh_config.unlink()
+        ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
+        self.assertEqual(self.check().returncode, 0)
         self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_clean_home_without_ssh_directory_generates_the_key(self):
@@ -141,6 +162,80 @@ class GitSetupTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(oct((self.home / ".ssh").stat().st_mode & 0o777), "0o700")
         self.assertTrue((self.home / ".ssh/id_ed25519_personal.pub").exists())
+
+    def fake_gh(self, add_status=0, add_output=""):
+        gh = self.bin / "gh"
+        log = self.home.parent / "gh.log"
+        gh.write_text("#!/bin/sh\n"
+                      f'echo "$*" >> "{log}"\n'
+                      'case "$1 $2" in\n'
+                      '  "auth status") exit 0 ;;\n'
+                      '  "api user") echo octo ;;\n'
+                      f'  "ssh-key add") echo "{add_output}"; exit {add_status} ;;\n'
+                      'esac\n')
+        gh.chmod(0o700)
+        return log
+
+    def test_new_key_is_labelled_with_the_email(self):
+        keygen = self.bin / "ssh-keygen"
+        args = self.home.parent / "keygen.args"
+        keygen.write_text(f'#!/bin/sh\necho "$*" > "{args}"\n'
+                          'while [ $# -gt 0 ]; do [ "$1" = -f ] && f="$2"; shift; done\n'
+                          'echo private > "$f"; echo "ssh-ed25519 AAAATEST fixture@mac" > "$f.pub"\n')
+        keygen.chmod(0o700)
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertIn("-C mahboob@example.com", args.read_text())
+
+    def test_signed_in_gh_adds_authentication_and_signing_keys(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh()
+        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "", ""])  # Enter = default yes
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = log.read_text()
+        self.assertIn("--type authentication", calls)
+        self.assertIn("--type signing", calls)
+        self.assertIn("GitHub account octo", result.stderr)
+        self.assertIn("added to GitHub", result.stdout + result.stderr)
+
+    def test_work_key_is_not_added_to_gh_without_a_yes(self):
+        self.install_existing_personal_key("work")
+        log = self.fake_gh()
+        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("ssh-key add", log.read_text())
+        self.assertIn("settings/ssh/new", result.stdout + result.stderr)
+
+    def test_key_on_another_github_account_falls_back_to_manual_steps(self):
+        # gh succeeds for a key already on the signed-in account; "already in use" means another account.
+        self.install_existing_personal_key()
+        self.fake_gh(add_status=1, add_output="key is already in use")
+        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "y", ""])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        out = result.stdout + result.stderr
+        self.assertIn("another account may have it", out)
+        self.assertIn("settings/ssh/new", out)
+        self.assertNotIn("added to GitHub", out)
+
+    def test_work_identity_with_own_ssh_config_is_not_reported_verified(self):
+        # The github.com-work alias exists only through SSH config; keeping the user's file must not pass.
+        self.install_existing_personal_key("work")
+        (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
+        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("Host github.com-work", out)
+        self.assertNotIn("work identity verified", out)
+        self.assertTrue((self.home / ".ssh/config").is_file() and not (self.home / ".ssh/config").is_symlink())
+        check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "work"], cwd=ROOT,
+                               env={**self.env, "GIT_SETUP_CONFIGS": "git"}, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 1)
+
+    def test_personal_identity_with_own_ssh_config_verifies_consistently(self):
+        self.install_existing_personal_key()
+        (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_key_path_with_spaces_is_quoted_for_git_and_verified(self):
         self.install_existing_personal_key()
@@ -174,18 +269,16 @@ class GitSetupTests(unittest.TestCase):
 
     def test_stow_conflict_stops_before_git_identity_or_keychain_changes(self):
         self.install_existing_personal_key()
-        ssh = self.home / ".ssh"
-        ssh.mkdir(mode=0o700, exist_ok=True)
-        external = self.home.parent / "external-ssh-config"
-        external.write_text("Host keep-me\n", encoding="utf-8")
-        (ssh / "config").symlink_to(external)
+        external = self.home.parent / "external-gitconfig"
+        external.write_text("[user]\n\tname = keep-me\n", encoding="utf-8")
+        (self.home / ".gitconfig").symlink_to(external)
 
         result = self.run_setup()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("config setup failed", result.stderr)
         self.assertFalse((self.home / ".config/git/identity-personal.gitconfig").exists())
         self.assertFalse(self.ssh_add_log.exists())
-        self.assertEqual(external.read_text(), "Host keep-me\n")
+        self.assertEqual(external.read_text(), "[user]\n\tname = keep-me\n")
 
 
 if __name__ == "__main__":

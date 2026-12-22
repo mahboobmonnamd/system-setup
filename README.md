@@ -55,7 +55,7 @@ make setup
 1. **Machine:** Personal, Work or Minimal.
 2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
 3. **Extra tools:** your profiles are already ticked; add or remove several (for example Lima, VS Code, Java, AWS).
-4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
+4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately; applied automatically only on the first setup).
 
 It then shows one summary and asks before installing. What each choice includes is
 listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
@@ -77,7 +77,7 @@ make help                   # every command
 Use `make plan PROFILE=personal` to preview without applying (after the first
 `make setup` a bare `make plan` reuses your choices) and
 `make setup YES=1 PROFILE=personal PROFILES="web mobile"` for automation
-(macOS preferences are applied by default; set `MACOS_APPLY=0` to skip them). Omitted tools are never uninstalled
+(macOS preferences are applied on the first setup only; `MACOS_APPLY=0` skips, `MACOS_APPLY=1` re-applies; `make macos` always applies). Omitted tools are never uninstalled
 and no service, VM or agent is started. Zsh configuration applies only when Zsh
 is your login shell. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
