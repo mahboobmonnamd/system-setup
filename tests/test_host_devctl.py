@@ -963,11 +963,12 @@ esac
         banned = {"antigravity", "antigravity-cli", "claude-code", "codex", "cursor", "opencode",
                   "opencode-desktop", "openclaw", "warp", "terax", "chatgpt", "claude",
                   "ollama-app", "grok-build-app"}
+        allowed = {"personal": {"claude-code", "codex"}, "work": set()}  # owner's choice: Personal defaults
         for machine in ("personal", "work"):
             for name in data["profiles"]:
                 result = profiles.resolve(data, machine, [name], [], True)
                 names = {profiles.package_identity(p)[1] for p in result["packages"]}
-                self.assertFalse(names & banned, (machine, name))
+                self.assertFalse((names & banned) - allowed[machine], (machine, name))
 
     def test_work_and_personal_selections_keep_their_policies(self):
         data = profiles.catalogue()

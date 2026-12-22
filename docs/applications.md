@@ -24,13 +24,13 @@ This records what vendors' licences and terms said when read. It is not legal ad
 | Docker Desktop | Paid for many employers | Free commercially only under both 250 employees and US$10M revenue; government pays | not offered | [licence](https://docs.docker.com/subscription/desktop-license/) |
 | Tailscale | **Paid for commercial use** | Personal plan is non-commercial | not offered | [pricing](https://tailscale.com/pricing) |
 | Obsidian | Free | Commercial licence now optional. Core plugins only; a work vault belongs on employer-approved storage | optional tool | [licence](https://obsidian.md/license) |
-| Google Chrome | Free | Google terms | not offered | [enterprise](https://chromeenterprise.google/browser/download/) |
+| Google Chrome | Free | Google terms | Personal default; approval needed on a work Mac | [enterprise](https://chromeenterprise.google/browser/download/) |
 | Visual Studio Code | Free | Microsoft build licence allows commercial use; extensions differ | Visual Studio Code tool; confirm employer approval | [FAQ](https://code.visualstudio.com/docs/supporting/faq) |
 | Bitwarden | Allowed with conditions | Free or paid account, subject to terms; work secrets in a personal vault is a policy question | optional tool, approval needed | [FAQ](https://bitwarden.com/help/billing-faqs/) |
 | Loop, Finicky | Free | GPL-3.0, MIT | Optional tools; Loop and Finicky need approval on a work Mac | [Loop](https://github.com/MrKai77/Loop/blob/develop/LICENSE), [Finicky](https://github.com/johnste/finicky/blob/main/LICENSE) |
 | Brave | Apparently allowed | The terms grant a "personal, non-exclusive" licence with no non-commercial limit found, and Brave documents organisation-managed group policy and MDM deployment. No express business permission or support contract was found. The Group Policy article refused automated reading and was seen only in search excerpts | optional tool, approval needed | [terms](https://brave.com/terms-of-use/), [group policy](https://support.brave.app/hc/en-us/articles/360039248271-Group-Policy) |
-| Discord | Unclear | Licence is worded "personal"; no ban or permission found | not offered | [terms](https://discord.com/terms) |
-| Google Drive, personal account | Unclear | Keep company data in an employer-managed account | not offered | [terms](https://policies.google.com/terms) |
+| Discord | Unclear | Licence is worded "personal"; no ban or permission found | Personal default; approval needed on a work Mac | [terms](https://discord.com/terms) |
+| Google Drive, personal account | Unclear | Keep company data in an employer-managed account | Personal default; approval needed on a work Mac | [terms](https://policies.google.com/terms) |
 | Slack | Not checked | Use the employer's workspace | not offered | |
 | age, sops, restic, rclone | Free | Open source; the backup tool; not needed for work | optional tool | `brew info` |
 
@@ -47,7 +47,7 @@ The guest installs the same Claude Code and Codex binaries on either Mac; which 
 | Entries | Reason | If needed again |
 |---|---|---|
 | antigravity, antigravity-cli, opencode, opencode-desktop, openclaw, terax, warp, cursor | Overlap with Claude Code and Codex. A host agent can read everything the signed-in user can. | Run a command line agent in the guest after review. |
-| claude-code, codex (host CLIs) | Optional tools (Claude Code, Codex), never selected by default; the guest has pinned copies. | Select them after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, an optional app. |
+| claude-code, codex (host CLIs) | Personal defaults (owner's choice); approval needed on a work Mac; the guest has pinned copies. | Select them after applying the `agents/` sandbox settings. The `codex-app` desktop cask is discontinued; its replacement is the `chatgpt` cask, an optional app. |
 | beads, llmfit, github-mcp-server, ollama-app | Agent helpers and local models with no current host role. Models consume tens of GiB. | Guest, or a dedicated model host. |
 | android-studio, cocoapods, ruby, lua, liblinear, rustup, zig, cmake, ninja, pkgconf, golangci-lint | SDKs and toolchains with large caches; `mise` installs most per project. | `mise use`. Xcode from the App Store for native work. |
 | vfkit | Extra VM engine. | Colima (Work) or OrbStack (Personal) through the container engine tool. |
