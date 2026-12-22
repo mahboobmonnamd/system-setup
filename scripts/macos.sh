@@ -135,7 +135,9 @@ select_first_app() {
 select_curated_dock() {
   dock_paths=()
   select_first_app "/System/Applications/Apps.app" "/System/Applications/Launchpad.app" "/Applications/Launchpad.app"
-  select_first_app "/Applications/Safari.app" "/System/Applications/Safari.app" \
+  # Apple's own Dock path first: on macOS 27 /Applications/Safari.app is a symlink, shown as a shortcut.
+  select_first_app "/System/Cryptexes/App/System/Applications/Safari.app" \
+    "/Applications/Safari.app" "/System/Applications/Safari.app" \
     "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
   case " $dock_selection " in
     *" seyal "*) select_first_app "/Applications/Seyal.app" "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app";;
@@ -203,7 +205,8 @@ backup_domain() {
       echo "Could not back up $domain; no preference writes attempted." >&2
       return 1
     fi
-  elif grep -qi 'does not exist' "$error_file"; then
+  # macOS 26 and earlier say "does not exist"; macOS 27 says "Domain '...' not found".
+  elif grep -qiE "does not exist|Domain .* not found" "$error_file"; then
     printf '%s\n' "$domain" >> "$backup/absent-domains.txt"
   else
     echo "Could not inspect $domain; no preference writes attempted." >&2

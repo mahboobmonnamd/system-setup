@@ -174,7 +174,7 @@ class CuratedDockTests(unittest.TestCase):
                 ["bash", "-c", "set -euo pipefail\n" + block +
                  '\nselect_curated_dock\nif [[ -n ${dock_paths[0]:-} ]]; then printf "%s\\n" "${dock_paths[@]}"; fi'],
                 env={**env, "dock_selection": selected}, capture_output=True, text=True, check=True)
-            return result.stdout.replace(temp, "").splitlines()
+            return result.stdout.replace(os.path.realpath(temp), "").replace(temp, "").splitlines()
 
     def test_default_persona_pins_terminal_and_browser_not_personal_services(self):
         paths = ["/System/Applications/Apps.app", "/System/Applications/Launchpad.app",
@@ -196,6 +196,11 @@ class CuratedDockTests(unittest.TestCase):
         self.assertEqual(self.select(paths, PROFILES="mobile"), paths[1:])
         self.assertEqual(self.select(paths, TOOLS="seyal"), paths[:1])
 
+    def test_safari_uses_apples_cryptex_path_when_present(self):
+        # macOS 27: /Applications/Safari.app is a symlink; Apple's default Dock pins the cryptex path.
+        cryptex = "/System/Cryptexes/App/System/Applications/Safari.app"
+        self.assertEqual(self.select([cryptex, "/Applications/Safari.app"]), [cryptex])
+
     def test_no_app_paths_selects_nothing(self):
         self.assertEqual(self.select([]), [])
 
@@ -216,6 +221,8 @@ defaults() {
     read)
       case "$BEHAVIOR" in
         absent) echo "Domain fixture does not exist" >&2; return 1;;
+        absent-macos27) echo "Error: Domain 'fixture' not found." >&2; return 1;;
+        other-not-found) echo "Error: command not found" >&2; return 1;;
         denied) echo "permission denied" >&2; return 1;;
       esac;;
     export)
@@ -235,12 +242,13 @@ defaults() {
         result, files = self.backup("present")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(files["fixture.plist"], "fixture backup")
-        result, files = self.backup("absent")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(files["absent-domains.txt"], "fixture\n")
+        for case in ("absent", "absent-macos27"):
+            result, files = self.backup(case)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(files["absent-domains.txt"], "fixture\n")
 
     def test_backup_failure_cannot_proceed_to_mutation(self):
-        for case in ("denied", "export-failure", "invalid-plist"):
+        for case in ("denied", "other-not-found", "export-failure", "invalid-plist"):
             result, _ = self.backup(case)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("backup complete", result.stdout)
