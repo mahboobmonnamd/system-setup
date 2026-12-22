@@ -39,7 +39,8 @@ class SettingsPlanTests(unittest.TestCase):
                      "NSNavPanelExpandedStateForSaveMode -bool true", "NSDocumentSaveNewDocumentsToCloud -bool false",
                      "NSWindowResizeTime -float 0.001", "SortColumn -string CPUUsage", "ShowPercent -string YES"):
             self.assertIn(item, r.stdout)
-        self.assertIn("persistent-apps -array", r.stdout)  # curated Dock is on by default
+        # Curated Dock is on by default; it pins only apps that exist on this machine (none on Linux runners).
+        self.assertTrue("==> Optional curated Dock" in r.stdout or "No known app paths present" in r.stdout)
         self.assertIn("killall Dock", r.stdout)  # RELOAD_UI is on by default
         for key in ("defaults -currentHost", "disableHotPlug", "osascript", "chflags"):
             self.assertNotIn(key, r.stdout)
