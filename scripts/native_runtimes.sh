@@ -101,8 +101,9 @@ for tool in node go python zig flutter java; do
 done
 (( ${#ready[@]} )) || { echo "No runtime configured; run make setup with a language tool (for example TOOLS=node or TOOLS=rust)" >&2; exit 1; }
 has() { [[ " ${ready[*]} " == *" $1 "* ]]; }
+# Build helpers come with some profiles only (native tools, Python); check the ones installed.
 for tool in cmake pkg-config uv; do
-  "$tool" --version
+  if command -v "$tool" >/dev/null 2>&1; then "$tool" --version; fi
 done
 if has rust; then
   rustup run "$toolchain" rustc --version

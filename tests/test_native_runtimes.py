@@ -94,7 +94,8 @@ class NativeRuntimeTests(unittest.TestCase):
         result = self.run_check()
         self.assertNotIn("zig not configured", result.stderr)
         self.assertNotIn("No mise runtime configured", result.stderr)
-        self.assertIn("cmake", result.stderr)  # got past the runtime checks to the smoke tests
+        self.assertNotIn("command not found", result.stderr)  # cmake/pkg-config/uv are optional
+        self.assertIn("rustup run stable-aarch64-apple-darwin rustc --version", self.calls())  # reached the smoke tests
 
     def calls(self):
         return self.log.read_text().splitlines()
@@ -160,7 +161,8 @@ class NativeRuntimeTests(unittest.TestCase):
         result = self.run_check()
         self.assertNotIn("No runtime configured", result.stderr)
         self.assertNotIn("No Rust default", result.stderr)
-        self.assertIn("cmake", result.stderr)  # reached the smoke tests
+        self.assertNotIn("command not found", result.stderr)  # cmake/pkg-config/uv are optional
+        self.assertIn("mise exec -- node --version", self.calls())  # reached the smoke tests
         self.assertFalse(any(c.startswith("rustup") for c in self.calls()))
 
     def test_check_requires_one_configured_runtime_including_rust(self):
