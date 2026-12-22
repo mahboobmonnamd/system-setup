@@ -262,8 +262,8 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
 - This filters top-level requests only; Homebrew may still install a skipped
   package as a dependency. Command Line Tools/Homebrew prerequisites are not
   package selections.
-- For optional curated Dock pinning, repeat the same selectors with
-  `make macos-plan CURATED_DOCK=1 ...`. Use `MACOS_SKIP="dock text"`
+- The curated Dock is on by default in developer mode. To keep your own pins, use
+  `make macos-plan CURATED_DOCK=0 ...`. Use `MACOS_SKIP="dock text"`
   with macOS preview/apply to preserve preference groups independently.
   See [macOS preferences](install.md#curated-macos-preferences).
 

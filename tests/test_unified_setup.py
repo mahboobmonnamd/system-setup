@@ -564,7 +564,13 @@ class MacosConsentTests(Home):
             return MagicMock(returncode=0)
 
         with patch.object(profiles, "native_mac", return_value=True), patch.object(profiles.subprocess, "run", fake):
-            self.assertFalse(profiles.macos_consent(plan(), sel, interactive=False))
+            without_override = {k: v for k, v in os.environ.items() if k != "MACOS_APPLY"}
+            with patch.dict(os.environ, without_override, clear=True):
+                self.assertTrue(profiles.macos_consent(plan(), sel, interactive=False))  # applied by default
+            self.assertEqual(runs, [["--plan"]])
+            runs.clear()
+            with patch.dict(os.environ, {"MACOS_APPLY": "0"}):
+                self.assertFalse(profiles.macos_consent(plan(), sel, interactive=False))
             self.assertEqual(runs, [["--plan"]])
             runs.clear()
             with patch.dict(os.environ, {"MACOS_APPLY": "1"}):

@@ -39,8 +39,9 @@ class SettingsPlanTests(unittest.TestCase):
                      "NSNavPanelExpandedStateForSaveMode -bool true", "NSDocumentSaveNewDocumentsToCloud -bool false",
                      "NSWindowResizeTime -float 0.001", "SortColumn -string CPUUsage", "ShowPercent -string YES"):
             self.assertIn(item, r.stdout)
-        for key in ("persistent-apps -array", "defaults -currentHost", "disableHotPlug",
-                    "killall", "osascript", "chflags"):
+        self.assertIn("persistent-apps -array", r.stdout)  # curated Dock is on by default
+        self.assertIn("killall Dock", r.stdout)  # RELOAD_UI is on by default
+        for key in ("defaults -currentHost", "disableHotPlug", "osascript", "chflags"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("No security, network, login, account or privacy controls are changed", r.stdout)
 

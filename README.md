@@ -64,7 +64,7 @@ make help                   # every command
 Use `make plan PROFILE=personal` to preview without applying (after the first
 `make setup` a bare `make plan` reuses your choices) and
 `make setup YES=1 PROFILE=personal PROFILES="web mobile"` for automation
-(macOS preferences need `MACOS_APPLY=1`). Omitted tools are never uninstalled
+(macOS preferences are applied by default; set `MACOS_APPLY=0` to skip them). Omitted tools are never uninstalled
 and no service, VM or agent is started. Zsh configuration applies only when Zsh
 is your login shell. [Verify functionality](docs/install.md#functional-verification)
 in a new terminal before relying on the setup.
