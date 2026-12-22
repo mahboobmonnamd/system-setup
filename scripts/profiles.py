@@ -17,13 +17,15 @@ CATALOGUE = ROOT / "brew/profiles.json"
 PACKAGE = re.compile(r"(brew|cask|tap):([a-zA-Z0-9][a-zA-Z0-9_@+./-]*)\Z")
 RUNTIME_ORDER = ("rust", "node", "go", "python", "zig", "flutter", "java")
 APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "iac", "bitwarden", "brave",
-                    "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
+                    "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard",
+                    "video-tools", "voice-tools"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
 # What each module setup step does, shown in the plan (scripts/media_setup.sh).
 SETUP_LABELS = {
-    "video": "video (Parakeet model, about 650 MB; HyperFrames agent skills when Claude Code or Codex is installed)",
-    "voice": "voice (Kokoro Python environment in ~/.venvs/kokoro)",
+    "video": "video (Parakeet model, about 650 MB; HyperFrames agent skills written to ~/.claude/skills and ~/.agents/skills, "
+             "and other installed agents' global skill folders)",
+    "voice": "voice (Kokoro environment in ~/.venvs/kokoro; Python packages from PyPI)",
 }
 
 # Foundation items every setup installs: runtimes and the curated shell depend on them.
@@ -529,6 +531,7 @@ INSTALLING = []  # set once installation has begun, so a cancel can say it may b
 
 
 def install(plan, installed):
+    """Returns a problem message when the optional media setup did not finish, else ''."""
     if not native_mac() or os.geteuid() == 0:
         raise ValueError("Installation requires a non-root native Apple Silicon macOS shell.")
     config_blockers = brew_config_blockers()
@@ -540,7 +543,7 @@ def install(plan, installed):
                          "Use the authorized Homebrew-owning account; never sudo brew or change ownership automatically.")
     if not plan["packages"]:
         print("No packages selected; no bootstrap or installation needed.")
-        return
+        return ""
     INSTALLING.append(True)
     # Existing pinned/checksummed prerequisites installer.
     subprocess.run(["/bin/bash", "-p", str(ROOT / "scripts/bootstrap.sh")],
@@ -560,11 +563,14 @@ def install(plan, installed):
         subprocess.run(["/bin/bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *plan["runtimes"]],
                        check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
                        cwd=ROOT)
-    if plan["setup"]:
-        subprocess.run(["/bin/bash", str(ROOT / "scripts/media_setup.sh"), *plan["setup"]],
-                       check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
-                       cwd=ROOT)
-    print("Selected packages/runtime provisioning completed.")
+    problem = ""
+    if plan["setup"] and subprocess.run(["/bin/bash", str(ROOT / "scripts/media_setup.sh"), *plan["setup"]],
+                                        env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
+                                        cwd=ROOT).returncode:
+        problem = "AI video setup did not finish; rerun: bash scripts/media_setup.sh " + " ".join(plan["setup"])
+    print("Selected packages/runtime provisioning completed." if not problem else
+          "Selected packages/runtime provisioning completed, except the AI video setup.")
+    return problem
 
 
 def run_configuration(plan, installed):
@@ -1014,6 +1020,8 @@ def summary(data, plan, identity, macos, conflicts):
         print("Left out:", ", ".join(skip_label(data, t) for t in plan["skip"]))
     for note in plan["manual"]:
         print("  Note:", note)
+    if plan["setup"]:
+        print("Setup steps:", ", ".join(SETUP_LABELS[step] for step in plan["setup"]))
     print("Settings: configuration for", ", ".join(plan["configs"]) or "(none)")
     print("  Git identity and SSH:", "set up after installation" if identity else "not now (bash scripts/git_setup.sh)")
     print("  macOS preferences:", "applied after installation" if macos else "not changed")
@@ -1061,7 +1069,7 @@ def setup(data, environ):
         print("Nothing changed.")
         return 0
     print("Selection saved:", save_selection(sel))
-    install(plan, installed)
+    media_problem = install(plan, installed)
     after = brew_inventory()
     plan = plan_from(data, sel, approved, after)
     failed = run_configuration(plan, after)
@@ -1071,7 +1079,9 @@ def setup(data, environ):
     else:
         identity_failed = identity_step(plan, identity)
     macos_step(plan, sel, macos)
-    if failed or identity_failed:
+    if failed or identity_failed or media_problem:
+        if media_problem:
+            print(media_problem, file=sys.stderr)
         if failed:
             print(not_applied(failed), file=sys.stderr)
         print("==> Finished with problems; fix the items above and rerun make setup.", file=sys.stderr)
@@ -1221,7 +1231,10 @@ def main():
         missing, _ = describe(plan, installed)
         blocked = bool(plan["blockers"] or engine_conflicts(plan, installed))
         if args.action == "install":
-            install(plan, installed)
+            problem = install(plan, installed)
+            if problem:
+                print(problem, file=sys.stderr)
+                return 1
         elif blocked or args.action == "check-profile" and plan["packages"] and (installed is None or missing):
             return 1
         elif args.action == "check-profile":

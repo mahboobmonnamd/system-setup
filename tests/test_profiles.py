@@ -5,6 +5,8 @@ import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import contextlib
+import io
 import unittest
 from unittest.mock import patch
 
@@ -40,6 +42,28 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(plan["setup"], ["video", "voice"])
         self.assertTrue({"node", "python"} <= set(plan["runtimes"]))
         self.assertFalse(plan["blockers"])
+
+    def test_every_setup_step_has_a_label_and_the_labels_disclose_what_they_write(self):
+        for name, module in profiles.catalogue()["modules"].items():
+            if "setup" in module:
+                self.assertIn(module["setup"], profiles.SETUP_LABELS, name)
+        self.assertIn("650 MB", profiles.SETUP_LABELS["video"])
+        self.assertIn("~/.claude/skills", profiles.SETUP_LABELS["video"])
+        self.assertIn("PyPI", profiles.SETUP_LABELS["voice"])
+
+    def test_ai_video_tools_need_approval_on_a_work_mac(self):
+        plan = self.plan("video", machine="work")
+        self.assertIn("video-tools", plan["blockers"][0])
+        self.assertIn("voice-tools", plan["blockers"][0])
+        self.assertFalse(self.plan("video", machine="work", approved=True)["blockers"])
+
+    def test_interactive_summary_shows_the_setup_steps(self):
+        plan = self.plan("video")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            profiles.summary(profiles.catalogue(), plan, False, False, [])
+        self.assertIn("Setup steps:", out.getvalue())
+        self.assertIn("Parakeet", out.getvalue())
 
     def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):
         plan = self.plan("developer", "seyal", machine="work")

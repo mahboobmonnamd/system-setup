@@ -19,9 +19,14 @@ if [[ $(uname -s) != Darwin || $(uname -m) != arm64 ]]; then
 fi
 
 # HyperFrames reports usage by default; this script never opts anyone in.
-export HYPERFRAMES_NO_TELEMETRY=1
+# DO_NOT_TRACK also covers the skills CLI that HyperFrames runs.
+export HYPERFRAMES_NO_TELEMETRY=1 DO_NOT_TRACK=1
+# The version setup runs (the guide's own commands stay unpinned). Node 24 matches native_runtimes.sh and
+# satisfies HyperFrames' Node 22.19 minimum whatever the user's global Node is; mise installs it on demand.
+HYPERFRAMES_VERSION=0.10.60
 venv="$HOME/.venvs/kokoro"
-parakeet="$HOME/.cache/hyperframes/parakeet/parakeet-tdt-0.6b-v3-int8"
+
+hyperframes() { mise exec node@24 -- npx --yes "hyperframes@$HYPERFRAMES_VERSION" "$@"; }
 
 # A neutral working directory avoids project-local configuration.
 scratch=$(mktemp -d)
@@ -30,11 +35,12 @@ cd "$scratch"
 
 setup_voice() {
   command -v uv >/dev/null || { echo "uv missing; install the voice tools first" >&2; return 1; }
-  if [[ -x $venv/bin/python ]]; then
+  if "$venv/bin/python" -c '' >/dev/null 2>&1; then
     echo "Kokoro environment present: $venv"
   else
+    # Also rebuilds a broken one (python link left dangling by a Python upgrade, or an interrupted creation).
     echo "Creating Kokoro environment (Python 3.13): $venv"
-    uv venv --python 3.13 "$venv"
+    uv venv --managed-python --python 3.13 --clear "$venv"
   fi
   if "$venv/bin/python" -c 'import kokoro_onnx, soundfile' >/dev/null 2>&1; then
     echo "kokoro-onnx and soundfile present"
@@ -47,17 +53,18 @@ setup_voice() {
 
 setup_video() {
   command -v mise >/dev/null || { echo "mise missing; install the video tools first" >&2; return 1; }
-  if [[ -d $parakeet ]]; then
-    echo "Parakeet model present"
+  # Idempotent upstream: it checks the files' size and checksum, so a partial download is finished.
+  echo "Installing the Parakeet transcription model if needed (about 650 MB)"
+  hyperframes models install parakeet
+  if [[ ${HYPERFRAMES_SKIP_SKILLS:-} == 1 ]]; then
+    echo "HYPERFRAMES_SKIP_SKILLS=1: leaving the HyperFrames skills alone"
+  elif [[ -f $HOME/.claude/skills/hyperframes/SKILL.md || -f $HOME/.agents/skills/hyperframes/SKILL.md ]]; then
+    echo "HyperFrames skills present; refresh them with: npx hyperframes skills update"
+  elif [[ -d $HOME/.claude || -d $HOME/.codex ]]; then
+    echo "Installing HyperFrames skills for your coding agents"
+    hyperframes skills update
   else
-    echo "Installing the Parakeet transcription model (about 650 MB)"
-    mise exec node -- npx --yes hyperframes models install parakeet
-  fi
-  if command -v claude >/dev/null || command -v codex >/dev/null; then
-    echo "Installing HyperFrames skills for the installed coding agents"
-    mise exec node -- npx --yes hyperframes skills update
-  else
-    echo "Claude Code and Codex not found; later run: npx hyperframes skills update"
+    echo "Open Claude Code (or Codex) once, then run: npx hyperframes skills update"
   fi
 }
 
