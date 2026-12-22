@@ -34,7 +34,7 @@
     "AI agents": ["claude", "codex"],
     "Security and backup": ["backup"],
     "Infrastructure and Kubernetes": ["iac", "kubernetes", "container-tools"],
-    "Developer utilities": ["api-tools", "web-tools", "native-tools", "shell-quality", "quality-tools", "yaml", "postgres-client", "dev-utilities"],
+    "Developer utilities": ["api-tools", "web-tools", "native-tools", "shell-quality", "quality-tools", "yaml", "postgres-client", "dev-utilities", "video-tools"],
     "Applications": ["bitwarden", "brave", "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"]
   },
   "configs": {
@@ -83,6 +83,7 @@
     "claude": {"title": "Claude Code", "purpose": "AI coding agent", "packages": ["cask:claude-code"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]},
     "codex": {"title": "Codex", "purpose": "AI coding agent", "packages": ["cask:codex"], "manual": ["Host agent is installed only. Use an isolated guest when possible; review sandbox, permissions and approved account before launching."]},
     "postgres-client": {"title": "PostgreSQL client", "purpose": "psql and related client tools; no database server is started", "packages": ["brew:libpq"], "manual": ["PostgreSQL client only, no server or service started. The tracked Zsh config adds the keg-only client to PATH; otherwise use the Homebrew opt/libpq/bin path."]},
+    "video-tools": {"title": "Video editing tools", "purpose": "ffmpeg, yt-dlp, whisper.cpp for transcripts, and Node.js for HyperFrames", "packages": ["brew:ffmpeg", "brew:yt-dlp", "brew:whisper-cpp", "brew:mise"], "runtimes": ["node"], "manual": ["HyperFrames needs Node.js 22 or later and runs per project with npx hyperframes; add its agent skills with npx skills add heygen-com/hyperframes.", "whisper-cpp needs a model file downloaded separately before first use."]},
     "dev-utilities": {"title": "Extra command-line utilities", "purpose": "sd, dust, btop, tlrc, wget, watchexec, difftastic and git-absorb", "packages": ["brew:sd", "brew:dust", "brew:btop", "brew:tlrc", "brew:wget", "brew:watchexec", "brew:difftastic", "brew:git-absorb"]},
     "quality-tools": {"title": "Code quality tools", "purpose": "pre-commit, yamllint and markdownlint", "packages": ["brew:pre-commit", "brew:yamllint", "brew:markdownlint-cli2"]},
     "container-tools": {"title": "Container helpers", "purpose": "lazydocker, dive, kubecolor and kind; they need a container engine", "packages": ["brew:lazydocker", "brew:dive", "brew:kubecolor", "brew:kind"], "manual": ["These talk to a container engine; select containers or container-client separately. No engine is started."]},
