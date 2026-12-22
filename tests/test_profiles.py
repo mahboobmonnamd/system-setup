@@ -278,7 +278,7 @@ class ExecutionTests(unittest.TestCase):
             for name in ("git", "ssh", "git-delta", "zsh", "nvim", "starship", "atuin", "lazygit"):
                 self.assertRegex(default.stdout, rf"\n  {name}\s+(will link|linked|stow not installed yet)")
             self.assertIn("reviewed fzf-git script", default.stdout)
-            self.assertIn("applied only after explicit consent", default.stdout)
+            self.assertIn("applied by default", default.stdout)
             self.assertEqual(list(home.iterdir()), before)
             skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin"],
                                      cwd=repo, env=env, capture_output=True, text=True, timeout=30)

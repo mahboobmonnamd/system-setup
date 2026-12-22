@@ -23,13 +23,13 @@
     "mise": "Mise runtime manager",
     "shell": "Curated Zsh: prompt, history, completions, plugins and font",
     "git-ssh": "Git and SSH configuration with per-account identities and signing",
-    "macos": "Developer macOS preferences (preview and explicit consent before applying)"
+    "macos": "Developer macOS preferences (previewed, applied by default; MACOS_APPLY=0 skips)"
   },
   "categories": {
     "Languages and runtimes": ["node", "go", "rust", "python", "zig"],
     "Mobile": ["ios", "android", "flutter"],
     "Cloud and data": ["aws", "azure", "gcp", "databases"],
-    "Terminal and editors": ["shell", "neovim", "vscode", "seyal"],
+    "Terminal and editors": ["neovim", "vscode", "seyal"],
     "Containers and virtual machines": ["containers", "container-client", "lima", "utm"],
     "AI agents": ["claude", "codex"],
     "Security and backup": ["backup"],

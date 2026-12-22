@@ -249,8 +249,8 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   before install. Exclusions win over inherited and explicit selections.
 - Mise remains the runtime manager for Node, Go, Python and Zig; Rustup for Rust.
   Skip a language to omit that language and its module. A shared manager stays
-  if another selected language needs it. `SKIP=mise` omits mise and all
-  selected mise-managed runtime provisioning; `SKIP=rustup` omits Rust
+  if another selected language needs it. Mise is mandatory foundation on
+  developer profiles and cannot be skipped; `SKIP=rustup` omits Rust
   provisioning. A skipped manager will not be invoked even if installed.
 - The plan lists the configuration it will link. Each configuration needs its
   tool: skipping delta omits the delta pager configuration and the

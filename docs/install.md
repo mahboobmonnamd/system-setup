@@ -79,16 +79,17 @@ ends with one summary and asks before installing anything. What each choice
 installs is listed in [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/).
 Personal includes Brave, Bitwarden and the developer foundation; Work
 omits the apps and every AI agent; Minimal is only Git, Stow, jq and ripgrep.
-Lima, UTM, Claude Code and Codex are optional tools. Foundation parts and
-configuration can be changed under "advanced"; exclude parts in automation with
-`SKIP='mise macos'`. Homebrew and GNU Stow are installed automatically.
+Lima, UTM, Claude Code and Codex are optional tools. Mise and curated Zsh are
+always included. Other foundation parts can be changed under "advanced"; exclude
+them in automation with `SKIP='macos'`, and one configuration with
+`SKIP=config:NAME` (`CONFIGS=installed` links what is already installed). Homebrew and GNU Stow are installed automatically.
 `PROFILES=minimal` stays small: Git, Stow, jq, ripgrep and the Git/SSH
 configuration, with no GUI applications or runtimes.
 
 Order of application: Homebrew prerequisites, packages, runtimes, Stow
 configuration (Git before the configurations that depend on it), fzf-git, an
 offer to set up your Git identity, SSH key and signing, then the macOS
-preview with an explicit consent question. Existing files are never replaced.
+preview, which is applied by default (`MACOS_APPLY=0` leaves it unchanged). Existing files are never replaced.
 A conflict stops that package and the ones that need it, and is listed. Keep
 local Git settings in `~/.gitconfig.local`; it is included last. Zsh
 configuration and fzf-git apply only when Zsh is the account's login shell;
@@ -157,7 +158,7 @@ cargo --version
 ```
 
 `make dev-check` runs compile/run
-smoke tests for Rust, Node, Go, Python and Zig together. It is not the selective
+smoke tests for Rust and the mise runtimes you selected. It is not the selective
 profile inventory check. Finish by building and testing your actual project;
 mobile SDKs, VM isolation and GUI behavior require separate qualification.
 
@@ -217,7 +218,7 @@ options with plan and apply if customization is needed:
 | `MACOS_SKIP="appearance dock"` | Preserve selected groups, overriding all defaults and explicit flags |
 | `KEY_REPEAT=preserve` | Keep existing key repeat and accent entry (fast is the developer default) |
 | `TRACKPAD_GESTURES=0` | Preserve existing gestures (tap and three-finger drag are the developer default) |
-| `CURATED_DOCK=0` | Keep your existing pinned apps. Default in developer mode is the curated Dock: installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps |
+| `CURATED_DOCK=0` | Keep your existing pinned apps. In developer mode the curated Dock is applied on the first apply only (later runs keep your pins; `CURATED_DOCK=1` re-applies) and never by default with `PROFILE=work`: installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps |
 | `DOCK_SIZE=48 DOCK_POSITION=left DOCK_AUTOHIDE=true` | Override the original geometry; each also accepts `preserve` |
 | `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
 | `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve (no screenshot writes) |
