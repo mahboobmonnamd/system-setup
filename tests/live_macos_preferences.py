@@ -144,6 +144,8 @@ def main():
                     "TRACKPAD_GESTURES", "CURATED_DOCK", "DOCK_SIZE", "DOCK_POSITION", "DOCK_AUTOHIDE",
                     "RELOAD_UI", "SCREENSHOT_FOLDER", "SCREENSHOT_SHADOW"):
             env.pop(var, None)
+        # Defaults are on, but this fixture checks only the keys in EXPECTED.
+        env.update({"CURATED_DOCK": "0", "RELOAD_UI": "0"})
         try:
             defaults("write", "NSGlobalDomain", "AppleInterfaceStyle", "-string", "Dark")
             defaults("write", "com.apple.finder", "ShowPathbar", "-bool", "false")

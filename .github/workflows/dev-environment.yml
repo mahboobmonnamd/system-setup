@@ -208,7 +208,7 @@ jobs:
           export HOMEBREW_CACHE="$(brew --cache)"
           export HOME="$RUNNER_TEMP/excluded" XDG_CONFIG_HOME="$RUNNER_TEMP/excluded/.config"
           mkdir -p "$HOME"
-          make setup YES=1 PROFILE=personal PROFILES=developer SKIP="mise macos atuin config:nvim"
+          make setup YES=1 PROFILE=personal PROFILES=developer SKIP="macos atuin config:nvim"
           test -L "$HOME/.gitconfig"
           test -e "$HOME/.config/starship.toml"
           test ! -e "$HOME/.config/nvim"

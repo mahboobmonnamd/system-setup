@@ -106,7 +106,7 @@ line override the remembered values:
 | `make plan` | Read-only plan: packages, configuration status, macOS preview |
 | `make setup` | Interactive; reapplication is safe and idempotent |
 | `make setup ADD='aws mobile'` | Add profiles, tools or configurations to the remembered selection. Profiles are presets: `ADD`, `TOOLS` and the interactive menu add tools to them and `SKIP` removes. |
-| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; add `MACOS_APPLY=1` to consent to macOS preferences |
+| `make setup YES=1 PROFILE=personal PROFILES="web mobile"` | Non-interactive; macOS preferences are applied unless `MACOS_APPLY=0` |
 | `make install` | Packages and runtimes only |
 | `make configure CONFIGS=starship` | Configure just that installed tool: no install plan, no unrelated checks; a missing tool is an error, never an install. `CONFIGS=installed` covers every installed tool; `SKIP=config:nvim` excludes one |
 | `make configure` | Apply the configuration the remembered selection resolves to |
@@ -217,13 +217,13 @@ options with plan and apply if customization is needed:
 | `MACOS_SKIP="appearance dock"` | Preserve selected groups, overriding all defaults and explicit flags |
 | `KEY_REPEAT=preserve` | Keep existing key repeat and accent entry (fast is the developer default) |
 | `TRACKPAD_GESTURES=0` | Preserve existing gestures (tap and three-finger drag are the developer default) |
-| `CURATED_DOCK=1` | Replace pinned apps with installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps; default preserves pins |
+| `CURATED_DOCK=0` | Keep your existing pinned apps. Default in developer mode is the curated Dock: installed Apps/Launchpad, Safari, selected terminal and applicable selected GUI editor/mobile SDK apps |
 | `DOCK_SIZE=48 DOCK_POSITION=left DOCK_AUTOHIDE=true` | Override the original geometry; each also accepts `preserve` |
 | `HOT_CORNERS=1` | Shift + bottom-right shows Desktop; other corners unchanged |
 | `SCREENSHOT_TARGET=file`, `clipboard` or `preserve` | Developer defaults to clipboard; basic defaults to preserve (no screenshot writes) |
 | `SCREENSHOT_FOLDER=preserve` | Keep the existing file destination rather than the developer's ~/Screenshots fallback |
 | `SCREENSHOT_SHADOW=show` or `preserve` | Override the no-window-shadow developer default |
-| `RELOAD_UI=1` | Reload only affected Finder/Dock after changes; otherwise log out/in later if needed |
+| `RELOAD_UI=0` | Default reloads only affected Finder/Dock after changes; set 0 to log out/in later instead |
 
 Valid skip groups: `appearance finder text keyboard dock trackpad screenshots saving animations apps battery`.
 Use `MACOS_SKIP` to keep a personal group or override it manually in System

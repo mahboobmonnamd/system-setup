@@ -937,8 +937,9 @@ def macos_consent(plan, sel, interactive):
     if not plan["macos"] or not native_mac():
         return False
     subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
+    # Applied by default; MACOS_APPLY=0 keeps the preferences unchanged in non-interactive runs.
     return confirm("Apply these macOS preferences after installation", default=True) if interactive \
-        else os.environ.get("MACOS_APPLY") == "1"
+        else os.environ.get("MACOS_APPLY", "1") != "0"
 
 
 def macos_step(plan, sel, consent):

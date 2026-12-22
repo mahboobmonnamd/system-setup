@@ -30,7 +30,7 @@ minimal Finder preferences and explicit options.
 | Preserve key repeat and accent entry | `KEY_REPEAT=preserve make macos-plan` |
 | Preserve trackpad gestures | `TRACKPAD_GESTURES=0 make macos-plan` |
 | Override Dock size or position | `make macos-plan DOCK_SIZE=48 DOCK_POSITION=left` |
-| Curated Dock | `CURATED_DOCK=1 make macos-plan` |
+| Keep existing Dock pins | `CURATED_DOCK=0 make macos-plan` |
 | Screenshot folder | `SCREENSHOT_FOLDER=preserve make macos-plan` |
 | Screenshot shadows | `SCREENSHOT_SHADOW=show make macos-plan` |
 | Screenshot destination | `SCREENSHOT_TARGET=file make macos-plan` or `SCREENSHOT_TARGET=preserve make macos-plan` |

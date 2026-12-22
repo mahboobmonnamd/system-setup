@@ -40,9 +40,10 @@ else
   fi
   SCREENSHOT_SHADOW=${SCREENSHOT_SHADOW:-preserve}
 fi
-CURATED_DOCK=${CURATED_DOCK:-0}
+# On by default in developer mode; basic mode keeps existing Dock pins.
+CURATED_DOCK=${CURATED_DOCK:-$developer}
 HOT_CORNERS=${HOT_CORNERS:-0}
-RELOAD_UI=${RELOAD_UI:-0}
+RELOAD_UI=${RELOAD_UI:-1}
 PROFILE=${PROFILE:-personal}
 PROFILES=${PROFILES:-developer}
 TOOLS=${TOOLS:-}
