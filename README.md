@@ -53,7 +53,7 @@ make setup
 (without a terminal that supports it, type menu numbers or names instead):
 
 1. **Machine:** Personal, Work or Minimal.
-2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
+2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data, AI video and more. Combine as many as you like.
 3. **Extra tools:** your profiles are already ticked; add or remove several (for example Lima, VS Code, Java, AWS).
 4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately; applied automatically only on the first setup).
 
@@ -87,7 +87,7 @@ Open a new terminal window and start developing.
 ## Make it yours
 
 The default is a general developer workstation. For web, backend, mobile,
-systems, cloud, DevOps or data work, use a ready-made developer profile (see [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/)).
+systems, cloud, DevOps, data or AI video work, use a ready-made developer profile (see [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/)).
 All customization, skipped tools, runtimes, optional
 AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
 Nothing requires an AI subscription or a VM.

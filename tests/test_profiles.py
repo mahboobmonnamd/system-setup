@@ -24,13 +24,20 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual((plan["runtimes"], plan["blockers"]), ([], []))
 
     def test_every_developer_profile_is_a_preset_on_the_same_foundation(self):
-        for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data"):
+        for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data", "video"):
             plan = self.plan(selected)
             self.assertIn("developer", plan["profiles"])
             self.assertTrue({"brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
                              "brew:atuin"} <= set(plan["packages"]), selected)
             self.assertFalse({"cask:orbstack", "brew:lima"} & set(plan["packages"]))
             self.assertFalse(plan["blockers"], selected)
+
+    def test_ai_video_profile_brings_video_and_voice_tools(self):
+        plan = self.plan("video")
+        self.assertTrue({"brew:ffmpeg", "brew:yt-dlp", "brew:whisper-cpp", "brew:sox", "brew:uv",
+                         "brew:mise"} <= set(plan["packages"]))
+        self.assertTrue({"node", "python"} <= set(plan["runtimes"]))
+        self.assertFalse(plan["blockers"])
 
     def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):
         plan = self.plan("developer", "seyal", machine="work")
