@@ -1,6 +1,6 @@
 {
   "profiles": {
-    "developer": {"title": "Developer", "description": "General developer: Neovim, Git and curated Zsh tools", "macos": true, "tools": ["developer-tools", "shell", "git-ssh", "neovim"], "personal": ["brave", "bitwarden"]},
+    "developer": {"title": "Developer", "description": "General developer: Neovim, Git and curated Zsh tools", "macos": true, "tools": ["developer-tools", "shell", "git-ssh", "neovim"], "personal": ["brave", "bitwarden", "google-chrome", "discord", "google-drive", "claude", "codex"]},
     "web": {"title": "Web", "description": "Frontend developer: Node.js; TypeScript and browser tests per project", "profiles": ["developer"], "tools": ["node", "web-tools"]},
     "backend": {"title": "Backend", "description": "Backend developer: Python + uv, HTTP and PostgreSQL client tools", "profiles": ["developer"], "tools": ["api-tools", "postgres-client", "python"]},
     "fullstack": {"title": "Full stack", "description": "Full-stack developer: Node.js + Python, HTTP and PostgreSQL client tools", "profiles": ["web", "backend"]},
@@ -35,7 +35,7 @@
     "Security and backup": ["backup"],
     "Infrastructure and Kubernetes": ["iac", "kubernetes", "container-tools"],
     "Developer utilities": ["api-tools", "web-tools", "native-tools", "shell-quality", "quality-tools", "yaml", "postgres-client", "dev-utilities"],
-    "Applications": ["bitwarden", "brave", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"]
+    "Applications": ["bitwarden", "brave", "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"]
   },
   "configs": {
     "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"]},
@@ -87,6 +87,9 @@
     "container-tools": {"title": "Container helpers", "purpose": "lazydocker, dive, kubecolor and kind; they need a container engine", "packages": ["brew:lazydocker", "brew:dive", "brew:kubecolor", "brew:kind"], "manual": ["These talk to a container engine; select containers or container-client separately. No engine is started."]},
     "bitwarden": {"title": "Bitwarden", "purpose": "Password manager", "packages": ["cask:bitwarden"], "manual": ["Use your company's password manager for work secrets."]},
     "brave": {"title": "Brave browser", "purpose": "Web browser", "packages": ["cask:brave-browser"]},
+    "google-chrome": {"title": "Google Chrome", "purpose": "Web browser", "packages": ["cask:google-chrome"]},
+    "discord": {"title": "Discord", "purpose": "Chat and voice app", "packages": ["cask:discord"]},
+    "google-drive": {"title": "Google Drive", "purpose": "Cloud file sync", "packages": ["cask:google-drive"], "manual": ["Keep company data in an employer-managed account."]},
     "obsidian": {"title": "Obsidian", "purpose": "Markdown note-taking app", "packages": ["cask:obsidian"]},
     "loop": {"title": "Loop", "purpose": "Window snapping", "packages": ["cask:loop"], "manual": ["Grant Accessibility permission yourself."]},
     "claude-desktop": {"title": "Claude desktop app", "purpose": "AI assistant app", "packages": ["cask:claude"], "manual": ["Keep its folder access narrow; do not point it at credential directories."]},

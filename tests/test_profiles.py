@@ -29,7 +29,7 @@ class ResolverTests(unittest.TestCase):
             self.assertIn("developer", plan["profiles"])
             self.assertTrue({"brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
                              "brew:atuin"} <= set(plan["packages"]), selected)
-            self.assertFalse({"cask:orbstack", "brew:lima", "cask:codex"} & set(plan["packages"]))
+            self.assertFalse({"cask:orbstack", "brew:lima"} & set(plan["packages"]))
             self.assertFalse(plan["blockers"], selected)
 
     def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):

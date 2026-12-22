@@ -17,7 +17,7 @@ CATALOGUE = ROOT / "brew/profiles.json"
 PACKAGE = re.compile(r"(brew|cask|tap):([a-zA-Z0-9][a-zA-Z0-9_@+./-]*)\Z")
 RUNTIME_ORDER = ("rust", "node", "go", "python", "zig")
 APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "iac", "bitwarden", "brave",
-                    "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
+                    "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
 # Foundation items every setup installs: runtimes and the curated shell depend on them.

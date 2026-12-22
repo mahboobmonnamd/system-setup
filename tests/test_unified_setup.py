@@ -821,6 +821,7 @@ class ScopeTests(unittest.TestCase):
         work = page.split("## Work")[1].split("## Minimal")[0]
         for agent in ("Claude Code", "Codex", "Lima", "UTM"):
             self.assertNotIn(agent, work)
+        for agent in ("Lima", "UTM"):
             self.assertIn(f"| {agent} (optional) |", page)
         self.assertNotIn("brew:", page)
         self.assertIn("Seyal terminal", page)
@@ -829,10 +830,12 @@ class ScopeTests(unittest.TestCase):
 
     def test_personal_includes_a_browser_and_work_and_minimal_do_not(self):
         personal = plan("developer")["packages"]
-        self.assertTrue({"cask:brave-browser", "cask:bitwarden"} <= set(personal))
-        self.assertFalse({"brew:lima", "cask:utm", "cask:claude-code", "cask:codex"} & set(personal))
+        self.assertTrue({"cask:brave-browser", "cask:bitwarden", "cask:google-chrome", "cask:discord",
+                         "cask:google-drive", "cask:claude-code", "cask:codex"} <= set(personal))
+        self.assertFalse({"brew:lima", "cask:utm"} & set(personal))
         work = plan("developer", machine="work")
-        self.assertFalse({"cask:brave-browser", "cask:claude-code", "cask:codex"} & set(work["packages"]))
+        self.assertFalse({"cask:brave-browser", "cask:google-chrome", "cask:discord", "cask:google-drive",
+                          "cask:claude-code", "cask:codex"} & set(work["packages"]))
         self.assertEqual(work["blockers"], [])
         self.assertFalse(set(plan("minimal")["packages"]) & {"cask:brave-browser", "cask:bitwarden"})
 
@@ -848,7 +851,9 @@ class GuestSeparationTests(unittest.TestCase):
     def test_default_selections_install_no_guest_or_agent_software(self):
         for machine in ("personal", "work"):
             packages = set(plan("developer", machine=machine)["packages"])
-            self.assertFalse(packages & {"brew:lima", "cask:utm", "cask:claude-code", "cask:codex"}, machine)
+            self.assertFalse(packages & {"brew:lima", "cask:utm"}, machine)
+        # Host agents are Personal defaults (owner's choice), never on a work Mac by default.
+        self.assertFalse({"cask:claude-code", "cask:codex"} & set(plan("developer", machine="work")["packages"]))
 
     def test_help_keeps_guest_commands_in_their_own_section(self):
         def make(target):
