@@ -417,6 +417,9 @@ class SetupFlowTests(Home):
             profiles.setup(self.data, {})
         self.assertEqual(profiles.load_selection()["profiles"], ["backend"])
 
+    def test_checklist_falls_back_to_numbers_without_a_terminal(self):
+        self.assertIsNone(profiles.checklist("t", [("a", "A")], []))
+
     def test_plan_without_a_machine_explains_what_to_do(self):
         with self.assertRaisesRegex(ValueError, "make plan PROFILE=personal"):
             plan(machine="")

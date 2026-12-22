@@ -689,6 +689,67 @@ def ask_names(prompt, valid, default=""):
         print(f"  Unknown: {', '.join(bad)}")
 
 
+def checklist(title, rows, selected, single=False):
+    """Arrow keys and Space in a terminal. Rows are (name, label); a name of None is a heading.
+    Returns the chosen names, or None when there is no usable terminal (the numbered prompts then apply)."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get("TERM", "dumb") == "dumb" \
+            or os.environ.get("PLAIN_PROMPTS"):
+        return None
+    try:
+        import curses
+        chosen = curses.wrapper(_checklist, title, rows, set(selected), single)
+    except (ImportError, curses.error):
+        return None
+    labels = {name: label.split("  ")[0].strip() for name, label in rows if name}
+    print("  Selected:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
+    return [name for name, _ in rows if name in chosen]
+
+
+def _checklist(screen, title, rows, chosen, single):
+    import curses
+    curses.curs_set(0)
+    cursor = [i for i, (name, _) in enumerate(rows) if name]
+    at, top = 0, 0
+    if single:
+        at = next((n for n, i in enumerate(cursor) if rows[i][0] in chosen), 0)
+    while True:
+        height, width = screen.getmaxyx()
+        room = max(height - 3, 1)
+        row = cursor[at]
+        top = min(max(top, row - room + 1), row)
+        screen.erase()
+        screen.addnstr(0, 0, title, width - 1, curses.A_BOLD)
+        screen.addnstr(1, 0, "Up/Down move   Space " + ("choose" if single else "select or clear") + "   Enter confirm",
+                       width - 1, curses.A_DIM)
+        for line, (name, label) in enumerate(rows[top:top + room]):
+            if name is None:
+                text, style = f" {label}", curses.A_BOLD
+            else:
+                mark = ("(*)" if name in chosen else "( )") if single else ("[x]" if name in chosen else "[ ]")
+                text = f"  {mark} {label}"
+                style = curses.A_REVERSE if top + line == row else curses.A_NORMAL
+            screen.addnstr(line + 2, 0, text, width - 1, style)
+        screen.addnstr(height - 1, 0, f"Full details: {DOCS_URL}", width - 1, curses.A_DIM)
+        screen.refresh()
+        key = screen.getch()
+        if key in (curses.KEY_UP, ord("k")):
+            at = (at - 1) % len(cursor)
+        elif key in (curses.KEY_DOWN, ord("j")):
+            at = (at + 1) % len(cursor)
+        elif key == ord(" "):
+            name = rows[row][0]
+            if single:
+                chosen = {name}
+            else:
+                chosen ^= {name}
+        elif key in (10, 13, curses.KEY_ENTER):
+            if single and not chosen:
+                chosen = {rows[row][0]}
+            return chosen
+        elif key in (27, ord("q")):
+            raise KeyboardInterrupt
+
+
 def menu(items, selected=()):
     for number, (name, text) in enumerate(items.items(), 1):
         print(f"  {number:2}. [{'x' if name in selected else ' '}] {text}")
@@ -699,39 +760,62 @@ def prompt_selection(data, sel, installed):
     print("==> 1. Machine setup")
     machines = data["machines"]
     current = "minimal" if sel["profiles"] == ["minimal"] else sel["machine"] or "personal"
-    for number, (name, text) in enumerate(machines.items(), 1):
-        print(f"  {number}. {name.capitalize():9} {text}")
-    choice = ask_names("Choose one", machines, current)[0]
+    picked = checklist("1. Machine setup", [(n, f"{n.capitalize():9} {t}") for n, t in machines.items()],
+                       [current], single=True)
+    if picked is None:
+        for number, (name, text) in enumerate(machines.items(), 1):
+            print(f"  {number}. {name.capitalize():9} {text}")
+    choice = picked[0] if picked else ask_names("Choose one", machines, current)[0]
     if choice not in machines:
         raise ValueError("Choose personal, work or minimal.")
     if choice == "minimal":
         sel["profiles"] = ["minimal"]
-        print("  Which rules apply to optional tools?  1. personal   2. work (an employer's Mac)")
-        sel["machine"] = ask_names("Choose one", ["personal", "work"], sel["machine"] or "personal")[0]
+        rules = [("personal", "Personal  your own Mac"), ("work", "Work      an employer's Mac")]
+        picked = checklist("Which rules apply to optional tools?", rules, [sel["machine"] or "personal"], single=True)
+        if picked is None:
+            print("  Which rules apply to optional tools?  1. personal   2. work (an employer's Mac)")
+        sel["machine"] = picked[0] if picked else ask_names(
+            "Choose one", ["personal", "work"], sel["machine"] or "personal")[0]
     else:
         sel["machine"] = choice
         if sel["profiles"] == ["minimal"]:
             sel["profiles"] = ["developer"]
         print("==> 2. Developer profiles (choose any number; each adds to the developer foundation)")
         profiles_ = {n: i["description"] for n, i in data["profiles"].items() if n != "minimal"}
-        menu({n: f"{data['profiles'][n]['title']:10} {text}" for n, text in profiles_.items()}, sel["profiles"])
-        chosen = ask_names("Profiles by number or name (-N removes), Enter to keep", profiles_,
-                           " ".join(sel["profiles"]))
-        plain = [n for n in chosen if n[0] not in "+-"]
-        kept = plain or sel["profiles"]
-        kept = [n for n in kept if f"-{n}" not in chosen] + [n[1:] for n in chosen if n[0] == "+"]
-        sel["profiles"] = sorted(set(kept)) or ["developer"]
+        rows = [(n, f"{data['profiles'][n]['title']:10} {text}") for n, text in profiles_.items()]
+        picked = checklist("2. Developer profiles (each adds to the developer foundation)", rows, sel["profiles"])
+        if picked is not None:
+            sel["profiles"] = picked or ["developer"]
+        else:
+            menu(dict(rows), sel["profiles"])
+            chosen = ask_names("Profiles by number or name (-N removes), Enter to keep", profiles_,
+                               " ".join(sel["profiles"]))
+            plain = [n for n in chosen if n[0] not in "+-"]
+            kept = plain or sel["profiles"]
+            kept = [n for n in kept if f"-{n}" not in chosen] + [n[1:] for n in chosen if n[0] == "+"]
+            sel["profiles"] = sorted(set(kept)) or ["developer"]
     plan = plan_from(data, sel, True)
-    print("==> 3. Optional tools ([x] is already included by your choices; Lima, UTM and the AI agents are optional)")
     options = [name for names in data["categories"].values() for name in names]
-    number = 0
+    rows = []
     for category, names in data["categories"].items():
-        print(f" {category}")
-        for name in names:
-            number += 1
-            item = data["modules"][name]
-            print(f"  {number:2}. [{'x' if name in plan['modules'] else ' '}] {item['title']:28} {item['purpose']}")
-    for token in ask_names("Add by number or name (several allowed), -N removes, Enter for none", options):
+        rows.append((None, category))
+        rows += [(n, f"{data['modules'][n]['title']:28} {data['modules'][n]['purpose']}") for n in names]
+    picked = checklist("3. Optional tools (your profiles are already ticked; Lima, UTM and AI agents are optional)",
+                       rows, plan["modules"])
+    if picked is not None:
+        tokens = [f"-{n}" for n in options if n in plan["modules"] and n not in picked] + \
+                 [n for n in picked if n not in plan["modules"]]
+    else:
+        print("==> 3. Optional tools ([x] is already included by your choices; Lima, UTM and the AI agents are optional)")
+        number = 0
+        for category, names in data["categories"].items():
+            print(f" {category}")
+            for name in names:
+                number += 1
+                item = data["modules"][name]
+                print(f"  {number:2}. [{'x' if name in plan['modules'] else ' '}] {item['title']:28} {item['purpose']}")
+        tokens = ask_names("Add by number or name (several allowed), -N removes, Enter for none", options)
+    for token in tokens:
         name = token.lstrip("+-")
         if token.startswith("-"):
             sel["tools"] = [t for t in sel["tools"] if t != name]

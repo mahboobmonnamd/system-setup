@@ -34,7 +34,8 @@ make setup
 
 ## 3. Choose, review and confirm
 
-`make setup` asks in plain words (menu numbers or names; Enter accepts the default):
+`make setup` asks in plain words. Move with the arrow keys, press Space to tick or untick and Enter to confirm
+(without a capable terminal, type menu numbers or names instead):
 
 1. **Machine:** Personal, Work or Minimal.
 2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more; combine as many as you like.
