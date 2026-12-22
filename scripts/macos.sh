@@ -128,7 +128,8 @@ dock_paths=()
 select_first_app() {
   local app
   for app in "$@"; do
-    if [[ -d "$app" ]]; then dock_paths+=("$app"); return 0; fi
+    # Pin the real app: on macOS 27 /Applications/Safari.app is a symlink, which the Dock shows as a shortcut.
+    if [[ -d "$app" ]]; then dock_paths+=("$(cd -P -- "$app" && pwd -P)"); return 0; fi
   done
   return 0
 }
