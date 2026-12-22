@@ -63,7 +63,7 @@ These have no local skills and cannot run commands on your Mac. Ask for a HyperF
 
 With Claude Code or Codex (skills installed):
 
-1. "Using /hyperframes, make a 30-second product explainer for https://example.com with a Kokoro voiceover and captions. Preview it, then render output.mp4."
+1. "Using the HyperFrames skill (`/hyperframes:hyperframes` in Claude Code), make a 30-second product explainer for https://example.com with a Kokoro voiceover and captions. Preview it, then render output.mp4."
 2. "Transcribe screen-recording.mp4 with Parakeet, then make a captioned 45-second short with the best moments. Keep the original audio."
 3. "Make a vertical 1080x1920 social clip with three title cards, a bold headline style and background music from music.mp3."
 4. "Animate this CSV as a bar chart race, 20 seconds, with a title and a one-line takeaway at the end."
@@ -72,3 +72,4 @@ With Claude Code or Codex (skills installed):
 With the Claude app or ChatGPT:
 
 6. "Write a HyperFrames composition (HTML) for a 20-second landscape intro for my podcast. Include the title, a waveform-style animation and captions from this script: ... Tell me which files to create."
+7. "Here is my product launch announcement: ... Turn it into a 30-second HyperFrames video plan: scene list with timings, on-screen text, and a voiceover script I can give to `npx hyperframes tts`. Then write the composition HTML."
