@@ -336,15 +336,15 @@ class SetupFlowTests(Home):
         self.assertEqual(profiles.load_selection()["profiles"], ["backend"])
 
     def test_interactive_choices_are_resolved_and_confirmed(self):
-        answers = ["work", "web backend", "-python go", "y", "macos", "-nvim lazygit", "y"]
+        answers = ["work", "web backend", "-python go", "y", "macos", "y"]
         shown, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
         self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]), ("work", ["backend", "web"], ["go"]))
-        self.assertEqual(saved["skip"], ["config:nvim", "macos", "python"])
-        self.assertEqual(saved["configs"], ["lazygit"])
-        self.assertEqual(sum("Add by number" in prompt for prompt in shown), 2)  # tools, configurations
+        self.assertEqual(saved["skip"], ["macos", "python"])
+        self.assertEqual(saved["configs"], [])  # configurations follow the choices; no separate prompt
+        self.assertEqual(sum("Add by number" in prompt for prompt in shown), 1)  # tools only
         self.assertEqual(self.order[0], "install")
 
     def test_menu_numbers_and_names_are_interchangeable(self):

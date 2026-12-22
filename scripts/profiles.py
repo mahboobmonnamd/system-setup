@@ -675,8 +675,9 @@ def ask(prompt, default=""):
     return reply or default
 
 
-def confirm(prompt):
-    return ask(f"{prompt} (y/N)").lower() in ("y", "yes")
+def confirm(prompt, default=False):
+    reply = ask(f"{prompt} ({'Y/n' if default else 'y/N'})").lower()
+    return default if not reply else reply in ("y", "yes")
 
 
 def ask_names(prompt, valid, default=""):
@@ -869,20 +870,9 @@ def prompt_advanced(data, sel, installed):
         menu(optional, included)
         excluded = ask_names("Exclude foundation components", optional, " ".join(
             t for t in sel["skip"] if t in optional))
+    # Configurations (dotfile packages) follow the foundation and tool choices; no separate prompt.
     kept = [t for t in sel["skip"] if t not in foundation]
-    sel["skip"] = kept + excluded
-    plan = plan_from(data, sel, True, installed)
-    print("==> Configurations (curated Stow packages; applied to tools you already have too)")
-    menu({n: f"{n:10} {i['description']}" for n, i in data["configs"].items()}, plan["configs"])
-    for token in ask_names("Add by number or name, -N removes, Enter to keep", data["configs"]):
-        name = token.lstrip("+-")
-        sel["skip"] = [t for t in sel["skip"] if t != f"config:{name}"]
-        if token.startswith("-"):
-            sel["configs"] = [c for c in sel["configs"] if c != name]
-            sel["skip"].append(f"config:{name}")
-        else:
-            sel["configs"] = sorted(set(sel["configs"]) | {name})
-    sel["skip"] = sorted(set(sel["skip"]))
+    sel["skip"] = sorted(set(kept + excluded))
 
 
 # --- Setup steps after packages and configuration -----------------------------------------
@@ -924,7 +914,8 @@ def macos_consent(plan, sel, interactive):
     if not plan["macos"] or not native_mac():
         return False
     subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
-    return confirm("Apply these macOS preferences after installation") if interactive else os.environ.get("MACOS_APPLY") == "1"
+    return confirm("Apply these macOS preferences after installation", default=True) if interactive \
+        else os.environ.get("MACOS_APPLY") == "1"
 
 
 def macos_step(plan, sel, consent):
