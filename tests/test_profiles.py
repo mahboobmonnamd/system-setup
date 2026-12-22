@@ -100,10 +100,9 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(profiles.config_steps(plan)[1:], ["install the reviewed fzf-git script (only with a Zsh login shell)"])
 
     def test_skip_manager_excludes_managed_runtimes_and_retains_unrelated_tools(self):
-        plan = self.plan("fullstack systems", "go", skip="mise")
-        self.assertEqual((plan["runtimes"], plan["skipped_runtimes"]), (["rust"], ["go", "node", "python"]))
-        self.assertNotIn("brew:mise", plan["packages"])
-        self.assertIn("brew:uv", self.plan("fullstack", skip="mise")["packages"])
+        # Mise is mandatory foundation: it cannot be skipped.
+        with self.assertRaises(ValueError):
+            self.plan("fullstack systems", "go", skip="mise")
         self.assertEqual(self.plan("systems", skip="rustup")["runtimes"], [])
 
     def test_skip_respects_terminal_editor_and_config_dependencies(self):
@@ -212,14 +211,14 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(calls[-1][-2:], ["install", "go"])
 
     def test_skip_is_applied_to_manifest_and_provisioning(self):
-        plan = profiles.resolve(profiles.catalogue(), "personal", ["fullstack"], [], skip=["mise", "atuin"])
+        plan = profiles.resolve(profiles.catalogue(), "personal", ["fullstack"], [], skip=["atuin"])
         calls = []
 
         def run(args, **kwargs):
             calls.append(args)
             if args[1:3] == ["bundle", "install"]:
                 manifest = Path(args[-1].split("=", 1)[1]).read_text()
-                self.assertNotIn('brew "mise"', manifest)
+                self.assertIn('brew "mise"', manifest)
                 self.assertNotIn('brew "atuin"', manifest)
                 self.assertIn('brew "uv"', manifest)
             return subprocess.CompletedProcess(args, 0)
@@ -228,7 +227,9 @@ class ExecutionTests(unittest.TestCase):
                 patch.object(profiles, "brew_inventory", return_value=set()), \
                 patch.object(profiles.subprocess, "run", side_effect=run):
             profiles.install(plan, set())
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)  # bundle install, then mise runtimes (mise is mandatory)
+        self.assertTrue(calls[-1][1].endswith("native_runtimes.sh"))
+        self.assertIn("node", calls[-1])
 
     def test_minimal_install_does_not_call_runtime_script(self):
         plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], [])
@@ -279,13 +280,11 @@ class ExecutionTests(unittest.TestCase):
             self.assertIn("reviewed fzf-git script", default.stdout)
             self.assertIn("applied only after explicit consent", default.stdout)
             self.assertEqual(list(home.iterdir()), before)
-            skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin mise"],
+            skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin"],
                                      cwd=repo, env=env, capture_output=True, text=True, timeout=30)
             self.assertEqual(skipped.returncode, 0, skipped.stderr)
             self.assertNotIn("unknown brew:atuin", skipped.stdout)
-            self.assertNotIn("unknown brew:mise", skipped.stdout)
-            self.assertIn("Omitted package requests: brew:atuin, brew:mise", skipped.stdout)
-            self.assertIn("Runtime provisioning skipped: node, python", skipped.stdout)
+            self.assertIn("Omitted package requests: brew:atuin", skipped.stdout)
 
 
 if __name__ == "__main__":

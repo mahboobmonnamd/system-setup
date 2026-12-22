@@ -20,6 +20,8 @@ APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "ia
                     "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
+# Foundation items every setup installs: runtimes and the curated shell depend on them.
+FOUNDATION_MANDATORY = ("mise", "shell")
 DOCS_URL = "https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/"
 
 
@@ -114,6 +116,8 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
     # Exclude after persona composition so a skip applies to every inherited
     # source; Homebrew itself remains responsible for transitive dependencies.
     skip_modules, skip_packages = exclusions(data, skip)
+    if "shell" in skip_modules or "brew:mise" in skip_packages:
+        raise ValueError("Mise and curated Zsh are mandatory foundation; remove them from SKIP.")
     requested_runtimes = {r for name in modules for r in data["modules"][name].get("runtimes", [])}
     requested_packages = {p for name in modules for field in ("packages", machine)
                           for p in data["modules"][name].get(field, [])}
@@ -571,8 +575,31 @@ def run_configuration(plan, installed):
     if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
         subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT, check=True)
     if failed:
+        owners = sorted({owner for name in failed for owner in foreign_links(name)})
+        if owners:
+            raise ValueError("Not applied: " + ", ".join(failed) + ". These links in your home point to another checkout "
+                             "of this repository: " + ", ".join(owners) + ". Run make setup from that checkout "
+                             "(or remove those links), then rerun.")
         raise ValueError("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
                          "(a local Git override can live in ~/.gitconfig.local), then rerun make configure.")
+
+
+def foreign_links(name):
+    """Home links for one Stow package that point at a different checkout's stow/ folder."""
+    own = (ROOT / "stow").resolve()
+    owners = set()
+    package = ROOT / "stow" / name
+    if not package.is_dir():
+        return owners
+    for path in package.rglob("*"):
+        if path.is_dir():
+            continue
+        target = Path.home() / path.relative_to(package)
+        if target.is_symlink():
+            resolved = target.resolve()
+            if "stow" in resolved.parts and own not in resolved.parents and resolved != own:
+                owners.add(str(Path(*resolved.parts[:resolved.parts.index("stow")])))
+    return owners
 
 
 # --- Remembered selection -------------------------------------------------------
@@ -671,8 +698,9 @@ def ask(prompt, default=""):
     return reply or default
 
 
-def confirm(prompt):
-    return ask(f"{prompt} (y/N)").lower() in ("y", "yes")
+def confirm(prompt, default=False):
+    reply = ask(f"{prompt} ({'Y/n' if default else 'y/N'})").lower()
+    return default if not reply else reply in ("y", "yes")
 
 
 def ask_names(prompt, valid, default=""):
@@ -701,7 +729,7 @@ def checklist(title, rows, selected, single=False):
     except (ImportError, curses.error):
         return None
     labels = {name: label.split("  ")[0].strip() for name, label in rows if name}
-    print("  Selected:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
+    print(f"  {title}:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
     return [name for name, _ in rows if name in chosen]
 
 
@@ -771,9 +799,9 @@ def prompt_selection(data, sel, installed):
     if choice == "minimal":
         sel["profiles"] = ["minimal"]
         rules = [("personal", "Personal  your own Mac"), ("work", "Work      an employer's Mac")]
-        picked = checklist("Which rules apply to optional tools?", rules, [sel["machine"] or "personal"], single=True)
+        picked = checklist("Optional tools follow the rules of", rules, [sel["machine"] or "personal"], single=True)
         if picked is None:
-            print("  Which rules apply to optional tools?  1. personal   2. work (an employer's Mac)")
+            print("  Optional tools follow the rules of:  1. personal   2. work (an employer's Mac)")
         sel["machine"] = picked[0] if picked else ask_names(
             "Choose one", ["personal", "work"], sel["machine"] or "personal")[0]
     else:
@@ -852,24 +880,22 @@ def ask_approval(data, sel, installed):
 
 
 def prompt_advanced(data, sel, installed):
-    print("==> Foundation (preselected; exclude what you do not want, by number or name)")
-    menu(data["foundation"], [])
-    kept = [t for t in sel["skip"] if t not in data["foundation"]]
-    excluded = ask_names("Exclude foundation components", data["foundation"], " ".join(
-        t for t in sel["skip"] if t in data["foundation"]))
-    sel["skip"] = kept + excluded
-    plan = plan_from(data, sel, True, installed)
-    print("==> Configurations (curated Stow packages; applied to tools you already have too)")
-    menu({n: f"{n:10} {i['description']}" for n, i in data["configs"].items()}, plan["configs"])
-    for token in ask_names("Add by number or name, -N removes, Enter to keep", data["configs"]):
-        name = token.lstrip("+-")
-        sel["skip"] = [t for t in sel["skip"] if t != f"config:{name}"]
-        if token.startswith("-"):
-            sel["configs"] = [c for c in sel["configs"] if c != name]
-            sel["skip"].append(f"config:{name}")
-        else:
-            sel["configs"] = sorted(set(sel["configs"]) | {name})
-    sel["skip"] = sorted(set(sel["skip"]))
+    foundation = data["foundation"]
+    optional = {n: t for n, t in foundation.items() if n not in FOUNDATION_MANDATORY}
+    print("Always included: " + ", ".join(FOUNDATION_MANDATORY) + " (Mise runs the language runtimes; curated Zsh is the shell)")
+    included = [n for n in optional if n not in sel["skip"]]
+    rows = [(n, f"{n:8}  {text}") for n, text in optional.items()]
+    picked = checklist("Foundation (installed by default; untick to exclude)", rows, included)
+    if picked is not None:
+        excluded = [n for n in optional if n not in picked]
+    else:
+        print("==> Foundation (installed by default; [x] is included; exclude by number or name)")
+        menu(optional, included)
+        excluded = ask_names("Exclude foundation components", optional, " ".join(
+            t for t in sel["skip"] if t in optional))
+    # Configurations (dotfile packages) follow the foundation and tool choices; no separate prompt.
+    kept = [t for t in sel["skip"] if t not in foundation]
+    sel["skip"] = sorted(set(kept + excluded))
 
 
 # --- Setup steps after packages and configuration -----------------------------------------
@@ -911,7 +937,8 @@ def macos_consent(plan, sel, interactive):
     if not plan["macos"] or not native_mac():
         return False
     subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
-    return confirm("Apply these macOS preferences after installation") if interactive else os.environ.get("MACOS_APPLY") == "1"
+    return confirm("Apply these macOS preferences after installation", default=True) if interactive \
+        else os.environ.get("MACOS_APPLY") == "1"
 
 
 def macos_step(plan, sel, consent):
