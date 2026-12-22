@@ -128,15 +128,16 @@ dock_paths=()
 select_first_app() {
   local app
   for app in "$@"; do
-    # Pin the real app: on macOS 27 /Applications/Safari.app is a symlink, which the Dock shows as a shortcut.
-    if [[ -d "$app" ]]; then dock_paths+=("$(cd -P -- "$app" && pwd -P)"); return 0; fi
+    if [[ -d "$app" ]]; then dock_paths+=("$app"); return 0; fi
   done
   return 0
 }
 select_curated_dock() {
   dock_paths=()
   select_first_app "/System/Applications/Apps.app" "/System/Applications/Launchpad.app" "/Applications/Launchpad.app"
-  select_first_app "/Applications/Safari.app" "/System/Applications/Safari.app" \
+  # Apple's own Dock path first: on macOS 27 /Applications/Safari.app is a symlink, shown as a shortcut.
+  select_first_app "/System/Cryptexes/App/System/Applications/Safari.app" \
+    "/Applications/Safari.app" "/System/Applications/Safari.app" \
     "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app"
   case " $dock_selection " in
     *" seyal "*) select_first_app "/Applications/Seyal.app" "/System/Applications/Utilities/Terminal.app" "/Applications/Utilities/Terminal.app";;

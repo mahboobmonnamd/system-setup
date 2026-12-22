@@ -196,21 +196,10 @@ class CuratedDockTests(unittest.TestCase):
         self.assertEqual(self.select(paths, PROFILES="mobile"), paths[1:])
         self.assertEqual(self.select(paths, TOOLS="seyal"), paths[:1])
 
-    def test_symlinked_app_is_pinned_at_its_real_path(self):
-        # macOS 27: /Applications/Safari.app is a symlink into the Safari cryptex.
-        real = "/System/Cryptexes/App/System/Applications/Safari.app"
-        source = SCRIPT.read_text()
-        block = source.split("# Curated Dock selection:", 1)[1].split("# End curated Dock selection", 1)[0]
-        block = block[block.index("dock_paths=()"):]
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            (root / real.lstrip("/")).mkdir(parents=True)
-            (root / "Applications").mkdir()
-            (root / "Applications/Safari.app").symlink_to(root / real.lstrip("/"))
-            result = subprocess.run(["bash", "-c", "set -euo pipefail\n" + block +
-                                     f'\nselect_first_app "{root}/Applications/Safari.app"\nprintf "%s" "${{dock_paths[0]}}"'],
-                                    capture_output=True, text=True, check=True)
-            self.assertEqual(result.stdout, os.path.realpath(root / real.lstrip("/")))
+    def test_safari_uses_apples_cryptex_path_when_present(self):
+        # macOS 27: /Applications/Safari.app is a symlink; Apple's default Dock pins the cryptex path.
+        cryptex = "/System/Cryptexes/App/System/Applications/Safari.app"
+        self.assertEqual(self.select([cryptex, "/Applications/Safari.app"]), [cryptex])
 
     def test_no_app_paths_selects_nothing(self):
         self.assertEqual(self.select([]), [])
