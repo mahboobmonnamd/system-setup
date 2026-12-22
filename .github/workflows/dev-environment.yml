@@ -180,6 +180,7 @@ jobs:
           # No identity yet: verification is incomplete, which is not success.
           status=0; make verify || status=$?
           test "$status" = 2
+          mkdir -p -m 700 "$HOME/.ssh"   # setup no longer links SSH config, so ~/.ssh may not exist yet
           ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519_personal"
           printf 'CI User\nci@example.com\ny\n' | bash scripts/git_setup.sh personal
           test -L "$HOME/.ssh/config"
