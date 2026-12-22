@@ -83,7 +83,8 @@ class NativeRuntimeTests(unittest.TestCase):
 
     def run_check(self):
         env = {**os.environ, "HOME": str(self.root), "PATH": f"{self.bin}:/usr/bin:/bin",
-               "FAKE_PREFIX": str(self.root), "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log)}
+               "FAKE_PREFIX": str(self.root), "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log),
+               "HOMEBREW_PREFIX": str(self.root)}
         return subprocess.run(["bash", str(ROOT / "scripts/native_runtimes.sh"), "check"],
                               cwd=self.root, env=env, text=True, capture_output=True, timeout=20)
 
@@ -164,6 +165,15 @@ class NativeRuntimeTests(unittest.TestCase):
         self.assertNotIn("command not found", result.stderr)  # cmake/pkg-config/uv are optional
         self.assertIn("mise exec -- node --version", self.calls())  # reached the smoke tests
         self.assertFalse(any(c.startswith("rustup") for c in self.calls()))
+
+    def test_check_finds_keg_only_rustup_off_path(self):
+        keg = self.root / "opt/rustup/bin"
+        keg.mkdir(parents=True)
+        (self.bin / "rustup").rename(keg / "rustup")
+        (self.state / "rust").write_text("stable-aarch64-apple-darwin")
+        result = self.run_check()
+        self.assertNotIn("No runtime configured", result.stderr)
+        self.assertIn("rustup run stable-aarch64-apple-darwin rustc --version", self.calls())
 
     def test_check_requires_one_configured_runtime_including_rust(self):
         (self.bin / "rustup").unlink()

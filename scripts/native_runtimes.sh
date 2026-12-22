@@ -89,6 +89,9 @@ if [[ $mode == install ]]; then
   exit 0
 fi
 
+# Homebrew rustup is keg-only: find it even when the shell has not added it to PATH.
+rustup_keg="${HOMEBREW_PREFIX:-/opt/homebrew}/opt/rustup/bin"
+[[ ! -x "$rustup_keg/rustup" ]] || PATH="$rustup_keg:$PATH"
 toolchain=$(default_rust)
 ready=()
 [[ -z $toolchain ]] || ready+=(rust)
