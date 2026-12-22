@@ -32,12 +32,12 @@
     "Cloud and data": ["aws", "azure", "gcp", "databases"],
     "Terminal and editors": ["neovim", "vscode", "seyal"],
     "Containers and virtual machines": ["containers", "container-client", "lima", "utm"],
-    "AI agents": ["claude", "codex"],
+    "AI tools": ["claude", "codex", "claude-desktop", "chatgpt"],
     "Security and backup": ["backup"],
     "Infrastructure and Kubernetes": ["iac", "kubernetes", "container-tools"],
     "Developer utilities": ["api-tools", "web-tools", "native-tools", "shell-quality", "quality-tools", "yaml", "postgres-client", "dev-utilities"],
     "Video and voice": ["video-tools", "voice-tools"],
-    "Applications": ["bitwarden", "brave", "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"]
+    "Applications": ["bitwarden", "brave", "google-chrome", "discord", "google-drive", "obsidian", "loop", "finicky", "lock-my-keyboard"]
   },
   "configs": {
     "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"]},
