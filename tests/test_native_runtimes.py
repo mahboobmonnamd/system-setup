@@ -96,12 +96,6 @@ class NativeRuntimeTests(unittest.TestCase):
         self.assertNotIn("No mise runtime configured", result.stderr)
         self.assertIn("cmake", result.stderr)  # got past the runtime checks to the smoke tests
 
-    def test_check_requires_one_configured_runtime(self):
-        (self.state / "rust").write_text("stable-aarch64-apple-darwin")
-        result = self.run_check()
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("No mise runtime configured", result.stderr)
-
     def calls(self):
         return self.log.read_text().splitlines()
 
@@ -145,6 +139,35 @@ class NativeRuntimeTests(unittest.TestCase):
         self.assertIn("mise use --global zig@latest", self.calls())
         self.assertFalse(any("rustup" in c or "node@" in c or "go@" in c or "python@" in c
                              for c in self.calls()))
+
+    def test_selected_flutter_and_java_are_mise_managed(self):
+        result = self.run_script("flutter", "java")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mise use --global flutter@latest", self.calls())
+        self.assertIn("mise use --global java@temurin-25", self.calls())
+        self.assertFalse(any("rustup" in c or "node@" in c for c in self.calls()))
+
+    def test_existing_java_default_not_replaced(self):
+        (self.state / "java").write_text("java@temurin-21")
+        result = self.run_script("java")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("mise use --global java@temurin-25", self.calls())
+        self.assertIn("mise install java", self.calls())
+
+    def test_check_with_only_node_and_no_rustup(self):
+        (self.bin / "rustup").unlink()
+        (self.state / "node").write_text("node@1")
+        result = self.run_check()
+        self.assertNotIn("No runtime configured", result.stderr)
+        self.assertNotIn("No Rust default", result.stderr)
+        self.assertIn("cmake", result.stderr)  # reached the smoke tests
+        self.assertFalse(any(c.startswith("rustup") for c in self.calls()))
+
+    def test_check_requires_one_configured_runtime_including_rust(self):
+        (self.bin / "rustup").unlink()
+        result = self.run_check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No runtime configured", result.stderr)
 
     def test_unknown_runtime_is_rejected_before_commands(self):
         result = self.run_script("bad")

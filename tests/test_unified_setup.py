@@ -109,8 +109,9 @@ class ResolutionTests(unittest.TestCase):
     def test_multiple_profiles_and_tools_combine_without_restriction(self):
         result = plan("web mobile cloud", "containers lima go", skip="android")
         self.assertTrue({"web", "mobile", "cloud", "developer"} <= set(result["profiles"]))
-        self.assertTrue({"cask:orbstack", "brew:lima", "cask:flutter", "brew:awscli"} <= set(result["packages"]))
+        self.assertTrue({"cask:orbstack", "brew:lima", "brew:awscli"} <= set(result["packages"]))
         self.assertIn("go", result["runtimes"])
+        self.assertIn("flutter", result["runtimes"])
         self.assertNotIn("cask:android-studio", result["packages"])
 
     def test_foundation_exclusions_are_respected_by_configuration_and_dependents(self):

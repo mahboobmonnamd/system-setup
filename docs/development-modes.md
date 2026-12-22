@@ -101,7 +101,7 @@ These hold work, so never clear them by size, age or folder name:
 
 ## Tools kept for people
 
-A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go, Python 3.13 and Zig latest), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
+A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go, Python 3.13, Zig latest, Flutter latest and Temurin 25 LTS Java), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
 
 The developer tools in `brew/profiles.json` provide what a developer needs day to day, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and the Work container engine lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
@@ -117,7 +117,7 @@ Start from a developer profile, not the hardware or an inventory of apps.
 | `web` — frontend developer | Node through mise; project-managed TypeScript and browser tooling |
 | `backend` — backend developer | Python through mise, uv, HTTP client, just, PostgreSQL client |
 | `fullstack` — full-stack developer | Web and backend: Node, Python, HTTP and PostgreSQL clients |
-| `mobile` — mobile developer | Android Studio, Flutter and manual Xcode/Simulator setup |
+| `mobile` — mobile developer | Android Studio, Flutter (through mise) and manual Xcode/Simulator setup |
 | `systems` — systems engineer | Rustup, CLT/C/C++, cmake, pkgconf, hyperfine |
 | `cloud` — cloud architect | OpenTofu on personal Macs, approved Terraform on work Macs; AWS CLI and YAML tools |
 | `devops` — DevOps/SRE | Kubernetes CLI, Helm, Kustomize, kubectx, k9s, stern, YAML and shell quality tools |
@@ -154,7 +154,7 @@ Other optional tools include database analytics clients, backup utilities,
 AI CLI agents, containers, Lima and UTM. No profile implicitly starts an agent,
 container engine, VM or cluster. See official Homebrew entries for
 [Android Studio](https://formulae.brew.sh/cask/android-studio),
-[Flutter](https://formulae.brew.sh/cask/flutter), [DuckDB](https://formulae.brew.sh/formula/duckdb),
+[DuckDB](https://formulae.brew.sh/formula/duckdb),
 [AWS CLI](https://formulae.brew.sh/formula/awscli), [Azure CLI](https://formulae.brew.sh/cask/azure-cli)
 and [Google Cloud CLI](https://formulae.brew.sh/cask/gcloud-cli). Confirm vendor
 terms and employer approval before installing any work tooling.
@@ -247,7 +247,7 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   identities for package-only omission. `make profiles` lists module IDs.
   Known but unselected entries are no-ops; unknown/ambiguous entries fail
   before install. Exclusions win over inherited and explicit selections.
-- Mise remains the runtime manager for Node, Go, Python and Zig; Rustup for Rust.
+- Mise remains the runtime manager for Node, Go, Python, Zig, Flutter and Java; Rustup for Rust. OpenTofu and Terraform stay on Homebrew because they are tools, not languages, and the choice differs per machine.
   Skip a language to omit that language and its module. A shared manager stays
   if another selected language needs it. Mise is mandatory foundation on
   developer profiles and cannot be skipped; `SKIP=rustup` omits Rust
