@@ -153,6 +153,55 @@ class GitSetupTests(unittest.TestCase):
         self.assertEqual(oct((self.home / ".ssh").stat().st_mode & 0o777), "0o700")
         self.assertTrue((self.home / ".ssh/id_ed25519_personal.pub").exists())
 
+    def fake_gh(self, add_status=0, add_output=""):
+        gh = self.bin / "gh"
+        log = self.home.parent / "gh.log"
+        gh.write_text("#!/bin/sh\n"
+                      f'echo "$*" >> "{log}"\n'
+                      'case "$1 $2" in\n'
+                      '  "auth status") exit 0 ;;\n'
+                      '  "api user") echo octo ;;\n'
+                      f'  "ssh-key add") echo "{add_output}"; exit {add_status} ;;\n'
+                      'esac\n')
+        gh.chmod(0o700)
+        return log
+
+    def test_new_key_is_labelled_with_the_email(self):
+        keygen = self.bin / "ssh-keygen"
+        args = self.home.parent / "keygen.args"
+        keygen.write_text(f'#!/bin/sh\necho "$*" > "{args}"\n'
+                          'while [ $# -gt 0 ]; do [ "$1" = -f ] && f="$2"; shift; done\n'
+                          'echo private > "$f"; echo "ssh-ed25519 AAAATEST fixture@mac" > "$f.pub"\n')
+        keygen.chmod(0o700)
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertIn("-C mahboob@example.com", args.read_text())
+
+    def test_signed_in_gh_adds_authentication_and_signing_keys(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh()
+        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "", ""])  # Enter = default yes
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = log.read_text()
+        self.assertIn("--type authentication", calls)
+        self.assertIn("--type signing", calls)
+        self.assertIn("GitHub account octo", result.stderr)
+        self.assertIn("added to GitHub", result.stdout + result.stderr)
+
+    def test_work_key_is_not_added_to_gh_without_a_yes(self):
+        self.install_existing_personal_key("work")
+        log = self.fake_gh()
+        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("ssh-key add", log.read_text())
+        self.assertIn("settings/ssh/new", result.stdout + result.stderr)
+
+    def test_key_already_on_github_counts_as_added(self):
+        self.install_existing_personal_key()
+        self.fake_gh(add_status=1, add_output="key is already in use")
+        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "y", ""])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("already has this", result.stdout + result.stderr)
+
     def test_key_path_with_spaces_is_quoted_for_git_and_verified(self):
         self.install_existing_personal_key()
         self.assertIn(" ", str(self.home))

@@ -61,7 +61,7 @@ References: [GitHub tokens](https://docs.github.com/en/authentication/keeping-yo
 | gitleaks hook | Blocks secrets on commit (templateDir)            |
 | `git init` in old repo | Adopts the secret-guard hook                      |
 
-HTTPS remotes won’t match includeIf rules — switch to the SSH host alias. Upload each public key twice on GitHub: Authentication *and* Signing.
+HTTPS remotes won’t match includeIf rules — switch to the SSH host alias. Upload each public key twice on GitHub: Authentication *and* Signing. If the GitHub CLI is signed in (`gh auth login`), setup offers to add both for you after naming the account; otherwise it copies the key and opens the GitHub page.
 
 ## Common flows
 

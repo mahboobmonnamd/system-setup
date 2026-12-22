@@ -102,6 +102,30 @@ ask() {
   done
 }
 
+# Add the public key with the GitHub CLI when it is signed in and the person agrees.
+# The account is named first: on a work profile gh may be signed in to a personal account.
+github_add_keys() {
+  local profile="$1" key="$2" login reply type out hint="[Y/n]"
+  command -v gh >/dev/null || return 1
+  gh auth status --hostname github.com >/dev/null 2>&1 || return 1
+  login="$(gh api user --jq .login 2>/dev/null)" || return 1
+  [[ -n $login ]] || return 1
+  [[ $profile == personal ]] || hint="[y/N]"   # a work key goes to the work account: ask, default no
+  printf 'Add this %s key to GitHub account %s with gh? %s ' "$profile" "$login" "$hint" >&2
+  IFS= read -r reply || return 1
+  if [[ -z $reply ]]; then [[ $hint == "[Y/n]" ]] || return 1; else [[ $reply == [Yy]* ]] || return 1; fi
+  for type in authentication signing; do
+    if out="$(gh ssh-key add "${key}.pub" --title "$profile $(hostname -s)" --type "$type" 2>&1)"; then
+      continue
+    elif grep -qi "already" <<<"$out"; then
+      ok "GitHub already has this $type key"
+    else
+      warn "gh could not add the $type key: ${out:-unknown error} (permission: gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key)"
+      return 1
+    fi
+  done
+}
+
 setup_one() {
   local profile="$1"
   if [[ "$profile" != personal && "$profile" != work ]]; then
@@ -120,12 +144,28 @@ setup_one() {
     return 1
   fi
 
-  # 1. SSH key first, so the passphrase prompt is clearly its own step.
+  # 1. Name + email (first, so the key can carry the email as its label), with confirmation loop.
+  local cur_name="" cur_email=""
+  if [[ -f "$identity" ]]; then
+    cur_name="$(git config -f "$identity" user.name 2>/dev/null || true)"
+    cur_email="$(git config -f "$identity" user.email 2>/dev/null || true)"
+  fi
+  local name email
+  while true; do
+    name="$(ask "Name for $profile"  "$cur_name")"
+    email="$(ask "Email for $profile" "$cur_email")"
+    printf '\n  name:  %s\n  email: %s\n' "$name" "$email" >&2
+    printf 'Correct? [Y/n] ' >&2; local yn; IFS= read -r yn
+    [[ -z "$yn" || "$yn" == [Yy]* ]] && break
+    cur_name="$name"; cur_email="$email"   # keep as editable defaults, retry
+  done
+
+  # 2. SSH key; the passphrase prompt is its own step.
   if [[ -f "$key" ]]; then
     ok "ssh key exists: $key (keeping it)"
   else
     info "Generating SSH key (you'll be asked for a passphrase — can be blank):"
-    if ! ssh-keygen -t ed25519 -C "${profile}@$(hostname -s)" -f "$key"; then
+    if ! ssh-keygen -t ed25519 -C "$email" -f "$key"; then
       warn "key generation failed/cancelled for $profile — skipping this profile"
       return 1
     fi
@@ -146,22 +186,6 @@ setup_one() {
         return 1
       fi
     fi
-  done
-
-  # 2. Name + email, with confirmation loop.
-  local cur_name="" cur_email=""
-  if [[ -f "$identity" ]]; then
-    cur_name="$(git config -f "$identity" user.name 2>/dev/null || true)"
-    cur_email="$(git config -f "$identity" user.email 2>/dev/null || true)"
-  fi
-  local name email
-  while true; do
-    name="$(ask "Name for $profile"  "$cur_name")"
-    email="$(ask "Email for $profile" "$cur_email")"
-    printf '\n  name:  %s\n  email: %s\n' "$name" "$email" >&2
-    printf 'Correct? [Y/n] ' >&2; local yn; IFS= read -r yn
-    [[ -z "$yn" || "$yn" == [Yy]* ]] && break
-    cur_name="$name"; cur_email="$email"   # keep as editable defaults, retry
   done
 
   # 3. Write the identity file (from the tracked template, then fill in).
@@ -188,11 +212,19 @@ setup_one() {
 
   # 4. Agent + Keychain, then show the public key to register on GitHub.
   ssh-add --apple-use-keychain "$key" 2>/dev/null || warn "couldn't add $key to agent"
-  info "On GitHub ($profile account) add this public key TWICE at"
-  info "https://github.com/settings/ssh/new — once as an 'Authentication Key'"
-  info "and once as a 'Signing Key' (so commits show Verified):"
-  cat "${key}.pub"
-  command -v pbcopy >/dev/null && { pbcopy < "${key}.pub"; ok "copied to clipboard"; }
+  if github_add_keys "$profile" "$key"; then
+    ok "public key added to GitHub as an Authentication and a Signing key"
+  else
+    info "On GitHub ($profile account) add this public key TWICE at"
+    info "https://github.com/settings/ssh/new — once as an 'Authentication Key'"
+    info "and once as a 'Signing Key' (so commits show Verified):"
+    cat "${key}.pub"
+    command -v pbcopy >/dev/null && { pbcopy < "${key}.pub"; ok "copied to clipboard"; }
+    # Open the page only for a person at the terminal, never in automation.
+    if [[ -t 0 ]] && command -v open >/dev/null; then
+      open "https://github.com/settings/ssh/new" 2>/dev/null || true
+    fi
+  fi
   info "Clone $profile repos with:  git clone git@$(host_alias "$profile"):OWNER/REPO.git"
   info "After registering the public key, verify SSH with: ssh -T git@$(host_alias "$profile")"
 }
