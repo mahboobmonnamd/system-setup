@@ -45,14 +45,16 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual(self.plan("backend", "go")["runtimes"], ["go", "python"])
         self.assertEqual(self.plan("backend", "lima")["runtimes"], ["python"])
         self.assertIn("brew:awscli", self.plan("cloud", "azure gcp")["packages"])
-        self.assertTrue({"cask:android-studio", "cask:flutter"} <= set(self.plan("mobile", "ios")["packages"]))
+        self.assertTrue("cask:android-studio" in self.plan("mobile", "ios")["packages"])
 
     def test_developer_tools_cover_the_profile_contents(self):
         self.assertTrue({"brew:libpq", "brew:uv", "brew:xh"} <= set(self.plan("backend")["packages"]))
         self.assertTrue({"brew:kubernetes-cli", "brew:helm", "brew:yq", "brew:shellcheck", "brew:shfmt"}
                         <= set(self.plan("devops")["packages"]))
         mobile = self.plan("mobile")
-        self.assertTrue({"cask:flutter", "cask:android-studio"} <= set(mobile["packages"]))
+        self.assertTrue({"brew:mise", "cask:android-studio"} <= set(mobile["packages"]))
+        self.assertIn("flutter", mobile["runtimes"])
+        self.assertNotIn("cask:flutter", mobile["packages"])
         self.assertTrue(any("Xcode" in step for step in mobile["manual"]))
 
     def test_composition_and_order_are_deterministic(self):
@@ -91,8 +93,8 @@ class ResolverTests(unittest.TestCase):
 
     def test_skip_applies_after_composition(self):
         plan = self.plan("fullstack systems mobile", skip="atuin starship python ios cask:android-studio")
-        self.assertEqual((plan["runtimes"], plan["skipped_runtimes"]), (["rust", "node"], ["python"]))
-        self.assertTrue({"brew:mise", "brew:rustup", "cask:flutter"} <= set(plan["packages"]))
+        self.assertEqual((plan["runtimes"], plan["skipped_runtimes"]), (["rust", "node", "flutter"], ["python"]))
+        self.assertTrue({"brew:mise", "brew:rustup"} <= set(plan["packages"]))
         self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
         self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
