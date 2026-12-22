@@ -701,7 +701,7 @@ def checklist(title, rows, selected, single=False):
     except (ImportError, curses.error):
         return None
     labels = {name: label.split("  ")[0].strip() for name, label in rows if name}
-    print("  Selected:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
+    print(f"  {title}:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
     return [name for name, _ in rows if name in chosen]
 
 
@@ -771,9 +771,9 @@ def prompt_selection(data, sel, installed):
     if choice == "minimal":
         sel["profiles"] = ["minimal"]
         rules = [("personal", "Personal  your own Mac"), ("work", "Work      an employer's Mac")]
-        picked = checklist("Which rules apply to optional tools?", rules, [sel["machine"] or "personal"], single=True)
+        picked = checklist("Optional tools follow the rules of", rules, [sel["machine"] or "personal"], single=True)
         if picked is None:
-            print("  Which rules apply to optional tools?  1. personal   2. work (an employer's Mac)")
+            print("  Optional tools follow the rules of:  1. personal   2. work (an employer's Mac)")
         sel["machine"] = picked[0] if picked else ask_names(
             "Choose one", ["personal", "work"], sel["machine"] or "personal")[0]
     else:
@@ -852,11 +852,18 @@ def ask_approval(data, sel, installed):
 
 
 def prompt_advanced(data, sel, installed):
-    print("==> Foundation (preselected; exclude what you do not want, by number or name)")
-    menu(data["foundation"], [])
-    kept = [t for t in sel["skip"] if t not in data["foundation"]]
-    excluded = ask_names("Exclude foundation components", data["foundation"], " ".join(
-        t for t in sel["skip"] if t in data["foundation"]))
+    foundation = data["foundation"]
+    included = [n for n in foundation if n not in sel["skip"]]
+    rows = [(n, f"{n:8}  {text}") for n, text in foundation.items()]
+    picked = checklist("Foundation (installed by default; untick to exclude)", rows, included)
+    if picked is not None:
+        excluded = [n for n in foundation if n not in picked]
+    else:
+        print("==> Foundation (installed by default; [x] is included; exclude by number or name)")
+        menu(foundation, included)
+        excluded = ask_names("Exclude foundation components", foundation, " ".join(
+            t for t in sel["skip"] if t in foundation))
+    kept = [t for t in sel["skip"] if t not in foundation]
     sel["skip"] = kept + excluded
     plan = plan_from(data, sel, True, installed)
     print("==> Configurations (curated Stow packages; applied to tools you already have too)")
