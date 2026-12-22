@@ -120,6 +120,19 @@ class ResolutionTests(unittest.TestCase):
         self.assertTrue(any("git-delta" in n and "config:git" in n for n in result["config_notes"]))
         self.assertFalse(result["macos"])
 
+    def test_home_links_into_another_checkout_are_named_in_the_failure(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            worktree, main, home = base / "worktree", base / "main", base / "home"
+            for root in (worktree, main):
+                (root / "stow/git").mkdir(parents=True)
+                (root / "stow/git/.gitconfig").write_text("[user]\n")
+            home.mkdir()
+            (home / ".gitconfig").symlink_to(main / "stow/git/.gitconfig")
+            with patch.object(profiles, "ROOT", worktree), patch.object(profiles.Path, "home", return_value=home):
+                self.assertEqual(profiles.foreign_links("git"), {str(main.resolve())})
+
     def test_minimal_ignores_installed_tools_unless_detection_is_requested(self):
         installed = {"brew:stow", "brew:lazygit", "brew:git-delta", "brew:starship"}
         self.assertEqual(plan("minimal", installed=installed)["configs"], ["git", "ssh"])

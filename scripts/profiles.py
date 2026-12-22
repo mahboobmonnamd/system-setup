@@ -575,8 +575,31 @@ def run_configuration(plan, installed):
     if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
         subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT, check=True)
     if failed:
+        owners = sorted({owner for name in failed for owner in foreign_links(name)})
+        if owners:
+            raise ValueError("Not applied: " + ", ".join(failed) + ". These links in your home point to another checkout "
+                             "of this repository: " + ", ".join(owners) + ". Run make setup from that checkout "
+                             "(or remove those links), then rerun.")
         raise ValueError("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
                          "(a local Git override can live in ~/.gitconfig.local), then rerun make configure.")
+
+
+def foreign_links(name):
+    """Home links for one Stow package that point at a different checkout's stow/ folder."""
+    own = (ROOT / "stow").resolve()
+    owners = set()
+    package = ROOT / "stow" / name
+    if not package.is_dir():
+        return owners
+    for path in package.rglob("*"):
+        if path.is_dir():
+            continue
+        target = Path.home() / path.relative_to(package)
+        if target.is_symlink():
+            resolved = target.resolve()
+            if "stow" in resolved.parts and own not in resolved.parents and resolved != own:
+                owners.add(str(Path(*resolved.parts[:resolved.parts.index("stow")])))
+    return owners
 
 
 # --- Remembered selection -------------------------------------------------------
