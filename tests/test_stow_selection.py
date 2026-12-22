@@ -110,19 +110,25 @@ class StowSelectionTests(unittest.TestCase):
         self.assertEqual(list(self.home.iterdir()), [])
         self.assertFalse(self.log.exists())
 
-    def test_stow_failure_restores_the_ssh_config_moved_aside(self):
+    def test_existing_ssh_config_is_a_stow_conflict_and_never_moved(self):
         ssh = self.home / ".ssh"
         ssh.mkdir(mode=0o700)
         (ssh / "config").write_text("Host mine\n")
         stow = self.bin / "stow"
         stow.write_text("#!/bin/sh\necho 'conflict' >&2\nexit 1\n")
-        result = self.run_stow("git ssh", ok=False)
+        result = self.run_stow("ssh", ok=False)
         self.assertEqual((ssh / "config").read_text(), "Host mine\n")
-        self.assertFalse((ssh / "config").is_symlink())
         self.assertEqual(list(ssh.glob("config.pre-stow.*")), [])
-        self.assertIn("Restored", result.stdout)
+        self.assertTrue((ssh / "config.local").exists())
         self.assertIn("existing files were not replaced", result.stderr)
 
+    def test_existing_ssh_config_is_left_alone_when_stow_succeeds_elsewhere(self):
+        ssh = self.home / ".ssh"
+        ssh.mkdir(mode=0o700)
+        (ssh / "config").write_text("Host mine\n")
+        self.run_stow("ssh")
+        self.assertEqual((ssh / "config").read_text(), "Host mine\n")
+        self.assertEqual(list(ssh.glob("config.pre-stow.*")), [])
 
 if __name__ == "__main__":
     unittest.main()

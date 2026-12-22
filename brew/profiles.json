@@ -23,7 +23,7 @@
     "mise": "Mise runtime manager",
     "shell": "Curated Zsh: prompt, history, completions, plugins and font",
     "git-ssh": "Git and SSH configuration with per-account identities and signing",
-    "macos": "Developer macOS preferences (previewed, applied by default; MACOS_APPLY=0 skips)"
+    "macos": "Developer macOS preferences (previewed; applied automatically the first time only)"
   },
   "categories": {
     "Languages and runtimes": ["node", "go", "rust", "python", "zig", "java"],
@@ -39,7 +39,7 @@
   },
   "configs": {
     "git": {"description": "Git defaults and per-account identity loading", "modules": ["git-ssh"]},
-    "ssh": {"description": "SSH host aliases for each Git account", "modules": ["git-ssh"]},
+    "ssh": {"description": "SSH host aliases for each Git account (opt-in: CONFIGS=ssh; Git identity setup links it)"},
     "git-delta": {"description": "delta diff pager for Git", "tools": ["brew:git-delta"], "needs": ["git"]},
     "zsh": {"description": "Curated Zsh (applied only when Zsh is your login shell)", "modules": ["shell"]},
     "nvim": {"description": "Neovim (LazyVim) configuration", "tools": ["brew:neovim"]},

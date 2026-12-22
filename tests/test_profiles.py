@@ -98,7 +98,7 @@ class ResolverTests(unittest.TestCase):
         self.assertFalse({"brew:atuin", "brew:starship", "brew:uv", "cask:android-studio"} & set(plan["packages"]))
         self.assertFalse(any("Xcode" in step or "Android Studio" in step for step in plan["manual"]))
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
-        self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "nvim", "lazygit"])
+        self.assertEqual(plan["configs"], ["git", "git-delta", "zsh", "nvim", "lazygit"])
         self.assertEqual(profiles.config_steps(plan)[1:], ["install the reviewed fzf-git script (only with a Zsh login shell)"])
 
     def test_skip_manager_excludes_managed_runtimes_and_retains_unrelated_tools(self):
@@ -111,9 +111,9 @@ class ResolverTests(unittest.TestCase):
         plan = self.plan("developer", skip="neovim cask:seyal-org/tap/seyal fzf-git")
         self.assertNotIn("tap:seyal-org/tap", plan["packages"])
         self.assertNotIn("brew:neovim", plan["packages"])
-        self.assertEqual(plan["configs"], ["git", "ssh", "git-delta", "zsh", "starship", "atuin", "lazygit"])
+        self.assertEqual(plan["configs"], ["git", "git-delta", "zsh", "starship", "atuin", "lazygit"])
         self.assertEqual(profiles.dock_apps(plan), ["existing"])
-        self.assertEqual(self.plan("developer", skip="git-delta")["configs"], ["git", "ssh", "zsh", "nvim", "starship", "atuin"])
+        self.assertEqual(self.plan("developer", skip="git-delta")["configs"], ["git", "zsh", "nvim", "starship", "atuin"])
         with self.assertRaises(ValueError):
             self.plan("developer", skip="stow")
         every = " ".join(f"config:{name}" for name in profiles.catalogue()["configs"])
@@ -277,10 +277,11 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(default.returncode, 0, default.stderr)
             self.assertNotIn(profiles.SEYAL, default.stdout)
             self.assertIn("brew:neovim", default.stdout)
-            for name in ("git", "ssh", "git-delta", "zsh", "nvim", "starship", "atuin", "lazygit"):
+            for name in ("git", "git-delta", "zsh", "nvim", "starship", "atuin", "lazygit"):
                 self.assertRegex(default.stdout, rf"\n  {name}\s+(will link|linked|stow not installed yet)")
             self.assertIn("reviewed fzf-git script", default.stdout)
-            self.assertIn("applied by default", default.stdout)
+            self.assertIn("the first time only", default.stdout)
+            self.assertNotRegex(default.stdout, r"\n  ssh\s")
             self.assertEqual(list(home.iterdir()), before)
             skipped = subprocess.run(["make", "plan", "PROFILE=personal", "PROFILES=fullstack", "SKIP=atuin"],
                                      cwd=repo, env=env, capture_output=True, text=True, timeout=30)

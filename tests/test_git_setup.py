@@ -26,7 +26,7 @@ class GitSetupTests(unittest.TestCase):
             "ssh-add": 'echo "$*" >> "$SSH_ADD_LOG"',
             "pbcopy": "cat >/dev/null",
             "stow": 'echo "$*" >> "$STOW_LOG"; for a in "$@"; do case "$a" in '
-                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig"; '
+                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig" || exit 1; '
                     'for f in common.gitconfig ignore template; do ln -s "$REPO_ROOT/stow/git/.config/git/$f" "$HOME/.config/git/$f"; done ;; '
                     'ssh) mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config" ;; esac; done',
         }
@@ -66,8 +66,6 @@ class GitSetupTests(unittest.TestCase):
 
     def test_setup_links_managed_ssh_config_with_stow(self):
         self.install_existing_personal_key()
-        original_config = self.home / ".ssh/config"
-        original_config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
 
         result = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -75,13 +73,26 @@ class GitSetupTests(unittest.TestCase):
         config = self.home / ".ssh/config"
         self.assertTrue(config.is_symlink())
         self.assertIn("IdentityFile ~/.ssh/id_ed25519_personal", config.read_text())
-        backups = list((self.home / ".ssh").glob("config.pre-stow.*"))
-        self.assertEqual(len(backups), 1)
-        self.assertIn("Host local-machine", backups[0].read_text())
+        self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
         self.assertIn("--apple-use-keychain", self.ssh_add_log.read_text())
         self.assertTrue((self.home / ".ssh/config.local").exists())
         self.assertIn("ssh -T git@github.com", result.stdout + result.stderr)
-        self.assertIn("--restow git ssh", (Path(self.env["STOW_LOG"])).read_text())
+        log = Path(self.env["STOW_LOG"]).read_text()
+        self.assertIn("--restow git", log)
+        self.assertIn("--restow ssh", log)
+
+    def test_existing_ssh_config_is_kept_and_identity_setup_still_completes(self):
+        self.install_existing_personal_key()
+        config = self.home / ".ssh/config"
+        config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
+
+        result = self.run_setup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertFalse(config.is_symlink())
+        self.assertIn("Host local-machine", config.read_text())
+        self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
+        self.assertIn("Existing ~/.ssh/config kept", result.stderr)
+        self.assertTrue((self.home / ".config/git/identity-personal.gitconfig").exists())
 
     def test_minimal_setup_activates_git_identity_without_developer_tools(self):
         self.install_existing_personal_key()
@@ -174,18 +185,16 @@ class GitSetupTests(unittest.TestCase):
 
     def test_stow_conflict_stops_before_git_identity_or_keychain_changes(self):
         self.install_existing_personal_key()
-        ssh = self.home / ".ssh"
-        ssh.mkdir(mode=0o700, exist_ok=True)
-        external = self.home.parent / "external-ssh-config"
-        external.write_text("Host keep-me\n", encoding="utf-8")
-        (ssh / "config").symlink_to(external)
+        external = self.home.parent / "external-gitconfig"
+        external.write_text("[user]\n\tname = keep-me\n", encoding="utf-8")
+        (self.home / ".gitconfig").symlink_to(external)
 
         result = self.run_setup()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("config setup failed", result.stderr)
         self.assertFalse((self.home / ".config/git/identity-personal.gitconfig").exists())
         self.assertFalse(self.ssh_add_log.exists())
-        self.assertEqual(external.read_text(), "Host keep-me\n")
+        self.assertEqual(external.read_text(), "[user]\n\tname = keep-me\n")
 
 
 if __name__ == "__main__":

@@ -185,11 +185,11 @@ line override the remembered values; `ADD='aws mobile'` extends it,
 `FRESH=1` ignores it and `none` clears a list (`SKIP=none`).
 
 The default `PROFILES=developer` is the foundation:
-Mise, Neovim, curated Zsh, Git/SSH configuration and macOS preferences, and
+Mise, Neovim, curated Zsh, Git configuration and macOS preferences, and
 no language runtime. Specialized profiles add Node/Go/Python (Mise) or Rust
 (Rustup). Profiles can be combined and never limit individual choices.
-`PROFILES=minimal` stays small, with only Git, GNU Stow, jq, ripgrep and the
-Git/SSH configuration.
+`PROFILES=minimal` (or `PROFILE=minimal`) stays small, with only Git, GNU Stow, jq, ripgrep and the
+Git configuration. The curated SSH config is opt-in (`CONFIGS=ssh`) or linked by the Git identity step.
 
 On macOS the Zsh files and fzf-git helper are configured only if the actual
 login shell is Zsh; a different or unverifiable shell is preserved. Stow never
@@ -254,7 +254,7 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   provisioning. A skipped manager will not be invoked even if installed.
 - The plan lists the configuration it will link. Each configuration needs its
   tool: skipping delta omits the delta pager configuration and the
-  delta-dependent LazyGit one, while Git/SSH configuration needs no developer
+  delta-dependent LazyGit one, while the Git configuration needs no developer
   tools. `SKIP=config:nvim` excludes one configuration, `CONFIGS=lazygit` adds
   one (with its tools), and `SKIP=macos` or `SKIP=fzf-git` omit those steps.
   Skipping packages does not deactivate existing plugins, change configuration

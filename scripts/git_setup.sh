@@ -134,10 +134,19 @@ setup_one() {
 
   # The Git config loads the identity files and the SSH config selects the key;
   # link both before writing anything that depends on them.
-  if [[ -n "${CONFIGS// /}" ]] && ! make -C "$REPO_ROOT" stow PACKAGES="$CONFIGS"; then
-    warn "Git/SSH config setup failed for $profile; nothing was replaced. Move aside any conflicting ~/.gitconfig (keep local Git settings in ~/.gitconfig.local) or ~/.ssh/config and rerun."
-    return 1
-  fi
+  # An existing ~/.ssh/config of your own is never replaced: that one config is then left out.
+  local item
+  for item in $CONFIGS; do
+    if ! make -C "$REPO_ROOT" stow PACKAGES="$item"; then
+      if [[ $item == ssh ]]; then
+        warn "Existing ~/.ssh/config kept; the curated SSH config was not linked. Add the Host entry for $(host_alias "$profile") with IdentityFile $key yourself, or move yours aside and run make configure CONFIGS=ssh."
+        CONFIGS="${CONFIGS/ssh/}"
+      else
+        warn "Git config setup failed for $profile; nothing was replaced. Move aside any conflicting ~/.gitconfig (keep local Git settings in ~/.gitconfig.local) and rerun."
+        return 1
+      fi
+    fi
+  done
 
   # 2. Name + email, with confirmation loop.
   local cur_name="" cur_email=""

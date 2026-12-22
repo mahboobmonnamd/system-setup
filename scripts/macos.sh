@@ -46,6 +46,8 @@ PROFILE=${PROFILE:-personal}
 # Curated Dock: by default only on the first apply (developer mode, not a work Mac), so later
 # runs never replace pins the user has changed. CURATED_DOCK=1 always applies, 0 never.
 dock_marker="${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos/curated-dock-applied"
+# Written after a complete real apply; make setup then stops applying preferences by default.
+applied_marker="${dock_marker%/*}/preferences-applied"
 if [[ -z ${CURATED_DOCK:-} ]]; then
   if [[ $developer == 1 && $PROFILE != work && ! -e $dock_marker ]]; then CURATED_DOCK=1; else CURATED_DOCK=0; fi
 fi
@@ -413,6 +415,7 @@ if [[ $mode == apply ]]; then
   echo "==> All successful setup commands (may reapply an existing value)"
   print_applied
   if [[ -n ${backup:-} ]]; then echo "  Recovery backup: $backup"; fi
+  mkdir -p -- "${applied_marker%/*}" && : > "$applied_marker"
 fi
 echo "  Customize: docs/install.md#curated-macos-preferences"
 echo "  Preview a different destination: make macos-plan SCREENSHOT_TARGET=file"

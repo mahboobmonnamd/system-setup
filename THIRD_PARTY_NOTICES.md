@@ -7,4 +7,4 @@ The root MIT license applies to original project material for which the contribu
 
 Applications, plugins and packages installed from external repositories are not relicensed by this project. Their respective licenses and service terms apply. See [application decisions](docs/applications.md).
 
-Before merging the licensing change, confirm contributor authorization and any remaining copied material or upstream notices. This inventory is not a comprehensive audit of downloaded dependencies.
+This inventory is not a comprehensive audit of downloaded dependencies.
