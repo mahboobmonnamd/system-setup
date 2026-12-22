@@ -665,6 +665,11 @@ class MacosFirstApplyTests(Home):
         self.assertIn("(y/N)", shown[0])
         self.assertTrue(self.consent(True, marker=True, answer="y")[0])
 
+    def test_earlier_apply_backup_counts_as_applied(self):
+        # Macs set up before the marker existed have a preferences.* backup from that apply.
+        (profiles.macos_marker().parent / "preferences.abc12345").mkdir(parents=True)
+        self.assertFalse(self.consent(False, marker=False)[0])
+
     def test_marker_lives_in_the_macos_state_directory(self):
         self.assertEqual(profiles.macos_marker(), self.home / ".local/state/system-setup/macos/preferences-applied")
         with patch.dict(os.environ, {"XDG_STATE_HOME": str(self.home / "state")}):

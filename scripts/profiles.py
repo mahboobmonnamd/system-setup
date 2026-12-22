@@ -956,7 +956,9 @@ def macos_consent(plan, sel, interactive):
     subprocess.run(["/bin/bash", str(ROOT / "scripts/macos.sh"), "--plan"], env=selection_env(sel), check=True)
     # Applied by default only the first time (MACOS_APPLY=0 or 1 overrides); later runs leave them alone
     # so that a preference you changed since is not reset. make macos always applies.
-    first = not macos_marker().exists()
+    # A preferences.* backup is written by every real apply, so Macs set up before the marker existed count too.
+    marker = macos_marker()
+    first = not (marker.exists() or any(marker.parent.glob("preferences.*")))
     if not first:
         print("These preferences were applied before; setup leaves them as they are unless you ask (make macos).")
     return confirm("Apply these macOS preferences after installation", default=first) if interactive \
