@@ -203,7 +203,8 @@ backup_domain() {
       echo "Could not back up $domain; no preference writes attempted." >&2
       return 1
     fi
-  elif grep -qi 'does not exist' "$error_file"; then
+  # macOS 26 and earlier say "does not exist"; macOS 27 says "Domain '...' not found".
+  elif grep -qiE "does not exist|Domain .* not found" "$error_file"; then
     printf '%s\n' "$domain" >> "$backup/absent-domains.txt"
   else
     echo "Could not inspect $domain; no preference writes attempted." >&2

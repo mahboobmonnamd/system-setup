@@ -216,6 +216,8 @@ defaults() {
     read)
       case "$BEHAVIOR" in
         absent) echo "Domain fixture does not exist" >&2; return 1;;
+        absent-macos27) echo "Error: Domain 'fixture' not found." >&2; return 1;;
+        other-not-found) echo "Error: command not found" >&2; return 1;;
         denied) echo "permission denied" >&2; return 1;;
       esac;;
     export)
@@ -235,12 +237,13 @@ defaults() {
         result, files = self.backup("present")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(files["fixture.plist"], "fixture backup")
-        result, files = self.backup("absent")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(files["absent-domains.txt"], "fixture\n")
+        for case in ("absent", "absent-macos27"):
+            result, files = self.backup(case)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(files["absent-domains.txt"], "fixture\n")
 
     def test_backup_failure_cannot_proceed_to_mutation(self):
-        for case in ("denied", "export-failure", "invalid-plist"):
+        for case in ("denied", "other-not-found", "export-failure", "invalid-plist"):
             result, _ = self.backup(case)
             self.assertNotEqual(result.returncode, 0)
             self.assertNotIn("backup complete", result.stdout)
