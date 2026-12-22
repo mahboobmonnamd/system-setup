@@ -2,12 +2,25 @@
 
 **A curated development environment for Apple Silicon Macs.**
 
+[![Checks](https://github.com/mahboobmonnamd/system-setup/actions/workflows/dev-environment.yml/badge.svg)](https://github.com/mahboobmonnamd/system-setup/actions/workflows/dev-environment.yml)
+[![Docs](https://github.com/mahboobmonnamd/system-setup/actions/workflows/pages.yml/badge.svg)](https://mahboobmonnamd.github.io/system-setup/)
+
 Get a productive terminal-first workstation with Neovim, Git, Zsh,
 fuzzy search, shell shortcuts and sensible macOS settings. No need to choose
 every application yourself. Language-specific developer profiles, AI tools
 and virtual machines are available when you need them.
 
-[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/) · [Full setup and recovery guide](docs/install.md)
+[Documentation](https://mahboobmonnamd.github.io/system-setup/) · [What each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/) · [Cheat sheet](https://mahboobmonnamd.github.io/system-setup/tools/cheatsheet/) · [Full setup and recovery guide](docs/install.md)
+
+## What you get
+
+- **One guided command:** `make setup` asks a few questions, shows one plan and installs only after you confirm. Re-run it any time; it changes only what is missing.
+- **Homebrew packages** chosen by profile: Web, Backend, Mobile, Systems, Cloud, DevOps, Data, or just the developer basics.
+- **Version-managed languages:** Node, Go, Python, Zig, Flutter and Java through [mise](https://mise.jdx.dev/), Rust through rustup, so each project can pin its own version.
+- **Dotfiles with GNU Stow:** Zsh with Starship, fzf, zoxide and Atuin history; Neovim (LazyVim); Git with delta and per-account SSH identities; lazygit. Existing files are never overwritten.
+- **macOS defaults:** Finder, keyboard, trackpad, screenshots and a curated Dock, previewed first and backed up before they are applied.
+- **Personal and Work modes:** apps and AI agents that need an employer's approval stay off a work Mac unless you approve them.
+- **Optional isolation:** run autonomous AI coding agents in a Lima Linux VM instead of your Mac account.
 
 ## Quick start
 
@@ -41,7 +54,7 @@ make setup
 
 1. **Machine:** Personal, Work or Minimal.
 2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
-3. **Extra tools:** your profiles are already ticked; add or remove several (for example Claude Code, Codex, Lima, VS Code).
+3. **Extra tools:** your profiles are already ticked; add or remove several (for example Lima, VS Code, Java, AWS).
 4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately).
 
 It then shows one summary and asks before installing. What each choice includes is
