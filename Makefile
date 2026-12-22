@@ -43,7 +43,7 @@ help:
 	@echo "Other"
 	@echo "make stow         symlink dotfiles into \$$HOME (default: $(PACKAGES)); make configure is the usual way"
 	@echo "make unstow       remove those symlinks"
-	@echo "make dev-check    compile/run native Rust, Go, Node and Python smoke tests"
+	@echo "make dev-check    compile/run native Rust, Go, Node, Python and Zig smoke tests"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal cheat sheets (GitHub Pages)"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"

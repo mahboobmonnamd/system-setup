@@ -91,6 +91,7 @@ class NativeRuntimeTests(unittest.TestCase):
             "mise use --global node@24",
             "mise use --global go@latest",
             "mise use --global python@3.13",
+            "mise use --global zig@latest",
         ):
             self.assertIn(expected, self.calls())
         self.log.unlink()
@@ -115,6 +116,13 @@ class NativeRuntimeTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("mise use --global go@latest", self.calls())
         self.assertFalse(any("rustup" in c or "node@" in c or "python@" in c for c in self.calls()))
+
+    def test_selected_zig_is_mise_managed_and_isolated(self):
+        result = self.run_script("zig")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("mise use --global zig@latest", self.calls())
+        self.assertFalse(any("rustup" in c or "node@" in c or "go@" in c or "python@" in c
+                             for c in self.calls()))
 
     def test_unknown_runtime_is_rejected_before_commands(self):
         result = self.run_script("bad")

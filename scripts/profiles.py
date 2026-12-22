@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BREW = Path("/opt/homebrew/bin/brew")
 CATALOGUE = ROOT / "brew/profiles.json"
 PACKAGE = re.compile(r"(brew|cask|tap):([a-zA-Z0-9][a-zA-Z0-9_@+./-]*)\Z")
-RUNTIME_ORDER = ("rust", "node", "go", "python")
+RUNTIME_ORDER = ("rust", "node", "go", "python", "zig")
 APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "iac", "bitwarden", "brave",
                     "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
@@ -154,7 +154,7 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
             raise ValueError(f"SKIP removes the tap required by {package}; omit that package/module as well.")
     # Skipping a manager also excludes its runtime provisioning, even when
     # another selected module still supplies tools such as uv.
-    for manager, managed in (("brew:mise", {"node", "go", "python"}), ("brew:rustup", {"rust"})):
+    for manager, managed in (("brew:mise", {"node", "go", "python", "zig"}), ("brew:rustup", {"rust"})):
         if manager in skip_packages:
             runtimes -= managed
     blockers = []

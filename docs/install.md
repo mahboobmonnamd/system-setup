@@ -157,7 +157,7 @@ cargo --version
 ```
 
 `make dev-check` runs compile/run
-smoke tests for Rust, Node, Go and Python together. It is not the selective
+smoke tests for Rust, Node, Go, Python and Zig together. It is not the selective
 profile inventory check. Finish by building and testing your actual project;
 mobile SDKs, VM isolation and GUI behavior require separate qualification.
 
@@ -316,7 +316,7 @@ nvim --version | head -n 1
 make verify
 ```
 
-`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable) and Python 3.13 defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. The setup does not provision Linux; install project runtimes separately there.
+`make verify` is a read-only inventory, not a security qualification. A language profile installs native Rust/Cargo/Clippy/Rustfmt through Rustup and Node 24, Go (stable), Python 3.13 and Zig (latest) defaults through mise if not already configured. It preserves existing defaults. Open a new Zsh shell and run `make dev-check` to compile/run native smoke programs. Inside a reviewed project use `mise install` for its pinned runtimes; Rustup honors `rust-toolchain.toml`. Do not configure a global mise Rust version unless deliberately coordinating it with Rustup version files. The setup does not provision Linux; install project runtimes separately there.
 
 ## 3. Git on Mac
 
