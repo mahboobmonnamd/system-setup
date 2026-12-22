@@ -578,14 +578,20 @@ def run_configuration(plan, installed):
             failed.append(name)
     if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
         if subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT).returncode:
-            print("The fzf-git script was not installed; rerun make configure to retry.", file=sys.stderr)
+            failed.append("fzf-git")
     return failed
 
 
 def not_applied(failed):
-    return ("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
-            "(a local Git override can live in ~/.gitconfig.local), then rerun make configure. If those paths are "
-            "links into another checkout of this repository, run make setup from that checkout.")
+    configs = [name for name in failed if name != "fzf-git"]
+    parts = []
+    if configs:
+        parts.append("Not applied: " + ", ".join(configs) + ". Move aside or merge the conflicting existing files "
+                     "(a local Git override can live in ~/.gitconfig.local), then rerun make configure. If those "
+                     "paths are links into another checkout of this repository, run make setup from that checkout.")
+    if "fzf-git" in failed:
+        parts.append("The fzf-git script was not installed (it is downloaded); rerun make configure to retry.")
+    return " ".join(parts)
 
 
 # --- Remembered selection -------------------------------------------------------
@@ -960,7 +966,8 @@ def macos_consent(plan, sel, interactive):
     marker = macos_marker()
     first = not (marker.exists() or any(marker.parent.glob("preferences.*")))
     if not first:
-        print("These preferences were applied before; setup leaves them as they are unless you ask (make macos).")
+        print("These preferences were applied before (or an apply was interrupted); setup leaves them as they are "
+              "unless you ask: make macos.")
     return confirm("Apply these macOS preferences after installation", default=first) if interactive \
         else os.environ.get("MACOS_APPLY", "1" if first else "0") != "0"
 

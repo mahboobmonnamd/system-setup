@@ -276,6 +276,20 @@ class ConfigurationRunTests(Home):
         self.assertNotIn("zsh", error)
         self.assertIn("install_fzf_git.sh", calls[-1])
 
+    def test_fzf_git_failure_is_reported_at_the_end(self):
+        calls, error = self.run_config(["zsh"], failing=())
+        self.assertIsNone(error)
+        def fake(cmd, **kwargs):
+            return MagicMock(returncode=1 if "install_fzf_git.sh" in cmd[-1] else 0)
+        result = plan("developer")
+        result["configs"] = ["zsh"]
+        with patch.object(profiles, "stow_bin", return_value="/x/stow"), patch.object(profiles.subprocess, "run", fake):
+            failed = profiles.run_configuration(result, None)
+        self.assertEqual(failed, ["fzf-git"])
+        message = profiles.not_applied(failed)
+        self.assertIn("fzf-git", message)
+        self.assertNotIn("Move aside", message)
+
     def test_requires_stow_and_installed_prerequisites(self):
         result = plan("minimal", configs="lazygit")
         with patch.object(profiles, "stow_bin", return_value=None), self.assertRaises(ValueError):

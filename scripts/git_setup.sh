@@ -6,11 +6,12 @@
 #   ./scripts/git_setup.sh --check [profile]  # read-only; exit 0 verified, 1 not effective, 3 not set up
 #
 # For each profile this, in order:
-#   1. Generates or reuses an ed25519 SSH key
-#   2. Links the managed Git and SSH configuration with GNU Stow
-#   3. Asks for your name + email, shows them back, and lets you confirm/redo
+#   1. Asks for your name + email, shows them back, and lets you confirm/redo
+#   2. Generates or reuses an ed25519 SSH key (labelled with the email)
+#   3. Links the managed Git and SSH configuration with GNU Stow (your own ~/.ssh/config is kept)
 #   4. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
-#   5. Adds the key to ssh-agent + Keychain and prints the public key
+#   5. Adds the key to ssh-agent + Keychain, then adds it to GitHub with gh when you agree,
+#      or prints and copies it and opens the GitHub page
 #
 # Safe to re-run: it detects existing values and lets you keep or change them.
 # Nothing is skipped silently — the old "file exists so I'll jump to the
@@ -49,6 +50,16 @@ need() {
 # profile's host alias: identity, signing, signers file and SSH key selection.
 # Needs only git and the linked config, not delta, Neovim or other tools.
 # Returns 0 verified, 1 configured but not effective, 3 not set up yet.
+curated_ssh_linked() {
+  [[ -L "$HOME/.ssh/config" && "$(readlink "$HOME/.ssh/config")" == *stow/ssh/.ssh/config ]]
+}
+
+# The Host entry a profile needs when your own ~/.ssh/config is kept.
+host_block() {
+  printf 'Host %s\n  HostName github.com\n  User git\n  IdentityFile ~/.ssh/id_ed25519_%s\n  IdentitiesOnly yes\n' \
+    "$(host_alias "$1")" "$1"
+}
+
 check_one() {
   local profile="$1" identity="$LIVE_DIR/identity-${1}.gitconfig" key="$HOME/.ssh/id_ed25519_${1}"
   local scratch expected_email problem="" value
@@ -71,7 +82,9 @@ check_one() {
   { [[ -n "$value" && -f "$value" ]] && grep -qF "$(command cat "$key.pub" 2>/dev/null || echo __none__)" "$value"; } \
     || problem="${problem:-signing key is not in allowed_signers}"
   rm -rf "$scratch"
-  if wants ssh && [[ -z "$problem" ]]; then
+  # The work alias exists only through SSH config, so it is always checked. Personal repos select
+  # the key through core.sshCommand; their SSH config is checked only when the curated one is linked.
+  if [[ -z "$problem" ]] && { [[ $profile != personal ]] || { wants ssh && curated_ssh_linked; }; }; then
     local ids
     ids="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null | awk 'tolower($1)=="identityfile"{sub(/^[^ ]+ /, ""); print}')"
     [[ $'\n'"$ids"$'\n' == *"/id_ed25519_${profile}"$'\n'* ]] \
@@ -117,10 +130,9 @@ github_add_keys() {
   for type in authentication signing; do
     if out="$(gh ssh-key add "${key}.pub" --title "$profile $(hostname -s)" --type "$type" 2>&1)"; then
       continue
-    elif grep -qi "already" <<<"$out"; then
-      ok "GitHub already has this $type key"
     else
-      warn "gh could not add the $type key: ${out:-unknown error} (permission: gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key)"
+      # gh treats a key already on this account as success, so "already in use" means another account has it.
+      warn "gh could not add the $type key to $login: ${out:-unknown error} (another account may have it; permission: gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key)"
       return 1
     fi
   done
@@ -179,7 +191,12 @@ setup_one() {
   for item in $CONFIGS; do
     if ! make -C "$REPO_ROOT" stow PACKAGES="$item"; then
       if [[ $item == ssh ]]; then
-        warn "Existing ~/.ssh/config kept; the curated SSH config was not linked. Add the Host entry for $(host_alias "$profile") with IdentityFile $key yourself, or move yours aside and run make configure CONFIGS=ssh."
+        if [[ $profile == personal ]]; then
+          warn "Your ~/.ssh/config is kept and the curated one was not linked (see the Stow message above). Git still uses $key in github.com repos."
+        else
+          warn "Your ~/.ssh/config is kept and the curated one was not linked (see the Stow message above). Add this to it so $(host_alias "$profile") works:"
+          host_block "$profile" >&2
+        fi
         CONFIGS="${CONFIGS/ssh/}"
       else
         warn "Git config setup failed for $profile; nothing was replaced. Move aside any conflicting ~/.gitconfig (keep local Git settings in ~/.gitconfig.local) and rerun."

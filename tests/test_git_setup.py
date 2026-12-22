@@ -91,7 +91,7 @@ class GitSetupTests(unittest.TestCase):
         self.assertFalse(config.is_symlink())
         self.assertIn("Host local-machine", config.read_text())
         self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
-        self.assertIn("Existing ~/.ssh/config kept", result.stderr)
+        self.assertIn("Your ~/.ssh/config is kept", result.stderr)
         self.assertTrue((self.home / ".config/git/identity-personal.gitconfig").exists())
 
     def test_minimal_setup_activates_git_identity_without_developer_tools(self):
@@ -131,13 +131,23 @@ class GitSetupTests(unittest.TestCase):
         self.assertIn("allowed_signers", self.check().stderr)
         self.assertEqual(self.check().returncode, 1)
         signers.write_text(original)
+        # A curated SSH config that no longer selects the key is reported.
+        stow_config = ROOT / "stow/ssh/.ssh/config"
+        broken_copy = self.home / "broken-ssh-config"
+        broken_copy.write_text(stow_config.read_text().replace("id_ed25519_personal", "other"))
+        fake_repo = self.home / "repo/stow/ssh/.ssh"
+        fake_repo.mkdir(parents=True)
+        (fake_repo / "config").write_text(broken_copy.read_text())
         ssh_config = self.home / ".ssh/config"
         ssh_config.unlink()
-        ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
+        ssh_config.symlink_to(fake_repo / "config")
         broken = self.check()
         self.assertEqual(broken.returncode, 1)
         self.assertIn("SSH config does not select", broken.stderr)
-        # An excluded SSH configuration is not demanded.
+        # Your own SSH config: personal repos still select the key through core.sshCommand.
+        ssh_config.unlink()
+        ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
+        self.assertEqual(self.check().returncode, 0)
         self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_clean_home_without_ssh_directory_generates_the_key(self):
@@ -195,12 +205,37 @@ class GitSetupTests(unittest.TestCase):
         self.assertNotIn("ssh-key add", log.read_text())
         self.assertIn("settings/ssh/new", result.stdout + result.stderr)
 
-    def test_key_already_on_github_counts_as_added(self):
+    def test_key_on_another_github_account_falls_back_to_manual_steps(self):
+        # gh succeeds for a key already on the signed-in account; "already in use" means another account.
         self.install_existing_personal_key()
         self.fake_gh(add_status=1, add_output="key is already in use")
         result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "y", ""])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("already has this", result.stdout + result.stderr)
+        out = result.stdout + result.stderr
+        self.assertIn("another account may have it", out)
+        self.assertIn("settings/ssh/new", out)
+        self.assertNotIn("added to GitHub", out)
+
+    def test_work_identity_with_own_ssh_config_is_not_reported_verified(self):
+        # The github.com-work alias exists only through SSH config; keeping the user's file must not pass.
+        self.install_existing_personal_key("work")
+        (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
+        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        out = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, out)
+        self.assertIn("Host github.com-work", out)
+        self.assertNotIn("work identity verified", out)
+        self.assertTrue((self.home / ".ssh/config").is_file() and not (self.home / ".ssh/config").is_symlink())
+        check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "work"], cwd=ROOT,
+                               env={**self.env, "GIT_SETUP_CONFIGS": "git"}, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 1)
+
+    def test_personal_identity_with_own_ssh_config_verifies_consistently(self):
+        self.install_existing_personal_key()
+        (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_key_path_with_spaces_is_quoted_for_git_and_verified(self):
         self.install_existing_personal_key()
