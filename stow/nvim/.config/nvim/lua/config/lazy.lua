@@ -1,3 +1,5 @@
+-- Adapted from LazyVim/starter; Apache-2.0 (see licenses/Apache-2.0-LazyVim.txt).
+-- Modified by system-setup: bootstrap comments, plugin setup and local overrides.
 -- Bootstraps lazy.nvim (the plugin manager) and loads LazyVim.
 -- LazyVim = a maintained Neovim distro: LSP, treesitter, fuzzy finding,
 -- file tree, statusline — all preconfigured. We layer small tweaks on top
