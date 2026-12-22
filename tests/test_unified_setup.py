@@ -34,6 +34,7 @@ class Home(unittest.TestCase):
         patcher = patch.dict(os.environ, {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config")})
         patcher.start()
         self.addCleanup(patcher.stop)
+        os.environ["PLAIN_PROMPTS"] = "1"  # never open curses, even when the test run has a terminal
         for name in ("PROFILE", "PROFILES", "SKIP", "CONFIGS", "ADD", "FRESH", "YES",
                      "TOOLS", "CAPABILITIES", "MACOS_SKIP", "MACOS_APPLY", "WORK_APPROVED"):
             os.environ.pop(name, None)
@@ -119,19 +120,6 @@ class ResolutionTests(unittest.TestCase):
             self.assertNotIn(name, result["configs"])
         self.assertTrue(any("git-delta" in n and "config:git" in n for n in result["config_notes"]))
         self.assertFalse(result["macos"])
-
-    def test_home_links_into_another_checkout_are_named_in_the_failure(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as temp:
-            base = Path(temp)
-            worktree, main, home = base / "worktree", base / "main", base / "home"
-            for root in (worktree, main):
-                (root / "stow/git").mkdir(parents=True)
-                (root / "stow/git/.gitconfig").write_text("[user]\n")
-            home.mkdir()
-            (home / ".gitconfig").symlink_to(main / "stow/git/.gitconfig")
-            with patch.object(profiles, "ROOT", worktree), patch.object(profiles.Path, "home", return_value=home):
-                self.assertEqual(profiles.foreign_links("git"), {str(main.resolve())})
 
     def test_minimal_ignores_installed_tools_unless_detection_is_requested(self):
         installed = {"brew:stow", "brew:lazygit", "brew:git-delta", "brew:starship"}
@@ -232,6 +220,29 @@ class SelectionTests(Home):
         path.write_text("not json")
         with self.assertRaises(ValueError):
             profiles.load_selection()
+
+    def test_old_saved_skip_of_foundation_is_dropped_but_explicit_skip_is_refused(self):
+        profiles.save_selection({**profiles.DEFAULTS, "machine": "personal", "skip": ["mise", "shell", "aws"]})
+        sel, _ = profiles.build_selection(self.data, {})
+        self.assertEqual(sel["skip"], ["aws"])
+        plan_from = profiles.plan_from(self.data, sel)
+        self.assertIn("brew:mise", plan_from["packages"])
+        with self.assertRaisesRegex(ValueError, "mandatory foundation"):
+            profiles.plan_from(self.data, profiles.build_selection(self.data, {"SKIP": "mise"})[0])
+
+    def test_skipping_the_package_that_supplies_mise_is_refused_on_developer_profiles(self):
+        with self.assertRaisesRegex(ValueError, "mandatory foundation"):
+            plan(skip="developer-tools")
+        self.assertIn("brew:ripgrep", plan("minimal", skip="developer-tools")["packages"])
+
+    def test_mandatory_foundation_is_not_an_optional_tool_row(self):
+        for names in self.data["categories"].values():
+            self.assertFalse(set(names) & set(profiles.FOUNDATION_MANDATORY))
+
+    def test_cancelling_a_checklist_reports_and_exits_130(self):
+        with patch.object(profiles, "setup", side_effect=KeyboardInterrupt), \
+                patch.object(profiles.sys, "argv", ["profiles.py", "setup"]):
+            self.assertEqual(profiles.main(), 130)
 
     def test_save_replaces_previous_content_without_leftovers(self):
         profiles.save_selection({**profiles.DEFAULTS, "machine": "personal"})

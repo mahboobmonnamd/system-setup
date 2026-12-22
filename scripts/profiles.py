@@ -138,6 +138,8 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         runtimes.update(item.get("runtimes", []))
         manual.update(item.get("manual", []))
     modules = effective_modules
+    if "minimal" not in profiles and ("brew:mise" not in packages or "shell" not in modules):
+        raise ValueError("Mise and curated Zsh are mandatory foundation; remove them from SKIP.")
     gated = set(modules)
     for package in single.values():
         if package in skip_packages:
@@ -502,7 +504,7 @@ def describe(plan, installed):
         print("  (none)")
     for step in config_steps(plan)[1:]:
         print("  Then:", step)
-    print("macOS preferences:", "previewed by make macos-plan; applied only after explicit consent"
+    print("macOS preferences:", "previewed by make macos-plan; applied by default (MACOS_APPLY=0 skips)"
           if plan["macos"] else "not selected")
     print("  No package removal, service/VM startup or login.")
     if installed is not None:
@@ -575,31 +577,9 @@ def run_configuration(plan, installed):
     if "zsh" in plan["configs"] and "zsh" not in failed and "brew:fzf" in plan["packages"] and "fzf-git" not in plan["skip"]:
         subprocess.run(["/bin/bash", str(ROOT / "scripts/install_fzf_git.sh")], env=env, cwd=ROOT, check=True)
     if failed:
-        owners = sorted({owner for name in failed for owner in foreign_links(name)})
-        if owners:
-            raise ValueError("Not applied: " + ", ".join(failed) + ". These links in your home point to another checkout "
-                             "of this repository: " + ", ".join(owners) + ". Run make setup from that checkout "
-                             "(or remove those links), then rerun.")
         raise ValueError("Not applied: " + ", ".join(failed) + ". Move aside or merge the conflicting existing files "
-                         "(a local Git override can live in ~/.gitconfig.local), then rerun make configure.")
-
-
-def foreign_links(name):
-    """Home links for one Stow package that point at a different checkout's stow/ folder."""
-    own = (ROOT / "stow").resolve()
-    owners = set()
-    package = ROOT / "stow" / name
-    if not package.is_dir():
-        return owners
-    for path in package.rglob("*"):
-        if path.is_dir():
-            continue
-        target = Path.home() / path.relative_to(package)
-        if target.is_symlink():
-            resolved = target.resolve()
-            if "stow" in resolved.parts and own not in resolved.parents and resolved != own:
-                owners.add(str(Path(*resolved.parts[:resolved.parts.index("stow")])))
-    return owners
+                         "(a local Git override can live in ~/.gitconfig.local), then rerun make configure. If those paths are "
+                         "links into another checkout of this repository, run make setup from that checkout.")
 
 
 # --- Remembered selection -------------------------------------------------------
@@ -659,6 +639,10 @@ def build_selection(data, environ):
     if environ.get("FRESH") != "1":
         inherited = load_selection()
         sel.update(inherited)
+        stale = [t for t in sel["skip"] if t in (*FOUNDATION_MANDATORY, "brew:mise")]
+        if stale:
+            sel["skip"] = [t for t in sel["skip"] if t not in stale]
+            print(f"Ignoring {' '.join(stale)} in the remembered skip list: mise and curated Zsh are always included.")
     for name, key in LISTS.items():
         if environ.get(name, "").strip():
             sel[key] = [] if environ[name].strip() == "none" else words(environ[name])
@@ -725,8 +709,11 @@ def checklist(title, rows, selected, single=False):
         return None
     try:
         import curses
+    except ImportError:
+        return None
+    try:
         chosen = curses.wrapper(_checklist, title, rows, set(selected), single)
-    except (ImportError, curses.error):
+    except curses.error:
         return None
     labels = {name: label.split("  ")[0].strip() for name, label in rows if name}
     print(f"  {title}:", ", ".join(labels[n] for n in (n for n, _ in rows if n in chosen)) or "(none)")
@@ -771,7 +758,7 @@ def _checklist(screen, title, rows, chosen, single):
             else:
                 chosen ^= {name}
         elif key in (10, 13, curses.KEY_ENTER):
-            if single and not chosen:
+            if single:
                 chosen = {rows[row][0]}
             return chosen
         elif key in (27, ord("q")):
@@ -823,11 +810,13 @@ def prompt_selection(data, sel, installed):
             kept = [n for n in kept if f"-{n}" not in chosen] + [n[1:] for n in chosen if n[0] == "+"]
             sel["profiles"] = sorted(set(kept)) or ["developer"]
     plan = plan_from(data, sel, True)
-    options = [name for names in data["categories"].values() for name in names]
+    options = [name for names in data["categories"].values() for name in names
+               if name not in FOUNDATION_MANDATORY]
     rows = []
     for category, names in data["categories"].items():
         rows.append((None, category))
-        rows += [(n, f"{data['modules'][n]['title']:28} {data['modules'][n]['purpose']}") for n in names]
+        rows += [(n, f"{data['modules'][n]['title']:28} {data['modules'][n]['purpose']}")
+                 for n in names if n in options]
     picked = checklist("3. Optional tools (your profiles are already ticked; Lima, UTM and AI agents are optional)",
                        rows, plan["modules"])
     if picked is not None:
@@ -838,7 +827,7 @@ def prompt_selection(data, sel, installed):
         number = 0
         for category, names in data["categories"].items():
             print(f" {category}")
-            for name in names:
+            for name in (n for n in names if n in options):
                 number += 1
                 item = data["modules"][name]
                 print(f"  {number:2}. [{'x' if name in plan['modules'] else ' '}] {item['title']:28} {item['purpose']}")
@@ -882,7 +871,8 @@ def ask_approval(data, sel, installed):
 def prompt_advanced(data, sel, installed):
     foundation = data["foundation"]
     optional = {n: t for n, t in foundation.items() if n not in FOUNDATION_MANDATORY}
-    print("Always included: " + ", ".join(FOUNDATION_MANDATORY) + " (Mise runs the language runtimes; curated Zsh is the shell)")
+    if sel["profiles"] != ["minimal"]:
+        print("Always included: " + ", ".join(FOUNDATION_MANDATORY) + " (Mise runs the language runtimes; curated Zsh is the shell)")
     included = [n for n in optional if n not in sel["skip"]]
     rows = [(n, f"{n:8}  {text}") for n, text in optional.items()]
     picked = checklist("Foundation (installed by default; untick to exclude)", rows, included)
@@ -979,7 +969,7 @@ def setup(data, environ):
     interactive = os.environ.get("YES") != "1"
     if interactive and not sys.stdin.isatty():
         raise ValueError("make setup is interactive. For automation use make setup YES=1 PROFILE=personal "
-                         "[PROFILES=...] (add MACOS_APPLY=1 to consent to macOS preferences), or make plan/install.")
+                         "[PROFILES=...] (add MACOS_APPLY=0 to leave macOS preferences unchanged), or make plan/install.")
     sel, inherited = build_selection(data, environ)
     if inherited:
         print(f"Using remembered selection {selection_path()} (FRESH=1 ignores it); variables given now take precedence.")
@@ -1103,7 +1093,7 @@ def main():
         for name, info in data["profiles"].items():
             print(f"{name:12} {info['description']}")
         print("Profiles are presets of tools; combine several with PROFILES='web mobile', add tools with TOOLS='aws'.")
-        print("Foundation (preselected, excludable with SKIP): " + " ".join(data["foundation"]))
+        print("Foundation (preselected; mise and shell are always included, the rest excludable with SKIP): " + " ".join(data["foundation"]))
         for category, items in data["categories"].items():
             print(f"{category}: " + " ".join(items))
         print("Configurations:", " ".join(data["configs"]), "(CONFIGS=name adds, SKIP=config:name excludes)")
@@ -1154,6 +1144,9 @@ def main():
             print("Package inventory passed; not a functional verification.")
             print("Next: make verify, then docs/install.md#functional-verification")
         return 0
+    except KeyboardInterrupt:
+        print("\nCancelled; nothing changed.", file=sys.stderr)
+        return 130
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         print(f"Profile setup: {error}", file=sys.stderr)
         return 1

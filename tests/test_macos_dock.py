@@ -40,11 +40,32 @@ class SettingsPlanTests(unittest.TestCase):
                      "NSWindowResizeTime -float 0.001", "SortColumn -string CPUUsage", "ShowPercent -string YES"):
             self.assertIn(item, r.stdout)
         # Curated Dock is on by default; it pins only apps that exist on this machine (none on Linux runners).
-        self.assertTrue("==> Optional curated Dock" in r.stdout or "No known app paths present" in r.stdout)
+        self.assertTrue("==> Curated Dock" in r.stdout or "No known app paths present" in r.stdout)
         self.assertIn("killall Dock", r.stdout)  # RELOAD_UI is on by default
         for key in ("defaults -currentHost", "disableHotPlug", "osascript", "chflags"):
             self.assertNotIn(key, r.stdout)
         self.assertIn("No security, network, login, account or privacy controls are changed", r.stdout)
+
+    def curated(self, marker=False, **options):
+        """Whether a preview selects the curated Dock (it prints one of two messages when it does)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            marker_file = Path(tmp) / ".local/state/system-setup/macos/curated-dock-applied"
+            if marker:
+                marker_file.parent.mkdir(parents=True)
+                marker_file.touch()
+            env = {"HOME": tmp, "PATH": "/usr/bin:/bin", **options}
+            r = subprocess.run(["bash", str(SCRIPT), "--plan"], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(marker_file.exists(), marker, "Preview must never write the marker.")
+            return "==> Curated Dock" in r.stdout or "No known app paths present" in r.stdout
+
+    def test_curated_dock_applies_once_and_not_on_work_macs(self):
+        self.assertTrue(self.curated())
+        self.assertFalse(self.curated(marker=True))
+        self.assertFalse(self.curated(PROFILE="work"))
+        self.assertTrue(self.curated(marker=True, CURATED_DOCK="1"))
+        self.assertTrue(self.curated(PROFILE="work", CURATED_DOCK="1"))
+        self.assertFalse(self.curated(CURATED_DOCK="0"))
 
     def test_basic_keeps_text_input_and_dock_preferences(self):
         r = self.plan(MACOS_SETTINGS="basic")

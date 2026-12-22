@@ -44,8 +44,8 @@ make setup
 
 It then shows one summary and installs nothing until you confirm. On a Work Mac it asks whether
 your employer has approved anything that needs approval. What each choice includes is listed in
-[What each setup installs](../../mac-setup/profile-contents/). Foundation parts and configuration
-can be changed under "advanced"; exclude parts in automation with `SKIP='mise macos'`.
+[What each setup installs](../../mac-setup/profile-contents/). Mise and curated Zsh are always
+included; exclude other parts in automation with `SKIP=macos` or `SKIP=config:NAME`.
 Choices are remembered in
 `~/.config/system-setup/selection.json`.
 

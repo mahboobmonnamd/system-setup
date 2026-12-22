@@ -37,6 +37,7 @@ case "$name" in
     case "$1" in
       ls)
         for tool in "$@"; do :; done
+        [[ " $* " == *" --missing "* ]] && exit 0
         if [[ -f "$FAKE_STATE/$tool" ]]; then
           cat "$FAKE_STATE/$tool"
         fi ;;
@@ -79,6 +80,27 @@ class NativeRuntimeTests(unittest.TestCase):
             ["bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *runtimes],
             cwd=self.root, env=env, text=True, capture_output=True, timeout=20,
         )
+
+    def run_check(self):
+        env = {**os.environ, "HOME": str(self.root), "PATH": f"{self.bin}:/usr/bin:/bin",
+               "FAKE_PREFIX": str(self.root), "FAKE_STATE": str(self.state), "FAKE_LOG": str(self.log)}
+        return subprocess.run(["bash", str(ROOT / "scripts/native_runtimes.sh"), "check"],
+                              cwd=self.root, env=env, text=True, capture_output=True, timeout=20)
+
+    def test_check_skips_unconfigured_zig(self):
+        (self.state / "rust").write_text("stable-aarch64-apple-darwin")
+        for tool in ("node", "go", "python"):
+            (self.state / tool).write_text(f"{tool}@1")
+        result = self.run_check()
+        self.assertNotIn("zig not configured", result.stderr)
+        self.assertNotIn("No mise runtime configured", result.stderr)
+        self.assertIn("cmake", result.stderr)  # got past the runtime checks to the smoke tests
+
+    def test_check_requires_one_configured_runtime(self):
+        (self.state / "rust").write_text("stable-aarch64-apple-darwin")
+        result = self.run_check()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("No mise runtime configured", result.stderr)
 
     def calls(self):
         return self.log.read_text().splitlines()

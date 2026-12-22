@@ -24,7 +24,7 @@ export PACKAGES PROFILE PROFILES TOOLS CONFIGS ADD WORK_APPROVED SKIP MACOS_SKIP
 help:
 	@echo "Setup (docs/install.md)"
 	@echo "make setup       interactive: profiles, foundation, tools, configuration; shows the plan, then applies"
-	@echo "                 automation: make setup YES=1 PROFILE=personal PROFILES='web mobile' [MACOS_APPLY=1]"
+	@echo "                 automation: make setup YES=1 PROFILE=personal PROFILES='web mobile' [MACOS_APPLY=0]"
 	@echo "                 add later: make setup ADD='aws mobile'   start over: FRESH=1"
 	@echo "make plan        read-only resolved plan: packages, configuration, macOS (uses the saved selection)"
 	@echo "make install     packages and runtimes only"
@@ -43,7 +43,7 @@ help:
 	@echo "Other"
 	@echo "make stow         symlink dotfiles into \$$HOME (default: $(PACKAGES)); make configure is the usual way"
 	@echo "make unstow       remove those symlinks"
-	@echo "make dev-check    compile/run native Rust, Go, Node, Python and Zig smoke tests"
+	@echo "make dev-check    compile/run smoke tests for the selected native runtimes"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal cheat sheets (GitHub Pages)"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"

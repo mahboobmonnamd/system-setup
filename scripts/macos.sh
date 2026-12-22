@@ -40,11 +40,15 @@ else
   fi
   SCREENSHOT_SHADOW=${SCREENSHOT_SHADOW:-preserve}
 fi
-# On by default in developer mode; basic mode keeps existing Dock pins.
-CURATED_DOCK=${CURATED_DOCK:-$developer}
 HOT_CORNERS=${HOT_CORNERS:-0}
 RELOAD_UI=${RELOAD_UI:-1}
 PROFILE=${PROFILE:-personal}
+# Curated Dock: by default only on the first apply (developer mode, not a work Mac), so later
+# runs never replace pins the user has changed. CURATED_DOCK=1 always applies, 0 never.
+dock_marker="${XDG_STATE_HOME:-$HOME/.local/state}/system-setup/macos/curated-dock-applied"
+if [[ -z ${CURATED_DOCK:-} ]]; then
+  if [[ $developer == 1 && $PROFILE != work && ! -e $dock_marker ]]; then CURATED_DOCK=1; else CURATED_DOCK=0; fi
+fi
 PROFILES=${PROFILES:-developer}
 TOOLS=${TOOLS:-}
 SKIP=${SKIP:-}
@@ -305,13 +309,14 @@ if enabled dock && [[ $DOCK_POSITION != preserve ]]; then run defaults write com
 if enabled dock && [[ $DOCK_AUTOHIDE != preserve ]]; then run defaults write com.apple.dock autohide -bool "$DOCK_AUTOHIDE"; fi
 
 if (( pins )); then
-  echo "==> Optional curated Dock (replaces pinned apps; previous Dock backed up)"
+  echo "==> Curated Dock (replaces pinned apps; previous Dock backed up)"
   tiles=()
   for app in "${dock_paths[@]}"; do
     tiles+=("<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>${app}</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>")
   done
   # Replace once, rather than clearing then appending one tile at a time.
   run defaults write com.apple.dock persistent-apps -array "${tiles[@]}"
+  if [[ $mode != plan ]]; then mkdir -p -- "${dock_marker%/*}" && : > "$dock_marker"; fi
 elif [[ $CURATED_DOCK == 1 ]] && enabled dock; then
   echo "  No known app paths present; preserve existing pins. On macOS, preview again after installing."
 fi

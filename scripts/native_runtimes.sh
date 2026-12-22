@@ -43,7 +43,7 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cd "$scratch"
-unset RUSTUP_TOOLCHAIN MISE_NODE_VERSION MISE_GO_VERSION MISE_PYTHON_VERSION
+unset RUSTUP_TOOLCHAIN MISE_NODE_VERSION MISE_GO_VERSION MISE_PYTHON_VERSION MISE_ZIG_VERSION
 default_rust() {
   rustup toolchain list | awk '/[(, ]default[),]/ { print $1 }'
 }
@@ -86,12 +86,16 @@ fi
 
 toolchain=$(default_rust)
 [[ -n $toolchain ]] || { echo "No Rust default; run make setup with a language profile" >&2; exit 1; }
+ready=()
 for tool in node go python zig; do
   existing=$(configured "$tool")
-  [[ -n $existing ]] || { echo "$tool not configured; run make setup with a language profile" >&2; exit 1; }
+  [[ -n $existing ]] || continue  # only the runtimes this machine selected are checked
   missing=$(mise ls --global --current --missing --no-header "$tool")
-  [[ -z $missing ]] || { echo "$tool not installed; run make setup with a language profile" >&2; exit 1; }
+  [[ -z $missing ]] || { echo "$tool not installed; run make setup (TOOLS=$tool)" >&2; exit 1; }
+  ready+=("$tool")
 done
+(( ${#ready[@]} )) || { echo "No mise runtime configured; run make setup with a language tool (for example TOOLS=node)" >&2; exit 1; }
+has() { [[ " ${ready[*]} " == *" $1 "* ]]; }
 for tool in cmake pkg-config uv; do
   "$tool" --version
 done
@@ -105,16 +109,24 @@ mkdir -p src
 printf '[package]\nname = "native-smoke"\nversion = "0.1.0"\nedition = "2021"\n' > Cargo.toml
 printf 'fn main() { println!("rust-ok"); }\n' > src/main.rs
 [[ $(rustup run "$toolchain" cargo run --offline --quiet) == rust-ok ]]
-mise exec -- node --version
-mise exec -- npm --version
-[[ $(mise exec -- node -e 'console.log("node-ok")') == node-ok ]]
-mise exec -- go version
-printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("go-ok") }\n' > main.go
-GOTOOLCHAIN=local mise exec -- go build -o go-smoke main.go
-[[ $(./go-smoke) == go-ok ]]
-mise exec -- python --version
-mise exec -- zig version
-[[ $(mise exec -- python -c 'print("python-ok")') == python-ok ]]
-printf 'const std = @import("std");\npub fn main() void { std.debug.print("zig-ok\\n", .{}); }\n' > hello.zig
-[[ $(mise exec -- zig run hello.zig 2>&1) == zig-ok ]]
+if has node; then
+  mise exec -- node --version
+  mise exec -- npm --version
+  [[ $(mise exec -- node -e 'console.log("node-ok")') == node-ok ]]
+fi
+if has go; then
+  mise exec -- go version
+  printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("go-ok") }\n' > main.go
+  GOTOOLCHAIN=local mise exec -- go build -o go-smoke main.go
+  [[ $(./go-smoke) == go-ok ]]
+fi
+if has python; then
+  mise exec -- python --version
+  [[ $(mise exec -- python -c 'print("python-ok")') == python-ok ]]
+fi
+if has zig; then
+  mise exec -- zig version
+  printf 'const std = @import("std");\npub fn main() void { std.debug.print("zig-ok\\n", .{}); }\n' > hello.zig
+  [[ $(mise exec -- sh -c 'zig run hello.zig 2>&1') == zig-ok ]]
+fi
 echo "Native development smoke tests passed."
