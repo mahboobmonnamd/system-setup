@@ -71,6 +71,10 @@ class CatalogueTests(unittest.TestCase):
     def test_foundation_components_can_each_be_excluded(self):
         base = plan()
         for token in self.data["foundation"]:
+            if token in profiles.FOUNDATION_MANDATORY:
+                with self.assertRaises(ValueError, msg=token):
+                    plan(skip=token)
+                continue
             excluded = plan(skip=token)
             self.assertNotEqual((excluded["packages"], excluded["configs"], excluded["macos"]),
                                 (base["packages"], base["configs"], base["macos"]), token)
@@ -109,9 +113,9 @@ class ResolutionTests(unittest.TestCase):
         self.assertNotIn("cask:android-studio", result["packages"])
 
     def test_foundation_exclusions_are_respected_by_configuration_and_dependents(self):
-        result = plan(skip="mise seyal shell git-ssh macos")
-        self.assertFalse({"brew:mise", profiles.SEYAL, "brew:starship"} & set(result["packages"]))
-        for name in ("zsh", "git", "ssh", "git-delta", "lazygit"):
+        result = plan(skip="seyal git-ssh macos")
+        self.assertFalse({profiles.SEYAL} & set(result["packages"]))
+        for name in ("git", "ssh", "git-delta", "lazygit"):
             self.assertNotIn(name, result["configs"])
         self.assertTrue(any("git-delta" in n and "config:git" in n for n in result["config_notes"]))
         self.assertFalse(result["macos"])
@@ -332,13 +336,13 @@ class SetupFlowTests(Home):
         self.assertEqual(profiles.load_selection()["profiles"], ["backend"])
 
     def test_interactive_choices_are_resolved_and_confirmed(self):
-        answers = ["work", "web backend", "-python go", "y", "mise macos", "-nvim lazygit", "y"]
+        answers = ["work", "web backend", "-python go", "y", "macos", "-nvim lazygit", "y"]
         shown, patched = self.interactive(answers)
         with patch.object(profiles.sys.stdin, "isatty", return_value=True), patched:
             profiles.setup(self.data, {})
         saved = profiles.load_selection()
         self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]), ("work", ["backend", "web"], ["go"]))
-        self.assertEqual(saved["skip"], ["config:nvim", "macos", "mise", "python"])
+        self.assertEqual(saved["skip"], ["config:nvim", "macos", "python"])
         self.assertEqual(saved["configs"], ["lazygit"])
         self.assertEqual(sum("Add by number" in prompt for prompt in shown), 2)  # tools, configurations
         self.assertEqual(self.order[0], "install")

@@ -20,6 +20,8 @@ APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "ia
                     "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
+# Foundation items every setup installs: runtimes and the curated shell depend on them.
+FOUNDATION_MANDATORY = ("mise", "shell")
 DOCS_URL = "https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/"
 
 
@@ -114,6 +116,8 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
     # Exclude after persona composition so a skip applies to every inherited
     # source; Homebrew itself remains responsible for transitive dependencies.
     skip_modules, skip_packages = exclusions(data, skip)
+    if "shell" in skip_modules or "brew:mise" in skip_packages:
+        raise ValueError("Mise and curated Zsh are mandatory foundation; remove them from SKIP.")
     requested_runtimes = {r for name in modules for r in data["modules"][name].get("runtimes", [])}
     requested_packages = {p for name in modules for field in ("packages", machine)
                           for p in data["modules"][name].get(field, [])}
@@ -853,16 +857,18 @@ def ask_approval(data, sel, installed):
 
 def prompt_advanced(data, sel, installed):
     foundation = data["foundation"]
-    included = [n for n in foundation if n not in sel["skip"]]
-    rows = [(n, f"{n:8}  {text}") for n, text in foundation.items()]
+    optional = {n: t for n, t in foundation.items() if n not in FOUNDATION_MANDATORY}
+    print("Always included: " + ", ".join(FOUNDATION_MANDATORY) + " (Mise runs the language runtimes; curated Zsh is the shell)")
+    included = [n for n in optional if n not in sel["skip"]]
+    rows = [(n, f"{n:8}  {text}") for n, text in optional.items()]
     picked = checklist("Foundation (installed by default; untick to exclude)", rows, included)
     if picked is not None:
-        excluded = [n for n in foundation if n not in picked]
+        excluded = [n for n in optional if n not in picked]
     else:
         print("==> Foundation (installed by default; [x] is included; exclude by number or name)")
-        menu(foundation, included)
-        excluded = ask_names("Exclude foundation components", foundation, " ".join(
-            t for t in sel["skip"] if t in foundation))
+        menu(optional, included)
+        excluded = ask_names("Exclude foundation components", optional, " ".join(
+            t for t in sel["skip"] if t in optional))
     kept = [t for t in sel["skip"] if t not in foundation]
     sel["skip"] = kept + excluded
     plan = plan_from(data, sel, True, installed)
