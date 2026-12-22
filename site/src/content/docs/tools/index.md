@@ -6,6 +6,8 @@ sidebar:
 
 A learning path for the host terminal, shell and tools. Seyal is the macOS terminal; Herdr is installed inside the Lima Linux guest for persistent agent sessions.
 
+Short on time? The [printable cheat sheet](cheatsheet/) has the most-used shortcuts on one page; `make cheatsheet` shows it in the terminal.
+
 ## Learning path
 
 1. **[Seyal terminal](https://github.com/seyal-org/seyal)**

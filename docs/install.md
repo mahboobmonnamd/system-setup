@@ -506,6 +506,7 @@ From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.
 | `devctl stop` | Stop after closing sessions |
 | `make health` | Read-only disk and worktree inventory |
 | `make guide` | Terminal learning exercises |
+| `make cheatsheet` | One-page shortcut sheet in the terminal (printable on the site) |
 
 After pulling reviewed changes, update only what changed and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](maintenance-recovery.md).
 

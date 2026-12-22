@@ -17,7 +17,7 @@ MACOS_SKIP ?=
 WORK_APPROVED ?= 0
 export PACKAGES PROFILE PROFILES TOOLS CONFIGS ADD WORK_APPROVED SKIP MACOS_SKIP YES FRESH MACOS_APPLY
 
-.PHONY: help bootstrap dev-check stow unstow macos macos-plan touchid guide \
+.PHONY: help bootstrap dev-check stow unstow macos macos-plan touchid guide cheatsheet \
 	health profiles plan install check-profile \
 	setup configure verify update help-guest
 
@@ -46,6 +46,7 @@ help:
 	@echo "make dev-check    compile/run smoke tests for the selected native runtimes"
 	@echo "make health       read-only disk, worktree, container and VM inventory"
 	@echo "make guide        open the terminal cheat sheets (GitHub Pages)"
+	@echo "make cheatsheet   one-page shortcut sheet in the terminal (offline; printable on the site)"
 	@echo "make macos-plan   preview curated macOS user preferences (read-only)"
 	@echo "make macos        back up and apply selected user preferences — run yourself"
 	@echo "                 MACOS_SKIP='dock text' preserves those preference groups"
@@ -99,6 +100,11 @@ health:
 
 guide:
 	open https://mahboobmonnamd.github.io/system-setup/tools/
+
+# Same file as the printable site page; front matter stripped, shown with bat when available.
+cheatsheet:
+	@awk 'NR==1 && /^---$$/ {skip=1; next} skip && /^---$$/ {skip=0; next} !skip' site/src/content/docs/tools/cheatsheet.md | \
+		{ if command -v bat >/dev/null 2>&1; then bat --language=markdown --style=plain --paging=auto; else less -FRX; fi; }
 
 # Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit
