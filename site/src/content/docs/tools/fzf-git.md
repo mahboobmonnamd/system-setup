@@ -6,7 +6,7 @@ sidebar:
 
 On macOS, inside a Git repository, type a command followed by a space. Press Ctrl+G, release it, then press the letter below. Search and preview, press Enter to insert the selection, review the command, then press Enter again to run it.
 
-Print this page with Cmd+P, or open the compact offline sheet via `make guide` on the Mac.
+Print this page with Cmd+P, or open the compact offline sheet with `make cheatsheet` on the Mac.
 
 ## Git selectors
 

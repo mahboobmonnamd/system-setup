@@ -34,7 +34,7 @@ One page of the shortcuts you use most. Print it from your browser (`Cmd`+`P`), 
 | `ll` / `la` / `lt` | List long / all / tree |
 | `mkcd dir` | mkdir -p and cd |
 | `reload` | Apply shell config edits |
-| `tldr command` | Short examples for a command |
+| `tldr command` | Short examples for a command (utilities tool) |
 
 ## Git
 
