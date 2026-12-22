@@ -33,7 +33,7 @@ A profile is a preset of tools from one catalogue; `TOOLS=gcp` adds a tool
 to it, `SKIP=aws` removes one, and you can combine profiles. `TOOLS=seyal` adds the optional Seyal terminal on a personal Mac and `SKIP=neovim` keeps your existing editor.
 Skip exceptions with `SKIP="atuin libpq"` on plan/install/check; this
 omits top-level requests, never uninstalls. Foundation parts (`mise`,
-`shell`, `git-ssh`, `macos`) can be excluded the same way. Mise manages Node, Go and Python; Rustup
+`shell`, `git-ssh`, `macos`) can be excluded the same way. Mise manages Node, Go, Python and Zig; Rustup
 manages Rust. Skipping a manager also omits its runtime provisioning.
 AI, containers and virtualization are optional. `PROFILES=minimal` is a
 special utility/service-host option.

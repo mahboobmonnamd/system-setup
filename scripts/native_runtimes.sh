@@ -5,20 +5,20 @@ set -euo pipefail
 mode="${1:-}"
 case "$mode" in
   install|check) ;;
-  *) echo "Usage: bash scripts/native_runtimes.sh install [rust node go python] | check" >&2; exit 2 ;;
+  *) echo "Usage: bash scripts/native_runtimes.sh install [rust node go python zig] | check" >&2; exit 2 ;;
 esac
 shift
 if [[ $mode == check && $# != 0 ]]; then
   echo "check verifies all legacy runtimes; use check-profile for package inventory." >&2
   exit 2
 fi
-if [[ $# == 0 ]]; then set -- rust node go python; fi
+if [[ $# == 0 ]]; then set -- rust node go python zig; fi
 want_rust=0
 want_mise=0
 for runtime in "$@"; do
   case "$runtime" in
     rust) want_rust=1 ;;
-    node|go|python) want_mise=1 ;;
+    node|go|python|zig) want_mise=1 ;;
     *) echo "Unknown runtime: $runtime" >&2; exit 2 ;;
   esac
 done
@@ -70,6 +70,7 @@ if [[ $mode == install ]]; then
       node) request=node@24 ;;
       go) request=go@latest ;;
       python) request=python@3.13 ;;
+      zig) request=zig@latest ;;
       rust) continue ;;
     esac
     existing=$(configured "$tool")
@@ -85,7 +86,7 @@ fi
 
 toolchain=$(default_rust)
 [[ -n $toolchain ]] || { echo "No Rust default; run make setup with a language profile" >&2; exit 1; }
-for tool in node go python; do
+for tool in node go python zig; do
   existing=$(configured "$tool")
   [[ -n $existing ]] || { echo "$tool not configured; run make setup with a language profile" >&2; exit 1; }
   missing=$(mise ls --global --current --missing --no-header "$tool")
@@ -112,5 +113,8 @@ printf 'package main\nimport "fmt"\nfunc main() { fmt.Println("go-ok") }\n' > ma
 GOTOOLCHAIN=local mise exec -- go build -o go-smoke main.go
 [[ $(./go-smoke) == go-ok ]]
 mise exec -- python --version
+mise exec -- zig version
 [[ $(mise exec -- python -c 'print("python-ok")') == python-ok ]]
+printf 'const std = @import("std");\npub fn main() void { std.debug.print("zig-ok\\n", .{}); }\n' > hello.zig
+[[ $(mise exec -- zig run hello.zig 2>&1) == zig-ok ]]
 echo "Native development smoke tests passed."

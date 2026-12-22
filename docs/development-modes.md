@@ -101,7 +101,7 @@ These hold work, so never clear them by size, age or folder name:
 
 ## Tools kept for people
 
-A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go and Python 3.13), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
+A language profile installs missing native runtime defaults (Rustup stable with Cargo, Clippy and Rustfmt; mise Node 24, stable Go, Python 3.13 and Zig latest), preserving existing defaults. `make dev-check` builds and runs local smoke programs. No VM or guest is started. Project-specific toolchain versions and native libraries remain project responsibilities.
 
 The developer tools in `brew/profiles.json` provide what a developer needs day to day, chosen by frequent use, small footprint and no background service: `mise` and `uv` (optional Mac `direnv` for .envrc projects); the lint tools this repository's own checks use; small utilities; `lazydocker` and `dive`; `kubectl`, `kubecolor`, `kubectx`, `k9s`, `helm`, `kustomize`, `stern` and `kind`; the dotfiles' `k` and `lzd` aliases work again. The Docker CLIs come with the engine: OrbStack bundles them, and the Work container engine lists them beside Colima, so no Mac carries two copies. Infrastructure as code is selected by profile: OpenTofu on personal Macs and employer-approved Terraform (BUSL-1.1) on work Macs.
 
@@ -247,7 +247,7 @@ make check-profile PROFILE=personal PROFILES=fullstack SKIP="atuin libpq"
   identities for package-only omission. `make profiles` lists module IDs.
   Known but unselected entries are no-ops; unknown/ambiguous entries fail
   before install. Exclusions win over inherited and explicit selections.
-- Mise remains the runtime manager for Node, Go and Python; Rustup for Rust.
+- Mise remains the runtime manager for Node, Go, Python and Zig; Rustup for Rust.
   Skip a language to omit that language and its module. A shared manager stays
   if another selected language needs it. `SKIP=mise` omits mise and all
   selected mise-managed runtime provisioning; `SKIP=rustup` omits Rust
