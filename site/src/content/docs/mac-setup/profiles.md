@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Choose Personal, Work or Minimal, then any developer profiles (Web, Backend, Mobile, Cloud, DevOps, Data...). Each profile is a preset of tools from one catalogue; see [what each setup installs](../profile-contents/) for the tables.
+Choose Personal, Work or Minimal, then any developer profiles (Web, Backend, Mobile, Cloud, DevOps, Data, AI video...). Each profile is a preset of tools from one catalogue; see [what each setup installs](../profile-contents/) for the tables.
 
 Profiles preselect tools; they never restrict you. Choose several at once and
 add or remove individual tools by category:

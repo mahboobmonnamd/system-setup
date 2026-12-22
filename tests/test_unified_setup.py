@@ -324,7 +324,9 @@ class SetupFlowTests(Home):
         self.data = profiles.catalogue()
         self.config_failed = []
         self.identity_failed = False
-        results = {"run_configuration": lambda: self.config_failed, "identity_step": lambda: self.identity_failed}
+        self.media_problem = ""
+        results = {"run_configuration": lambda: self.config_failed, "identity_step": lambda: self.identity_failed,
+                   "install": lambda: self.media_problem}
         for name in ("install", "run_configuration", "identity_step", "macos_step"):
             patcher = patch.object(profiles, name, side_effect=lambda *a, _n=name, **k: (
                 self.order.append(_n), results.get(_n, lambda: None)())[1])
@@ -514,6 +516,14 @@ class SetupFlowTests(Home):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(self.run_setup(), 1)
         self.assertEqual(self.order[-1], "macos_step")
+
+    def test_a_failed_media_step_still_configures_and_reaches_macos_but_fails_at_the_end(self):
+        self.media_problem = "AI video setup did not finish; rerun: bash scripts/media_setup.sh video voice"
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(self.run_setup(), 1)
+        self.assertEqual(self.order, ["install", "run_configuration", "identity_step", "macos_step"])
+        self.assertIn("rerun: bash scripts/media_setup.sh video voice", err.getvalue())
 
     def test_clean_run_succeeds(self):
         self.assertEqual(self.run_setup(), 0)
@@ -917,6 +927,19 @@ class CancelTests(Home):
         self.assertIn("installation may be incomplete. Re-run make setup", text)
         self.assertNotIn("nothing changed", text)
 
+    def test_install_reports_a_failing_media_script_instead_of_raising(self):
+        plan_ = profiles.resolve(profiles.catalogue(), "personal", ["video"], [])
+
+        def run(args, **kwargs):
+            return subprocess.CompletedProcess(args, 3 if args[1].endswith("media_setup.sh") else 0)
+
+        with patch.object(profiles, "native_mac", return_value=True), patch.object(profiles.os, "geteuid", return_value=501), \
+                patch.object(profiles, "brew_config_blockers", return_value=[]), patch.object(profiles.os, "access", return_value=True), \
+                patch.object(profiles, "brew_inventory", return_value=set()), patch.object(profiles, "engine_conflicts", return_value=[]), \
+                patch.object(profiles.subprocess, "run", side_effect=run), contextlib.redirect_stdout(io.StringIO()):
+            problem = profiles.install(plan_, set())
+        self.assertEqual(problem, "AI video setup did not finish; rerun: bash scripts/media_setup.sh video voice")
+
     def test_install_marks_that_installation_began(self):
         calls = []
         with patch.object(profiles, "INSTALLING", []) as started, \
@@ -1093,12 +1116,13 @@ class ValidationMatrixTests(unittest.TestCase):
                         result = profiles.resolve(self.data, machine, [name], [tool] if tool else [], True)
                         self.assertTrue(result["packages"])
 
-    def test_work_defaults_need_approval_only_for_infrastructure_as_code(self):
+    def test_work_defaults_need_approval_only_for_infrastructure_as_code_and_ai_video(self):
         blocked = {}
         for name in self.data["profiles"]:
             result = profiles.resolve(self.data, "work", [name], [], False)
             self.assertFalse({"cask:claude-code", "cask:codex", "brew:lima", "cask:utm"} & set(result["packages"]), name)
             if result["blockers"]:
                 blocked[name] = result["blockers"]
-        self.assertEqual(list(blocked), ["cloud"])
+        self.assertEqual(list(blocked), ["cloud", "video"])
         self.assertIn("iac", blocked["cloud"][0])
+        self.assertIn("video-tools", blocked["video"][0])

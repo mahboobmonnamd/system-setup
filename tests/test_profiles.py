@@ -5,6 +5,8 @@ import shutil
 from pathlib import Path
 import subprocess
 import tempfile
+import contextlib
+import io
 import unittest
 from unittest.mock import patch
 
@@ -24,13 +26,44 @@ class ResolverTests(unittest.TestCase):
         self.assertEqual((plan["runtimes"], plan["blockers"]), ([], []))
 
     def test_every_developer_profile_is_a_preset_on_the_same_foundation(self):
-        for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data"):
+        for selected in ("developer", "web", "backend", "fullstack", "mobile", "systems", "cloud", "devops", "data", "video"):
             plan = self.plan(selected)
             self.assertIn("developer", plan["profiles"])
             self.assertTrue({"brew:neovim", "brew:mise", "brew:fzf", "brew:starship",
                              "brew:atuin"} <= set(plan["packages"]), selected)
             self.assertFalse({"cask:orbstack", "brew:lima"} & set(plan["packages"]))
             self.assertFalse(plan["blockers"], selected)
+
+    def test_ai_video_profile_brings_video_and_voice_tools(self):
+        plan = self.plan("video")
+        self.assertTrue({"brew:ffmpeg", "brew:yt-dlp", "brew:whisper.cpp", "brew:espeak-ng", "brew:uv",
+                         "brew:mise"} <= set(plan["packages"]))
+        self.assertNotIn("brew:sox", plan["packages"])
+        self.assertEqual(plan["setup"], ["video", "voice"])
+        self.assertTrue({"node", "python"} <= set(plan["runtimes"]))
+        self.assertFalse(plan["blockers"])
+
+    def test_every_setup_step_has_a_label_and_the_labels_disclose_what_they_write(self):
+        for name, module in profiles.catalogue()["modules"].items():
+            if "setup" in module:
+                self.assertIn(module["setup"], profiles.SETUP_LABELS, name)
+        self.assertIn("650 MB", profiles.SETUP_LABELS["video"])
+        self.assertIn("~/.claude/skills", profiles.SETUP_LABELS["video"])
+        self.assertIn("PyPI", profiles.SETUP_LABELS["voice"])
+
+    def test_ai_video_tools_need_approval_on_a_work_mac(self):
+        plan = self.plan("video", machine="work")
+        self.assertIn("video-tools", plan["blockers"][0])
+        self.assertIn("voice-tools", plan["blockers"][0])
+        self.assertFalse(self.plan("video", machine="work", approved=True)["blockers"])
+
+    def test_interactive_summary_shows_the_setup_steps(self):
+        plan = self.plan("video")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            profiles.summary(profiles.catalogue(), plan, False, False, [])
+        self.assertIn("Setup steps:", out.getvalue())
+        self.assertIn("Parakeet", out.getvalue())
 
     def test_work_mac_keeps_its_terminal_and_seyal_needs_approval(self):
         plan = self.plan("developer", "seyal", machine="work")
@@ -232,6 +265,28 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)  # bundle install, then mise runtimes (mise is mandatory)
         self.assertTrue(calls[-1][1].endswith("native_runtimes.sh"))
         self.assertIn("node", calls[-1])
+
+    def test_media_setup_runs_only_for_selected_setup_steps(self):
+        for names, expected in ((["video"], ["video", "voice"]), (["minimal"], [])):
+            plan = profiles.resolve(profiles.catalogue(), "personal", names, [])
+            calls = []
+
+            def run(args, **kwargs):
+                calls.append(args)
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch.object(profiles, "native_mac", return_value=True), patch.object(os, "geteuid", return_value=501), \
+                    patch.object(profiles, "brew_inventory", return_value=set()), \
+                    patch.object(profiles.subprocess, "run", side_effect=run):
+                profiles.install(plan, set())
+            media = [c for c in calls if c[1].endswith("media_setup.sh")]
+            if expected:
+                self.assertEqual(calls[-1], media[0])
+                self.assertEqual(media[0][2:], expected)
+            else:
+                self.assertEqual(media, [])
+        skipped = profiles.resolve(profiles.catalogue(), "personal", ["video"], [], skip=["uv"])
+        self.assertEqual(skipped["setup"], ["video"])
 
     def test_minimal_install_does_not_call_runtime_script(self):
         plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], [])

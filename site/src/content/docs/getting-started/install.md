@@ -38,7 +38,7 @@ make setup
 (without a capable terminal, type menu numbers or names instead):
 
 1. **Machine:** Personal, Work or Minimal.
-2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more; combine as many as you like.
+2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data, AI video and more; combine as many as you like.
 3. **Tools:** your machine and profiles are already ticked (a Personal Mac includes Claude Code and Codex); add or remove any, such as Lima or VS Code.
 4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately; applied automatically only the first time).
 

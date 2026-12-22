@@ -2,7 +2,7 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 
 // The retired static HTML pages keep working through redirects to their Starlight successors.
-const reference = ['agent-workflow', 'ai-toolkit', 'applications', 'desktop-vms', 'development-modes',
+const reference = ['agent-workflow', 'ai-toolkit', 'ai-video', 'applications', 'desktop-vms', 'development-modes',
   'development-reliability', 'dotfiles', 'guest-contract', 'install', 'isolated-development',
   'maintenance-recovery', 'mcp', 'operating-guide', 'reset', 'workflow-qualification'];
 const tools = ['fzf-git', 'git', 'herdr', 'k9s', 'lazydocker', 'lazygit', 'nvim', 'obsidian', 'shell', 'yazi'];

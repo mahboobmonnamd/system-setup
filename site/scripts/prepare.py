@@ -19,7 +19,7 @@ SOURCES = {
     "dotfiles": "DOTFILES.md",
     "guest-contract": "vm/SPEC.md",
     **{name: f"docs/{name}.md" for name in (
-        "agent-workflow", "ai-toolkit", "applications", "development-modes", "desktop-vms",
+        "agent-workflow", "ai-toolkit", "ai-video", "applications", "development-modes", "desktop-vms",
         "development-reliability", "isolated-development",
         "maintenance-recovery", "mcp", "operating-guide", "reset",
         "workflow-qualification",

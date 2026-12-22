@@ -15,7 +15,7 @@ and virtual machines are available when you need them.
 ## What you get
 
 - **One guided command:** `make setup` asks a few questions, shows one plan and installs only after you confirm. Re-run it any time; it changes only what is missing.
-- **Homebrew packages** chosen by profile: Web, Backend, Mobile, Systems, Cloud, DevOps, Data, or just the developer basics.
+- **Homebrew packages** chosen by profile: Web, Backend, Mobile, Systems, Cloud, DevOps, Data, AI video (HyperFrames with video and voice tools; [how to use it with Claude or ChatGPT](docs/ai-video.md)), or just the developer basics.
 - **Version-managed languages:** Node, Go, Python, Zig, Flutter and Java through [mise](https://mise.jdx.dev/), Rust through rustup, so each project can pin its own version.
 - **Dotfiles with GNU Stow:** Zsh with Starship, fzf, zoxide and Atuin history; Neovim (LazyVim); Git with delta and per-account SSH identities; lazygit. Existing files are never overwritten.
 - **macOS defaults:** Finder, keyboard, trackpad, screenshots and a curated Dock, previewed first and backed up before they are applied.
@@ -53,7 +53,7 @@ make setup
 (without a terminal that supports it, type menu numbers or names instead):
 
 1. **Machine:** Personal, Work or Minimal.
-2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data and more. Combine as many as you like.
+2. **Profiles:** Web, Backend, Mobile, Cloud, DevOps, Data, AI video and more. Combine as many as you like.
 3. **Extra tools:** your profiles are already ticked; add or remove several (for example Lima, VS Code, Java, AWS).
 4. **Git identity and SSH key**, and **macOS settings** (previewed first, confirmed separately; applied automatically only on the first setup).
 
@@ -87,7 +87,7 @@ Open a new terminal window and start developing.
 ## Make it yours
 
 The default is a general developer workstation. For web, backend, mobile,
-systems, cloud, DevOps or data work, use a ready-made developer profile (see [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/)).
+systems, cloud, DevOps, data or AI video work, use a ready-made developer profile (see [what each setup installs](https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/)).
 All customization, skipped tools, runtimes, optional
 AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
 Nothing requires an AI subscription or a VM.
