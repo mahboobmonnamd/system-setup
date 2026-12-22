@@ -26,7 +26,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'system-setup',
-      description: 'A practical developer workstation handbook.',
+      description: 'Repeatable Apple Silicon Mac developer setup: Homebrew, GNU Stow dotfiles, mise runtimes, Neovim, Zsh and macOS defaults.',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/mahboobmonnamd/system-setup' }],
       customCss: ['./src/styles/docs.css'],
       components: { Head: './src/components/Head.astro', MarkdownContent: './src/components/MarkdownContent.astro' },
