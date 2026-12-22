@@ -34,8 +34,10 @@ class ResolverTests(unittest.TestCase):
 
     def test_ai_video_profile_brings_video_and_voice_tools(self):
         plan = self.plan("video")
-        self.assertTrue({"brew:ffmpeg", "brew:yt-dlp", "brew:whisper-cpp", "brew:sox", "brew:uv",
+        self.assertTrue({"brew:ffmpeg", "brew:yt-dlp", "brew:whisper.cpp", "brew:espeak-ng", "brew:uv",
                          "brew:mise"} <= set(plan["packages"]))
+        self.assertNotIn("brew:sox", plan["packages"])
+        self.assertEqual(plan["setup"], ["video", "voice"])
         self.assertTrue({"node", "python"} <= set(plan["runtimes"]))
         self.assertFalse(plan["blockers"])
 
@@ -239,6 +241,28 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)  # bundle install, then mise runtimes (mise is mandatory)
         self.assertTrue(calls[-1][1].endswith("native_runtimes.sh"))
         self.assertIn("node", calls[-1])
+
+    def test_media_setup_runs_only_for_selected_setup_steps(self):
+        for names, expected in ((["video"], ["video", "voice"]), (["minimal"], [])):
+            plan = profiles.resolve(profiles.catalogue(), "personal", names, [])
+            calls = []
+
+            def run(args, **kwargs):
+                calls.append(args)
+                return subprocess.CompletedProcess(args, 0)
+
+            with patch.object(profiles, "native_mac", return_value=True), patch.object(os, "geteuid", return_value=501), \
+                    patch.object(profiles, "brew_inventory", return_value=set()), \
+                    patch.object(profiles.subprocess, "run", side_effect=run):
+                profiles.install(plan, set())
+            media = [c for c in calls if c[1].endswith("media_setup.sh")]
+            if expected:
+                self.assertEqual(calls[-1], media[0])
+                self.assertEqual(media[0][2:], expected)
+            else:
+                self.assertEqual(media, [])
+        skipped = profiles.resolve(profiles.catalogue(), "personal", ["video"], [], skip=["uv"])
+        self.assertEqual(skipped["setup"], ["video"])
 
     def test_minimal_install_does_not_call_runtime_script(self):
         plan = profiles.resolve(profiles.catalogue(), "personal", ["minimal"], [])

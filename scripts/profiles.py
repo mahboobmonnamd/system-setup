@@ -20,6 +20,12 @@ APPROVAL_MODULES = {"containers", "lima", "utm", "claude", "codex", "seyal", "ia
                     "google-chrome", "discord", "google-drive", "obsidian", "loop", "claude-desktop", "chatgpt", "finicky", "lock-my-keyboard"}
 # No downloaded code or arbitrary local Brewfile is interpreted by the resolver.
 SEYAL = "cask:seyal-org/tap/seyal"
+# What each module setup step does, shown in the plan (scripts/media_setup.sh).
+SETUP_LABELS = {
+    "video": "video (Parakeet model, about 650 MB; HyperFrames agent skills when Claude Code or Codex is installed)",
+    "voice": "voice (Kokoro Python environment in ~/.venvs/kokoro)",
+}
+
 # Foundation items every setup installs: runtimes and the curated shell depend on them.
 FOUNDATION_MANDATORY = ("mise", "shell")
 DOCS_URL = "https://mahboobmonnamd.github.io/system-setup/mac-setup/profile-contents/"
@@ -123,6 +129,7 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
                           for p in data["modules"][name].get(field, [])}
     modules -= skip_modules
     packages, runtimes, manual = set(), set(), set()
+    setup = []
     effective_modules = set()
     for name in sorted(modules):
         item = data["modules"][name]
@@ -137,6 +144,10 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         packages.update(retained)
         runtimes.update(item.get("runtimes", []))
         manual.update(item.get("manual", []))
+        # A setup step needs all of its module's packages; skipping one drops the step.
+        step = item.get("setup")
+        if step and step not in setup and not set(item.get("packages", [])) & skip_packages:
+            setup.append(step)
     modules = effective_modules
     if "minimal" not in profiles and ("brew:mise" not in packages or "shell" not in modules):
         raise ValueError("Mise and curated Zsh are mandatory foundation; remove them from SKIP.")
@@ -191,7 +202,7 @@ def resolve(data, machine, profiles, tools, approved=False, skip=(), configs=(),
         "skipped_packages": sorted(requested_packages - packages),
         "packages": sorted(packages, key=lambda p: (not p.startswith("tap:"), p)),
         "runtimes": [r for r in RUNTIME_ORDER if r in runtimes], "manual": sorted(manual),
-        "blockers": blockers, **config_plan,
+        "setup": setup, "blockers": blockers, **config_plan,
         "macos": "macos" not in skip and any(data["profiles"][p].get("macos") for p in selected),
     }
 
@@ -487,6 +498,8 @@ def describe(plan, installed):
     if plan["runtimes"]:
         print("  Existing defaults preserved; missing defaults may be configured on explicit install.")
         print("  Package check is not a runtime or SDK smoke test; check project versions separately.")
+    if plan["setup"]:
+        print("Setup steps:", ", ".join(SETUP_LABELS[step] for step in plan["setup"]))
     for item in plan["manual"]:
         print("  Manual:", item)
     print("Configuration (existing files are never replaced; conflicts stop that package):")
@@ -545,6 +558,10 @@ def install(plan, installed):
                        check=True, env=brew_env(), cwd="/")
     if plan["runtimes"]:
         subprocess.run(["/bin/bash", str(ROOT / "scripts/native_runtimes.sh"), "install", *plan["runtimes"]],
+                       check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
+                       cwd=ROOT)
+    if plan["setup"]:
+        subprocess.run(["/bin/bash", str(ROOT / "scripts/media_setup.sh"), *plan["setup"]],
                        check=True, env={**os.environ, "PATH": f"{BREW.parent}:{os.environ.get('PATH', '')}"},
                        cwd=ROOT)
     print("Selected packages/runtime provisioning completed.")

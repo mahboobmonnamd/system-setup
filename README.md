@@ -15,7 +15,7 @@ and virtual machines are available when you need them.
 ## What you get
 
 - **One guided command:** `make setup` asks a few questions, shows one plan and installs only after you confirm. Re-run it any time; it changes only what is missing.
-- **Homebrew packages** chosen by profile: Web, Backend, Mobile, Systems, Cloud, DevOps, Data, AI video (HyperFrames with video and voice tools), or just the developer basics.
+- **Homebrew packages** chosen by profile: Web, Backend, Mobile, Systems, Cloud, DevOps, Data, AI video (HyperFrames with video and voice tools; [how to use it with Claude or ChatGPT](docs/ai-video.md)), or just the developer basics.
 - **Version-managed languages:** Node, Go, Python, Zig, Flutter and Java through [mise](https://mise.jdx.dev/), Rust through rustup, so each project can pin its own version.
 - **Dotfiles with GNU Stow:** Zsh with Starship, fzf, zoxide and Atuin history; Neovim (LazyVim); Git with delta and per-account SSH identities; lazygit. Existing files are never overwritten.
 - **macOS defaults:** Finder, keyboard, trackpad, screenshots and a curated Dock, previewed first and backed up before they are applied.

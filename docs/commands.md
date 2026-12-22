@@ -66,7 +66,7 @@ When a running guest has pending updates or you are unsure of its readiness, **d
 |---|---|
 | New Mac | [Installation checklist](install.md) |
 | Decide Mac or Linux development | [Development modes](development-modes.md) |
-| Optional AI tools and MCP | [AI development toolkit](ai-toolkit.md) |
+| Optional AI tools and MCP | [AI development toolkit](ai-toolkit.md), [AI video](ai-video.md) |
 | Recover files and Git worktrees | [Backup and reset](reset.md#guest-work) |
 | Understand the VM security boundary | [Guest security contract](../vm/SPEC.md) |
 | Validate a disposable VM | [Reliability checklist and live evidence](development-reliability.md) |

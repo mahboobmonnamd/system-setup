@@ -75,3 +75,6 @@ elif command -v go >/dev/null 2>&1; then
   [[ -n "$_gopath" && -d "$_gopath/bin" ]] && export PATH="$PATH:$_gopath/bin"
   unset _gopath
 fi
+
+# HyperFrames voiceover (Kokoro) finds its Python here when the AI video setup created it.
+[[ ! -x "$HOME/.venvs/kokoro/bin/python" ]] || export HYPERFRAMES_PYTHON="$HOME/.venvs/kokoro/bin/python"
