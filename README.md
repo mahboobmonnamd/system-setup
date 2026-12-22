@@ -92,4 +92,8 @@ All customization, skipped tools, runtimes, optional
 AI and VM setup, and detailed macOS settings are in the [full guide](docs/install.md).
 Nothing requires an AI subscription or a VM.
 
+## License
+
+[MIT](LICENSE) for this project's own material. Adapted third-party parts keep their licenses; see [third-party notices](THIRD_PARTY_NOTICES.md).
+
 [Contributing](CONTRIBUTING.md)
