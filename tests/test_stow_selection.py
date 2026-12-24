@@ -1,4 +1,5 @@
 """Exercise package-scoped preparation without changing the real account."""
+import importlib.util
 import os
 from pathlib import Path
 import stat
@@ -6,8 +7,12 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("profiles", ROOT / "scripts/profiles.py")
+profiles = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(profiles)
 
 
 class StowSelectionTests(unittest.TestCase):
@@ -38,6 +43,26 @@ class StowSelectionTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
         return result
+
+    def test_preview_uses_same_stow_safety_options_as_apply(self):
+        self.run_stow("git")
+        applied = self.log.read_text().splitlines()
+        with patch.dict(os.environ, self.env):
+            self.assertEqual(profiles.config_status("git"), "linked")
+        preview = self.log.read_text().splitlines()
+        self.assertEqual(set(preview) - {"-n", "-v"}, set(applied) - {"--restow"})
+        self.assertIn("--no-folding", preview)
+        self.assertIn(r"--ignore=(^|/)identity-(personal|work)\.gitconfig$", preview)
+        self.assertIn("--ignore=(^|/)allowed_signers$", preview)
+
+    def test_preview_reports_actual_conflict_target(self):
+        stow = self.bin / "stow"
+        stow.write_text("#!/bin/sh\necho 'WARNING! stowing git would cause conflicts:' >&2\n"
+                        "echo 'cannot stow git/.gitconfig over existing target .gitconfig' >&2\nexit 1\n")
+        with patch.dict(os.environ, self.env):
+            status = profiles.config_status("git")
+        self.assertIn("existing target .gitconfig", status)
+        self.assertNotIn("WARNING!", status)
 
     def test_herdr_is_guest_only_and_never_linked_on_macos(self):
         result = self.run_stow("herdr", ok=False)
@@ -155,6 +180,8 @@ class RealStowMigrationTests(unittest.TestCase):
                                       cwd=checkout, env=env, capture_output=True, text=True)
             result = stow()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            with patch.object(profiles, "ROOT", checkout), patch.dict(os.environ, env):
+                self.assertEqual(profiles.config_status("git"), "linked")
             self.assertFalse((home / ".config/git").is_symlink())
             self.assertFalse((home / ".config/git/identity-personal.gitconfig").exists())
             self.assertFalse((home / ".config/git/allowed_signers").exists())
@@ -179,6 +206,10 @@ class RealStowMigrationTests(unittest.TestCase):
             self.assertEqual(signers.read_text(), "local signers")
             self.assertEqual((source / "identity-personal.gitconfig").read_text(), "fixture")
             self.assertEqual((source / "allowed_signers").read_text(), "fixture")
+            with patch.object(profiles, "ROOT", checkout), patch.dict(os.environ, env):
+                self.assertEqual(profiles.config_status("git"), "linked")
+            self.assertEqual(identity.read_text(), "local identity")
+            self.assertEqual(signers.read_text(), "local signers")
             config = home / ".ssh/config"
             config.unlink()
             config.write_text("Host old\n")

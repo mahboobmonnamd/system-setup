@@ -452,11 +452,19 @@ def config_status(name):
         return "CONFLICT: package missing from this checkout"
     if not stow:
         return "stow not installed yet"
-    result = subprocess.run([stow, "-n", "-v", f"--dir={ROOT / 'stow'}", f"--target={Path.home()}", name],
+    # Match scripts/stow_dotfiles.sh: local Git identities/signers are not
+    # managed dotfiles, and shared directories must not be folded.
+    result = subprocess.run([stow, "-n", "-v", f"--dir={ROOT / 'stow'}", f"--target={Path.home()}",
+                             "--no-folding", r"--ignore=(^|/)identity-(personal|work)\.gitconfig$",
+                             r"--ignore=(^|/)allowed_signers$", name],
                             capture_output=True, text=True, cwd="/")
     if result.returncode:
-        detail = next((line.strip() for line in result.stderr.splitlines() if "existing target" in line
-                       or "conflict" in line.lower()), result.stderr.strip().splitlines()[0] if result.stderr.strip() else "")
+        lines = result.stderr.strip().splitlines()
+        # Prefer the actual conflicting target to Stow's generic warning.
+        detail = next((line.strip() for line in lines if "existing target" in line.lower()), None)
+        if detail is None:
+            detail = next((line.strip() for line in lines if "conflict" in line.lower()),
+                          lines[0] if lines else "")
         return f"CONFLICT, nothing will be replaced: {detail}"
     return "will link" if "LINK:" in result.stdout + result.stderr else "linked"
 
