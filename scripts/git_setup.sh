@@ -86,6 +86,8 @@ check_one() {
     local effective ids
     effective="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null)" || effective=""
     ids="$(awk 'tolower($1)=="identityfile"{sub(/^[^ ]+ /, ""); print}' <<< "$effective")"
+    # ssh -G may return the literal tilde path; do not expand it here.
+    # shellcheck disable=SC2088
     [[ ( "$ids" == "$key" || "$ids" == "~/.ssh/id_ed25519_${profile}" ) &&
        $'\n'"$effective"$'\n' == *$'\nhostname github.com\n'* &&
        $'\n'"$effective"$'\n' == *$'\nuser git\n'* &&
