@@ -50,10 +50,6 @@ need() {
 # profile's host alias: identity, signing, signers file and SSH key selection.
 # Needs only git and the linked config, not delta, Neovim or other tools.
 # Returns 0 verified, 1 configured but not effective, 3 not set up yet.
-curated_ssh_linked() {
-  [[ -L "$HOME/.ssh/config" && "$(readlink "$HOME/.ssh/config")" == *stow/ssh/.ssh/config ]]
-}
-
 # The Host entry a profile needs when your own ~/.ssh/config is kept.
 host_block() {
   printf 'Host %s\n  HostName github.com\n  User git\n  IdentityFile ~/.ssh/id_ed25519_%s\n  IdentitiesOnly yes\n' \
@@ -81,13 +77,21 @@ check_one() {
   value="$(git -C "$scratch" config --type=path gpg.ssh.allowedSignersFile 2>/dev/null)"
   { [[ -n "$value" && -f "$value" ]] && grep -qF "$(command cat "$key.pub" 2>/dev/null || echo __none__)" "$value"; } \
     || problem="${problem:-signing key is not in allowed_signers}"
+  value="$(git -C "$scratch" config core.sshCommand 2>/dev/null)"
+  [[ "$value" == "ssh -i \"$key\" -o IdentitiesOnly=yes" ]] || problem="${problem:-core.sshCommand does not select the expected identity}"
   rm -rf "$scratch"
   # The work alias exists only through SSH config, so it is always checked. Personal repos select
-  # the key through core.sshCommand; their SSH config is checked only when the curated one is linked.
-  if [[ -z "$problem" ]] && { [[ $profile != personal ]] || { wants ssh && curated_ssh_linked; }; }; then
-    local ids
-    ids="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null | awk 'tolower($1)=="identityfile"{sub(/^[^ ]+ /, ""); print}')"
-    [[ $'\n'"$ids"$'\n' == *"/id_ed25519_${profile}"$'\n'* ]] \
+  # the key through core.sshCommand; their SSH config is checked whenever SSH configuration was requested.
+  if [[ -z "$problem" ]] && { [[ $profile != personal ]] || wants ssh; }; then
+    local effective ids
+    effective="$(ssh -F "$HOME/.ssh/config" -G "$(host_alias "$profile")" 2>/dev/null)" || effective=""
+    ids="$(awk 'tolower($1)=="identityfile"{sub(/^[^ ]+ /, ""); print}' <<< "$effective")"
+    # ssh -G may return the literal tilde path; do not expand it here.
+    # shellcheck disable=SC2088
+    [[ ( "$ids" == "$key" || "$ids" == "~/.ssh/id_ed25519_${profile}" ) &&
+       $'\n'"$effective"$'\n' == *$'\nhostname github.com\n'* &&
+       $'\n'"$effective"$'\n' == *$'\nuser git\n'* &&
+       $'\n'"$effective"$'\n' == *$'\nidentitiesonly yes\n'* ]] \
       || problem="SSH config does not select $key for $(host_alias "$profile") (make configure CONFIGS=ssh)"
   fi
   if [[ -n "$problem" ]]; then
@@ -104,11 +108,11 @@ ask() {
   while true; do
     if [[ -n "$current" && "$current" != "Your Name" && "$current" != *".example" ]]; then
       printf '%s [%s]: ' "$prompt" "$current" >&2
-      IFS= read -r reply
+      IFS= read -r reply || return 1
       reply="${reply:-$current}"
     else
       printf '%s: ' "$prompt" >&2
-      IFS= read -r reply
+      IFS= read -r reply || return 1
     fi
     [[ -n "$reply" ]] && { printf '%s' "$reply"; return 0; }
     warn "cannot be empty — try again"
@@ -151,6 +155,10 @@ setup_one() {
   info "Profile: $profile"
 
   # A clean home has no ~/.ssh yet; ssh-keygen will not create it.
+  if [[ -L "$HOME/.ssh" ]]; then
+    warn "Review symlinked ~/.ssh before configuring Git."
+    return 1
+  fi
   if ! (umask 077; mkdir -p "$HOME/.ssh") || ! chmod 700 "$HOME/.ssh"; then
     warn "cannot prepare $HOME/.ssh"
     return 1
@@ -164,15 +172,21 @@ setup_one() {
   fi
   local name email
   while true; do
-    name="$(ask "Name for $profile"  "$cur_name")"
-    email="$(ask "Email for $profile" "$cur_email")"
+    name="$(ask "Name for $profile"  "$cur_name")" || return 1
+    email="$(ask "Email for $profile" "$cur_email")" || return 1
     printf '\n  name:  %s\n  email: %s\n' "$name" "$email" >&2
-    printf 'Correct? [Y/n] ' >&2; local yn; IFS= read -r yn
+    printf 'Correct? [Y/n] ' >&2; local yn; IFS= read -r yn || return 1
     [[ -z "$yn" || "$yn" == [Yy]* ]] && break
     cur_name="$name"; cur_email="$email"   # keep as editable defaults, retry
   done
 
   # 2. SSH key; the passphrase prompt is its own step.
+  if [[ -L "$key" || -L "$key.pub" || ( -e "$key" && ! -f "$key" ) ||
+        ( -e "$key.pub" && ! -f "$key.pub" ) || ( -e "$key" && ! -e "$key.pub" ) ||
+        ( ! -e "$key" && -e "$key.pub" ) ]]; then
+    warn "Incomplete or symlinked SSH key pair; review locally. No key overwritten."
+    return 1
+  fi
   if [[ -f "$key" ]]; then
     ok "ssh key exists: $key (keeping it)"
   else
@@ -186,41 +200,42 @@ setup_one() {
 
   # The Git config loads the identity files and the SSH config selects the key;
   # link both before writing anything that depends on them.
-  # An existing ~/.ssh/config of your own is never replaced: that one config is then left out.
+  # Never adopt or overwrite a user's file. A requested configuration failure
+  # is an incomplete setup, even when Git's explicit SSH command could work.
   local item
   for item in $CONFIGS; do
     if ! make -C "$REPO_ROOT" stow PACKAGES="$item"; then
       if [[ $item == ssh ]]; then
-        if [[ $profile == personal ]]; then
-          warn "Your ~/.ssh/config is kept and the curated one was not linked (see the Stow message above). Git still uses $key in github.com repos."
-        else
-          warn "Your ~/.ssh/config is kept and the curated one was not linked (see the Stow message above). Add this to it so $(host_alias "$profile") works:"
-          host_block "$profile" >&2
-        fi
-        CONFIGS="${CONFIGS/ssh/}"
+        warn "Your ~/.ssh/config is kept. Review docs/install.md before rerunning setup."
+        host_block "$profile" >&2
       else
-        warn "Git config setup failed for $profile; nothing was replaced. Move aside any conflicting ~/.gitconfig (keep local Git settings in ~/.gitconfig.local) and rerun."
-        return 1
+        warn "Git config setup failed for $profile; review docs/install.md and rerun."
       fi
+      return 1
     fi
   done
 
   # 3. Write the identity file (from the tracked template, then fill in).
-  mkdir -p "$LIVE_DIR"
-  [[ -f "$identity" ]] || { [[ -f "$template" ]] && cp "$template" "$identity"; }
-  git config -f "$identity" user.name  "$name"
-  git config -f "$identity" user.email "$email"
-  git config -f "$identity" user.signingkey "$key.pub"
-  git config -f "$identity" core.sshCommand "ssh -i \"$key\" -o IdentitiesOnly=yes"
-  git config -f "$identity" commit.gpgsign true
-  git config -f "$identity" tag.gpgsign true
+  if [[ -L "$HOME/.config" || -L "$LIVE_DIR" || -L "$identity" || -L "$LIVE_DIR/allowed_signers" ]]; then
+    warn "Review symlinked Git identity paths; private files must remain local."
+    return 1
+  fi
+  umask 077
+  mkdir -p "$LIVE_DIR" || return 1
+  [[ -f "$identity" ]] || cp "$template" "$identity" || return 1
+  git config -f "$identity" user.name  "$name" || return 1
+  git config -f "$identity" user.email "$email" || return 1
+  git config -f "$identity" user.signingkey "$key.pub" || return 1
+  git config -f "$identity" core.sshCommand "ssh -i \"$key\" -o IdentitiesOnly=yes" || return 1
+  git config -f "$identity" commit.gpgsign true || return 1
+  git config -f "$identity" tag.gpgsign true || return 1
   ok "wrote $identity"
 
   # 3b. allowed_signers: lets `git log --show-signature` verify locally.
   local signers="$LIVE_DIR/allowed_signers"
-  touch "$signers"
+  touch "$signers" || return 1
   if ! grep -qF "$(command cat "${key}.pub")" "$signers" 2>/dev/null; then
-    printf '%s %s\n' "$email" "$(command cat "${key}.pub")" >> "$signers"
+    printf '%s %s\n' "$email" "$(command cat "${key}.pub")" >> "$signers" || return 1
     ok "registered key in allowed_signers"
   fi
 
@@ -273,7 +288,7 @@ main() {
     if ! setup_one "$p"; then return 1; fi
   done
   echo
-  ok "Done. In any repo, confirm the active identity with:  git whoami"
+  ok "Local Git identity configured. Verify the actual repository with git whoami and GitHub access with ssh -T; remote registration is not verified."
 }
 
 main "$@"

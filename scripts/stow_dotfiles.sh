@@ -30,9 +30,19 @@ if [[ -z ${selected[0]:-} ]]; then
 fi
 for package in "${selected[@]}"; do
   # Avoid Stow folding the shared .config or .ssh into the repo.
-  if [[ -d "$root/stow/$package/.config" ]]; then mkdir -p "$HOME/.config"; fi
+  if [[ -d "$root/stow/$package/.config" ]]; then
+    if [[ -L "$HOME/.config" ]]; then
+      echo "Review symlinked ~/.config before linking dotfiles." >&2
+      exit 1
+    fi
+    mkdir -p "$HOME/.config"
+  fi
   case "$package" in
     zsh)
+      if [[ -L "$HOME/.config/zsh" ]]; then
+        echo "Review symlinked ~/.config/zsh before linking dotfiles." >&2
+        exit 1
+      fi
       mkdir -p "$HOME/.config/zsh"
       local_env="$HOME/.config/zsh/env.local.zsh"
       if [[ ! -e $local_env && ! -L $local_env ]]; then
@@ -40,6 +50,10 @@ for package in "${selected[@]}"; do
       fi
       ;;
     ssh)
+      if [[ -L "$HOME/.ssh" ]]; then
+        echo "Review symlinked ~/.ssh before linking dotfiles." >&2
+        exit 1
+      fi
       mkdir -p "$HOME/.ssh"
       chmod 700 "$HOME/.ssh"
       # Preserve existing local overrides, even their modification time.
@@ -49,8 +63,8 @@ for package in "${selected[@]}"; do
       ;;
   esac
 done
-if ! stow --dir="$root/stow" --target="$HOME" --restow "${selected[@]}"; then
-  echo "Stow failed; existing files were not replaced. Resolve the conflict above and rerun." >&2
+if ! stow --dir="$root/stow" --target="$HOME" --no-folding --restow "${selected[@]}"; then
+  echo "Stow failed; existing files were not replaced. Review the conflict and follow docs/install.md (existing configurations); rerun only after migration." >&2
   exit 1
 fi
 printf 'Linked dotfile packages: %s\n' "${selected[*]}"

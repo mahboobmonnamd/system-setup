@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import stat
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -102,6 +103,7 @@ class StowSelectionTests(unittest.TestCase):
         self.assertEqual(local.stat().st_mtime_ns, before)
         self.assertFalse((self.home / ".config").exists())
         self.assertEqual(self.log.read_text().splitlines()[-1], "ssh")
+        self.assertIn("--no-folding", self.log.read_text())
 
     def test_empty_unknown_and_all_skipped_do_not_prepare_anything(self):
         self.run_stow("")
@@ -129,6 +131,39 @@ class StowSelectionTests(unittest.TestCase):
         self.run_stow("ssh")
         self.assertEqual((ssh / "config").read_text(), "Host mine\n")
         self.assertEqual(list(ssh.glob("config.pre-stow.*")), [])
+
+@unittest.skipUnless(shutil.which("stow"), "real GNU Stow not installed")
+class RealStowMigrationTests(unittest.TestCase):
+    def test_fresh_repeat_and_conflict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            home.mkdir()
+            env = {**os.environ, "HOME": str(home), "PACKAGES": "git ssh"}
+            def stow():
+                return subprocess.run(["bash", str(ROOT / "scripts/stow_dotfiles.sh")],
+                                      cwd=ROOT, env=env, capture_output=True, text=True)
+            result = stow()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((home / ".config/git").is_symlink())
+            self.assertFalse((home / ".ssh").is_symlink())
+            self.assertTrue((home / ".gitconfig").is_symlink())
+            self.assertTrue((home / ".ssh/config").is_symlink())
+            key = home / ".ssh/id_test"
+            key.write_text("keep")
+            local = home / ".ssh/config.local"
+            local.write_text("Host custom\n  HostName example.test\n")
+            result = stow()
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(key.read_text(), "keep")
+            self.assertIn("Host custom", local.read_text())
+            config = home / ".ssh/config"
+            config.unlink()
+            config.write_text("Host old\n")
+            result = stow()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(config.read_text(), "Host old\n")
+            self.assertEqual(key.read_text(), "keep")
+
 
 if __name__ == "__main__":
     unittest.main()

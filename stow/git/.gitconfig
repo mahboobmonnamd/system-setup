@@ -41,6 +41,13 @@
 [includeIf "hasconfig:remote.*.url:git@github.com-work:*/*"]
 	path = ~/.config/git/identity-work.gitconfig
 
+# Equivalent explicit SSH URLs (HTTPS or local-only repositories require
+# an explicit repository identity; never silently choose personal for work).
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com/**"]
+	path = ~/.config/git/identity-personal.gitconfig
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com-work/**"]
+	path = ~/.config/git/identity-work.gitconfig
+
 # --- Machine-local overrides (not managed): move an existing ~/.gitconfig here
 [include]
 	path = ~/.gitconfig.local

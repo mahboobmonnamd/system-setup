@@ -950,7 +950,7 @@ def git_setup_env(plan, link_ssh=False):
 def git_check(plan):
     """0 verified, 1 configured but not effective, 3 not set up yet (see scripts/git_setup.sh)."""
     return subprocess.run(["/bin/bash", str(ROOT / "scripts/git_setup.sh"), "--check", plan["machine"]],
-                          env=git_setup_env(plan)).returncode
+                          env=git_setup_env(plan, link_ssh=True)).returncode
 
 
 def identity_consent(plan, interactive):

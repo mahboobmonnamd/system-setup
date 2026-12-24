@@ -97,7 +97,7 @@ later runs ask with No as the default and, with `YES=1`, skip them unless `MACOS
 `MACOS_APPLY=0` always skips. `make macos` always applies. Existing files are never replaced.
 The curated `~/.ssh/config` is opt-in (`CONFIGS=ssh`) or linked by the Git identity step.
 A conflict stops that package and the ones that need it and is listed in the summary; identity and macOS steps still run, and setup then exits non-zero. Keep
-local Git settings in `~/.gitconfig.local`; it is included last. Zsh
+local Git settings in `~/.gitconfig.local`; it is included last. See the migration section below before resolving a conflict. Zsh
 configuration and fzf-git apply only when Zsh is the account's login shell;
 nothing changes the login shell.
 
@@ -331,7 +331,7 @@ make verify
 ./scripts/git_setup.sh personal
 ```
 
-`make setup` offers this step. The script links the managed Git configuration, and the curated SSH config (an existing `~/.ssh/config` of yours is kept and left unlinked), through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; a new key is labelled with the email; choose a passphrase when creating it. If the GitHub CLI is signed in (`gh auth login`), the script names the account and offers to add the **public** key as both an Authentication and a Signing key (default yes for personal, no for work). Otherwise it copies the key and opens https://github.com/settings/ssh/new: add it there as both kinds. If you keep your own `~/.ssh/config`, the work profile prints the `Host github.com-work` entry to add to it; until then `make verify` reports the work identity as not effective. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, move it to `~/.gitconfig.local`. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
+`make setup` offers this step. The script links the managed Git configuration, and the curated SSH config (an existing conflicting `~/.ssh/config` is kept and setup returns nonzero), through GNU Stow (included in the minimal profile; it needs no delta, Neovim or other developer tool), creates or reuses the profile key, and loads it into Apple Keychain. Enter your name/email; a new key is labelled with the email; choose a passphrase when creating it. If the GitHub CLI is signed in (`gh auth login`), the script names the account and offers to add the **public** key as both an Authentication and a Signing key (default yes for personal, no for work). Otherwise it copies the key and opens https://github.com/settings/ssh/new: add it there as both kinds. If you keep your own SSH config, add the printed host block after reviewing its existing rules, then explicitly run `GIT_SETUP_CONFIGS=git bash scripts/git_setup.sh personal` (or `work`). Use `SKIP=config:ssh` in the setup selection if you intentionally manage SSH yourself. This skips only SSH linking; the work alias must still resolve, and `ssh -T` remains a separate live check. Never upload the private key. After registering it, run the printed `ssh -T` verification command. It then proves the identity loads in a scratch repository (`./scripts/git_setup.sh --check`, also part of `make verify`). If an existing `~/.gitconfig` blocks linking, review and merge it into `~/.gitconfig.local` as described below. For work use the work profile and its SSH host alias instead. Switch this checkout to the appropriate SSH remote (personal example):
 
 ```sh
 git remote set-url origin git@github.com:mahboobmonnamd/system-setup.git
@@ -339,6 +339,45 @@ git whoami
 git fetch origin
 gh auth login --git-protocol ssh
 ```
+
+### Migrating existing configurations
+
+Stow owns only the selected curated links. It never adopts, overwrites, or
+automatically merges unknown files or links from another checkout. A conflict
+is an incomplete operation, not a successful setup. To migrate, review the
+diff against the corresponding file under `stow/` and make a private backup
+outside the checkout before moving any conflicting file. Never use
+`stow --adopt` on a private configuration or key.
+
+| Existing file | Supported local customization |
+| --- | --- |
+| `~/.ssh/config` | Review and merge existing hosts/includes into `~/.ssh/config.local`, or explicitly keep your own SSH configuration. Keep keys and known_hosts in place. |
+| `~/.gitconfig` | Merge local settings into `~/.gitconfig.local`; review identity, signing and includes for precedence. |
+| `~/.zshrc` | Move only reviewed custom statements into `~/.config/zsh/env.local.zsh`. Alternatively keep your own shell and exclude `config:zsh`. |
+| `~/.config/starship.toml` | Keep a separate user-owned TOML and set `STARSHIP_CONFIG` in the local Zsh override, or exclude `config:starship`. |
+
+If older Stow installations folded the entire `~/.config/git` directory into
+the checkout, do not restow until you have reviewed that link and copied
+local identity files and allowed_signers to a private backup. Remove only the
+directory symlink, create a real local directory, restore the private files
+there (not the curated files), and then link the Git package. Review the
+checkout for ignored private files; never commit them.
+
+Do not blindly concatenate SSH configurations: `Host` / `Match` scope and first
+value precedence matter. Check each existing alias with `ssh -G alias`
+before and after the migration; test live connectivity separately. Retain
+backups until validation is complete. For normal migrations, move only the
+reviewed original file aside (never a private key), then run
+`make stow PACKAGES=ssh` or the corresponding package. Restore the
+original if linking fails. Re-run `make configure` only for the selected packages.
+
+Git commit identity is chosen by the SSH remote (both scp-style and
+`ssh://git@...` URLs). HTTPS, other hosts and repositories with no remote
+do not automatically select a personal or work identity; set an explicit
+repository-local `git config user.name` and `git config user.email` when
+appropriate, and review signing settings. `git whoami` now reports a missing
+identity as an error rather than printing empty brackets. A successful
+`ssh -T` proves authentication, not Git commit identity or signing.
 
 Host gh login is optional for CLI PR work. Check identity in each repository before committing. See [Git guide](https://mahboobmonnamd.github.io/system-setup/tools/git/).
 
