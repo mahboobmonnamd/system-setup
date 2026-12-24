@@ -360,8 +360,10 @@ If older Stow installations folded the entire `~/.config/git` directory into
 the checkout, do not restow until you have reviewed that link and copied
 local identity files and allowed_signers to a private backup. Remove only the
 directory symlink, create a real local directory, restore the private files
-there (not the curated files), and then link the Git package. Review the
-checkout for ignored private files; never commit them.
+there (not the curated files). After verifying the backup and local copies,
+move old generated identity and allowed_signers files out of the Stow source
+into the private backup, then link the Git package. Stow ignores these
+generated file names even if present in a checkout; never commit them.
 
 Do not blindly concatenate SSH configurations: `Host` / `Match` scope and first
 value precedence matter. Check each existing alias with `ssh -G alias`

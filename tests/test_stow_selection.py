@@ -138,13 +138,26 @@ class RealStowMigrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp) / "home"
             home.mkdir()
+            checkout = Path(tmp) / "checkout"
+            for package in ("git", "ssh"):
+                shutil.copytree(ROOT / "stow" / package, checkout / "stow" / package)
+            (checkout / "scripts").mkdir()
+            for script in ("stow_dotfiles.sh", "login_shell.sh"):
+                shutil.copy2(ROOT / "scripts" / script, checkout / "scripts" / script)
+            # A legacy folded Stow directory could have generated local files
+            # in the source; these must never be linked into another home.
+            source = checkout / "stow/git/.config/git"
+            (source / "identity-personal.gitconfig").write_text("fixture")
+            (source / "allowed_signers").write_text("fixture")
             env = {**os.environ, "HOME": str(home), "PACKAGES": "git ssh"}
             def stow():
-                return subprocess.run(["bash", str(ROOT / "scripts/stow_dotfiles.sh")],
-                                      cwd=ROOT, env=env, capture_output=True, text=True)
+                return subprocess.run(["bash", str(checkout / "scripts/stow_dotfiles.sh")],
+                                      cwd=checkout, env=env, capture_output=True, text=True)
             result = stow()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse((home / ".config/git").is_symlink())
+            self.assertFalse((home / ".config/git/identity-personal.gitconfig").exists())
+            self.assertFalse((home / ".config/git/allowed_signers").exists())
             self.assertFalse((home / ".ssh").is_symlink())
             self.assertTrue((home / ".gitconfig").is_symlink())
             self.assertTrue((home / ".ssh/config").is_symlink())
