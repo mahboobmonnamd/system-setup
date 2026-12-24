@@ -165,10 +165,20 @@ class RealStowMigrationTests(unittest.TestCase):
             key.write_text("keep")
             local = home / ".ssh/config.local"
             local.write_text("Host custom\n  HostName example.test\n")
+            identity = home / ".config/git/identity-personal.gitconfig"
+            signers = home / ".config/git/allowed_signers"
+            identity.write_text("local identity")
+            signers.write_text("local signers")
             result = stow()
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(key.read_text(), "keep")
             self.assertIn("Host custom", local.read_text())
+            self.assertFalse(identity.is_symlink())
+            self.assertFalse(signers.is_symlink())
+            self.assertEqual(identity.read_text(), "local identity")
+            self.assertEqual(signers.read_text(), "local signers")
+            self.assertEqual((source / "identity-personal.gitconfig").read_text(), "fixture")
+            self.assertEqual((source / "allowed_signers").read_text(), "fixture")
             config = home / ".ssh/config"
             config.unlink()
             config.write_text("Host old\n")

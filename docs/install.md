@@ -557,6 +557,38 @@ From a Mac terminal, use `devctl pull-file /home/agent/Developer/project/report.
 
 After pulling reviewed changes, update only what changed and reload Zsh. For a running guest, `devshell` can reconnect with compatible updates still pending; `devctl reconnect` never starts or provisions a guest. Use `devctl status` and `devctl recover` to inspect blocking workloads even when reconnection is refused, and apply guest changes explicitly with `devctl up` during idle maintenance. See [what devctl recover does and why](maintenance-recovery.md).
 
+### Zsh reports insecure completion directories
+
+If a new Zsh session reports `compinit: insecure directories`, run
+`compaudit` from Zsh instead of ignoring the warning. For example, on an
+Apple Silicon Mac, a group-writable Homebrew share directory can be reported
+as insecure:
+
+```sh
+compaudit
+ls -lde /opt/homebrew/share
+```
+
+If the reported directory is exactly `/opt/homebrew/share`, is a real
+directory owned by your account, and is writable by the group or others
+unintentionally, remove only those write permissions:
+
+```sh
+chmod go-w /opt/homebrew/share
+compaudit
+```
+
+No output from `compaudit` means the current completion audit found no
+insecure directories. Open a new Zsh session to confirm the warning is gone.
+On other installations, inspect the actual path reported by `compaudit`
+(e.g. an Intel Mac may use a different Homebrew prefix). If ownership,
+ACLs, a symlink, or intentional shared access is involved, review with
+the administrator before changing permissions. Do not recursively chmod
+Homebrew, change ownership indiscriminately, or disable completion security
+checks. Recheck after Homebrew changes if the warning returns. This is a
+manual diagnosis; system-setup does not change Homebrew permissions on
+shell startup.
+
 ## References
 
 [Operating guide](operating-guide.md) · [Development modes](development-modes.md) · [Isolation contract](../vm/SPEC.md) · [Dotfiles](../DOTFILES.md) · [Application choices](applications.md) · [Agent workflow](agent-workflow.md) · [Optional MCP tools](mcp.md)
