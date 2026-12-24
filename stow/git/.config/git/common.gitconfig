@@ -26,7 +26,7 @@
 	last = diff-tree --no-commit-id --name-only -r HEAD
 	lg = log --graph --pretty=format:'%C(red)%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cr) %C(bold blue)<%an>%Creset' --abbrev-commit
 	# Print the active identity — confirms the right profile loaded
-	whoami = "!echo \"$(git config user.name) <$(git config user.email)>\""
+	whoami = "!f() { name=$(git config user.name) && email=$(git config user.email) && test -n \"$name\" && test -n \"$email\" || { echo 'Git identity is not configured for this repository; review git remote -v and the Git identity setup.' >&2; return 1; }; printf '%s <%s>\\n' \"$name\" \"$email\"; }; f"
 
 [user]
 	useConfigOnly = true

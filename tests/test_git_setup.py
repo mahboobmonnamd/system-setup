@@ -2,6 +2,7 @@
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 
@@ -81,18 +82,19 @@ class GitSetupTests(unittest.TestCase):
         self.assertIn("--restow git", log)
         self.assertIn("--restow ssh", log)
 
-    def test_existing_ssh_config_is_kept_and_identity_setup_still_completes(self):
+    def test_existing_ssh_config_is_kept_and_requested_setup_reports_failure(self):
         self.install_existing_personal_key()
         config = self.home / ".ssh/config"
         config.write_text("Host local-machine\n  HostName example.test\n", encoding="utf-8")
 
         result = self.run_setup()
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertFalse(config.is_symlink())
         self.assertIn("Host local-machine", config.read_text())
         self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
         self.assertIn("Your ~/.ssh/config is kept", result.stderr)
-        self.assertTrue((self.home / ".config/git/identity-personal.gitconfig").exists())
+        self.assertFalse((self.home / ".config/git/identity-personal.gitconfig").exists())
+        self.assertNotIn("Local Git identity configured", result.stdout)
 
     def test_minimal_setup_activates_git_identity_without_developer_tools(self):
         self.install_existing_personal_key()
@@ -147,7 +149,7 @@ class GitSetupTests(unittest.TestCase):
         # Your own SSH config: personal repos still select the key through core.sshCommand.
         ssh_config.unlink()
         ssh_config.write_text("Host github.com\n  IdentityFile ~/.ssh/other\n")
-        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(self.check().returncode, 1)
         self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_clean_home_without_ssh_directory_generates_the_key(self):
@@ -228,13 +230,14 @@ class GitSetupTests(unittest.TestCase):
         self.assertTrue((self.home / ".ssh/config").is_file() and not (self.home / ".ssh/config").is_symlink())
         check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "work"], cwd=ROOT,
                                env={**self.env, "GIT_SETUP_CONFIGS": "git"}, capture_output=True, text=True)
-        self.assertEqual(check.returncode, 1)
+        self.assertEqual(check.returncode, 3)
 
     def test_personal_identity_with_own_ssh_config_verifies_consistently(self):
         self.install_existing_personal_key()
         (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
+        self.env["GIT_SETUP_CONFIGS"] = "git"
         self.assertEqual(self.run_setup().returncode, 0)
-        self.assertEqual(self.check().returncode, 0)
+        self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git ssh")).returncode, 1)
         self.assertEqual(self.check(("GIT_SETUP_CONFIGS", "git")).returncode, 0)
 
     def test_key_path_with_spaces_is_quoted_for_git_and_verified(self):
@@ -253,8 +256,36 @@ class GitSetupTests(unittest.TestCase):
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_whoami_requires_identity_and_supports_explicit_ssh_url(self):
+        self.install_existing_personal_key()
+        self.assertEqual(self.run_setup().returncode, 0)
+        repo = self.home / "project"
+        subprocess.run(["git", "init", "-q", str(repo)], env=self.env, check=True)
+        def git(*args):
+            return subprocess.run(["git", "-C", str(repo), *args], env={**self.env, "GIT_CONFIG_NOSYSTEM": "1"},
+                                  text=True, capture_output=True)
+        self.assertNotEqual(git("whoami").returncode, 0)
+        self.assertEqual(git("remote", "add", "origin", "ssh://git@github.com/owner/project.git").returncode, 0)
+        self.assertIn("mahboob@example.com", git("whoami").stdout)
+        self.assertEqual(git("remote", "set-url", "origin", "https://github.com/owner/project.git").returncode, 0)
+        self.assertNotEqual(git("whoami").returncode, 0)
+
+    def test_incomplete_key_pair_is_not_replaced(self):
+        self.install_existing_personal_key()
+        key = self.home / ".ssh/id_ed25519_personal"
+        key.unlink()
+        pub = key.with_suffix(".pub")
+        original = pub.read_text()
+        result = self.run_setup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(key.exists())
+        self.assertEqual(pub.read_text(), original)
+
     def test_missing_prerequisites_stop_before_any_change(self):
         (self.bin / "stow").unlink()
+        for name in ("bash", "dirname", "git", "ssh-keygen", "ssh", "make"):
+            (self.bin / name).symlink_to(shutil.which(name))
+        self.env["PATH"] = str(self.bin)
         result = self.run_setup()
         self.assertEqual(result.returncode, 1)
         self.assertIn("missing prerequisite: stow", result.stderr)
