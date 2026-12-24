@@ -82,7 +82,7 @@ stow:
 	bash scripts/stow_dotfiles.sh
 
 unstow:
-	stow --dir=stow --target=$(HOME) --no-folding --delete $(PACKAGES)
+	stow --dir=stow --target="$(HOME)" --no-folding --ignore='(^|/)identity-(personal|work)\.gitconfig$$' --ignore='(^|/)allowed_signers$$' --delete $(PACKAGES)
 
 bootstrap:
 	/bin/bash -p scripts/bootstrap.sh

@@ -63,7 +63,9 @@ for package in "${selected[@]}"; do
       ;;
   esac
 done
-if ! stow --dir="$root/stow" --target="$HOME" --no-folding --restow "${selected[@]}"; then
+if ! stow --dir="$root/stow" --target="$HOME" --no-folding \
+  --ignore='(^|/)identity-(personal|work)\.gitconfig$' --ignore='(^|/)allowed_signers$' \
+  --restow "${selected[@]}"; then
   echo "Stow failed; existing files were not replaced. Review the conflict and follow docs/install.md (existing configurations); rerun only after migration." >&2
   exit 1
 fi
