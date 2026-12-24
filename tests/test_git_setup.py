@@ -210,6 +210,20 @@ class GitSetupTests(unittest.TestCase):
         self.assertFalse(self.ssh_add_log.exists())
         self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
 
+    def test_verification_isolated_from_caller_git_environment(self):
+        self.install_existing_personal_key()
+        self.assertEqual(self.run_setup().returncode, 0)
+        caller = self.home / "caller"
+        caller.mkdir()
+        subprocess.run(["git", "init", "-q", str(caller)], check=True)
+        config = caller / ".git/config"
+        before = config.read_bytes()
+        self.env.update(GIT_DIR=str(caller / ".git"), GIT_WORK_TREE=str(caller))
+        result = self.run_setup(input_lines=[])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("already configured", result.stdout)
+        self.assertEqual(before, config.read_bytes())
+
     def test_repair_reuses_saved_identity_and_key_without_prompts(self):
         self.install_existing_personal_key()
         log = self.fake_gh()

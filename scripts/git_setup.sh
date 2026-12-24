@@ -51,9 +51,12 @@ host_block() {
     "$(host_alias "$1")" "$1"
 }
 
-check_one() {
+check_one() (
   local profile="$1" identity="$LIVE_DIR/identity-${1}.gitconfig" key="$HOME/.ssh/id_ed25519_${1}"
-  local scratch expected_email expected_name problem="" value
+  local scratch expected_email expected_name problem="" value var
+  # Git hooks and developer shells may export repository-local variables.
+  # Isolate the throwaway repository from the caller's actual repository.
+  while IFS= read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
   if [[ -L "$HOME/.ssh" || -L "$HOME/.config" || -L "$LIVE_DIR" ||
         -L "$identity" || -L "$LIVE_DIR/allowed_signers" || -L "$key" || -L "$key.pub" ]]; then
     warn "Review symlinked Git identity or SSH key paths; private files must remain local."
@@ -64,8 +67,12 @@ check_one() {
     return 3
   fi
   scratch="$(mktemp -d)" || return 1
-  git -C "$scratch" init -q 2>/dev/null
-  git -C "$scratch" remote add origin "git@$(host_alias "$profile"):owner/repo.git"
+  trap 'rm -rf "$scratch"' EXIT
+  if ! git -C "$scratch" init -q 2>/dev/null ||
+     ! git -C "$scratch" remote add origin "git@$(host_alias "$profile"):owner/repo.git"; then
+    warn "Could not initialize an isolated Git verification repository."
+    return 1
+  fi
   expected_email="$(git config -f "$identity" user.email 2>/dev/null || true)"
   [[ -n "$expected_email" && "$(git -C "$scratch" config user.email 2>/dev/null)" == "$expected_email" ]] \
     || problem="identity is not active (is the Git config linked? make configure CONFIGS=git)"
@@ -82,7 +89,6 @@ check_one() {
     || problem="${problem:-signing key is not in allowed_signers}"
   value="$(git -C "$scratch" config core.sshCommand 2>/dev/null)"
   [[ "$value" == "ssh -i \"$key\" -o IdentitiesOnly=yes" ]] || problem="${problem:-core.sshCommand does not select the expected identity}"
-  rm -rf "$scratch"
   # The work alias exists only through SSH config, so it is always checked. Personal repos select
   # the key through core.sshCommand; their SSH config is checked whenever SSH configuration was requested.
   if [[ -z "$problem" ]] && { [[ $profile != personal ]] || wants ssh; }; then
@@ -102,7 +108,7 @@ check_one() {
     return 1
   fi
   ok "$profile identity verified: $expected_email (signing on, key $(basename "$key"))"
-}
+)
 
 # Read a required, non-empty value. $1 = prompt, $2 = current value (may be
 # empty/placeholder). Pressing Enter keeps the current value if one exists.
