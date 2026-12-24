@@ -25,11 +25,12 @@ class GitSetupTests(unittest.TestCase):
             "dscl": "echo 'UserShell: /bin/zsh'",
             "ssh-agent": 'echo "SSH_AUTH_SOCK=/tmp/ssh-agent-test; export SSH_AUTH_SOCK;"',
             "ssh-add": 'echo "$*" >> "$SSH_ADD_LOG"',
-            "pbcopy": "cat >/dev/null",
-            "stow": 'echo "$*" >> "$STOW_LOG"; for a in "$@"; do case "$a" in '
-                    'git) mkdir -p "$HOME/.config/git"; ln -s "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig" || exit 1; '
-                    'for f in common.gitconfig ignore template; do ln -s "$REPO_ROOT/stow/git/.config/git/$f" "$HOME/.config/git/$f"; done ;; '
-                    'ssh) mkdir -p "$HOME/.ssh"; ln -s "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config" ;; esac; done',
+            "pbcopy": 'cat >/dev/null; echo copy >> "$SIDE_EFFECT_LOG"',
+            "open": 'echo open >> "$SIDE_EFFECT_LOG"',
+            "stow": 'link() { if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then return 0; fi; ln -s "$1" "$2"; }; echo "$*" >> "$STOW_LOG"; for a in "$@"; do case "$a" in '
+                    'git) mkdir -p "$HOME/.config/git"; link "$REPO_ROOT/stow/git/.gitconfig" "$HOME/.gitconfig" || exit 1; '
+                    'for f in common.gitconfig ignore template; do link "$REPO_ROOT/stow/git/.config/git/$f" "$HOME/.config/git/$f"; done ;; '
+                    'ssh) mkdir -p "$HOME/.ssh"; link "$REPO_ROOT/stow/ssh/.ssh/config" "$HOME/.ssh/config" ;; esac; done',
         }
         for name, body in shims.items():
             path = self.bin / name
@@ -43,6 +44,8 @@ class GitSetupTests(unittest.TestCase):
             "SSH_ADD_LOG": str(self.ssh_add_log),
             "STOW_LOG": str(base / "stow.log"),
             "REPO_ROOT": str(ROOT),
+            "SIDE_EFFECT_LOG": str(base / "side-effects.log"),
+            "SSH_AUTH_SOCK": "",
         }
 
     def install_existing_personal_key(self, profile="personal"):
@@ -55,12 +58,12 @@ class GitSetupTests(unittest.TestCase):
             "ssh-ed25519 AAAATEST fixture@mac", encoding="utf-8"
         )
 
-    def run_setup(self, profile="personal", input_lines=None):
+    def run_setup(self, profile="personal", input_lines=None, mode=None):
         return subprocess.run(
-            ["bash", str(ROOT / "scripts/git_setup.sh"), profile],
+            ["bash", str(ROOT / "scripts/git_setup.sh"), *([mode] if mode else []), profile],
             cwd=ROOT,
             env=self.env,
-            input=chr(10).join(input_lines or ["Mahboob", "mahboob@example.com", "Y", ""]),
+            input=chr(10).join(["Test User", "test@example.com", "Y", ""] if input_lines is None else input_lines),
             capture_output=True,
             text=True,
         )
@@ -75,7 +78,7 @@ class GitSetupTests(unittest.TestCase):
         self.assertTrue(config.is_symlink())
         self.assertIn("IdentityFile ~/.ssh/id_ed25519_personal", config.read_text())
         self.assertEqual(list((self.home / ".ssh").glob("config.pre-stow.*")), [])
-        self.assertIn("--apple-use-keychain", self.ssh_add_log.read_text())
+        self.assertFalse(self.ssh_add_log.exists())
         self.assertTrue((self.home / ".ssh/config.local").exists())
         self.assertIn("ssh -T git@github.com", result.stdout + result.stderr)
         log = Path(self.env["STOW_LOG"]).read_text()
@@ -100,7 +103,7 @@ class GitSetupTests(unittest.TestCase):
         self.install_existing_personal_key()
         result = self.run_setup()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("personal identity verified: mahboob@example.com (signing on", result.stdout)
+        self.assertIn("personal identity verified: test@example.com (signing on", result.stdout)
         self.assertNotIn("delta", (self.home / ".gitconfig").read_text().split("[include]")[0])
         check = subprocess.run(["bash", str(ROOT / "scripts/git_setup.sh"), "--check", "personal"],
                                cwd=ROOT, env=self.env, capture_output=True, text=True)
@@ -165,7 +168,7 @@ class GitSetupTests(unittest.TestCase):
         self.assertEqual(oct((self.home / ".ssh").stat().st_mode & 0o777), "0o700")
         self.assertTrue((self.home / ".ssh/id_ed25519_personal.pub").exists())
 
-    def fake_gh(self, add_status=0, add_output=""):
+    def fake_gh(self, add_status=0, add_output="", auth=False, signing=False, list_status=0):
         gh = self.bin / "gh"
         log = self.home.parent / "gh.log"
         gh.write_text("#!/bin/sh\n"
@@ -173,6 +176,8 @@ class GitSetupTests(unittest.TestCase):
                       'case "$1 $2" in\n'
                       '  "auth status") exit 0 ;;\n'
                       '  "api user") echo octo ;;\n'
+                      f'  "api user/keys") echo "{ "ssh-ed25519 AAAATEST different" if auth else "" }"; exit {list_status} ;;\n'
+                      f'  "api user/ssh_signing_keys") echo "{ "ssh-ed25519 AAAATEST different" if signing else "" }"; exit {list_status} ;;\n'
                       f'  "ssh-key add") echo "{add_output}"; exit {add_status} ;;\n'
                       'esac\n')
         gh.chmod(0o700)
@@ -186,43 +191,151 @@ class GitSetupTests(unittest.TestCase):
                           'echo private > "$f"; echo "ssh-ed25519 AAAATEST fixture@mac" > "$f.pub"\n')
         keygen.chmod(0o700)
         self.assertEqual(self.run_setup().returncode, 0)
-        self.assertIn("-C mahboob@example.com", args.read_text())
+        self.assertIn("-C test@example.com", args.read_text())
 
-    def test_signed_in_gh_adds_authentication_and_signing_keys(self):
+    def test_repeat_is_read_only_and_does_not_prompt(self):
         self.install_existing_personal_key()
         log = self.fake_gh()
-        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "", ""])  # Enter = default yes
+        self.assertEqual(self.run_setup().returncode, 0)
+        files = [p for p in self.home.rglob("*") if p.is_file()]
+        before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files}
+        stow_log = Path(self.env["STOW_LOG"]).read_bytes()
+        result = self.run_setup(input_lines=[])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        calls = log.read_text()
-        self.assertIn("--type authentication", calls)
-        self.assertIn("--type signing", calls)
-        self.assertIn("GitHub account octo", result.stderr)
-        self.assertIn("added to GitHub", result.stdout + result.stderr)
+        self.assertIn("already configured", result.stdout)
+        self.assertNotIn("Name for", result.stderr)
+        self.assertEqual(before, {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in files})
+        self.assertEqual(stow_log, Path(self.env["STOW_LOG"]).read_bytes())
+        self.assertFalse(log.exists())
+        self.assertFalse(self.ssh_add_log.exists())
+        self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
 
-    def test_work_key_is_not_added_to_gh_without_a_yes(self):
-        self.install_existing_personal_key("work")
+    def test_verification_isolated_from_caller_git_environment(self):
+        self.install_existing_personal_key()
+        self.assertEqual(self.run_setup().returncode, 0)
+        caller = self.home / "caller"
+        caller.mkdir()
+        subprocess.run(["git", "init", "-q", str(caller)], check=True)
+        config = caller / ".git/config"
+        before = config.read_bytes()
+        self.env.update(GIT_DIR=str(caller / ".git"), GIT_WORK_TREE=str(caller))
+        result = self.run_setup(input_lines=[])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("already configured", result.stdout)
+        self.assertEqual(before, config.read_bytes())
+
+    def test_repair_reuses_saved_identity_and_key_without_prompts(self):
+        self.install_existing_personal_key()
         log = self.fake_gh()
-        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        self.assertEqual(self.run_setup().returncode, 0)
+        key = self.home / ".ssh/id_ed25519_personal"
+        before = key.read_bytes(), key.stat().st_mtime_ns
+        (self.home / ".config/git/allowed_signers").write_text("")
+        result = self.run_setup(input_lines=[])
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("ssh-key add", log.read_text())
-        self.assertIn("settings/ssh/new", result.stdout + result.stderr)
+        self.assertIn("reusing saved", result.stdout)
+        self.assertNotIn("Name for", result.stderr)
+        self.assertEqual(before, (key.read_bytes(), key.stat().st_mtime_ns))
+        self.assertFalse(log.exists())
+        self.assertFalse(self.ssh_add_log.exists())
+        self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
 
-    def test_key_on_another_github_account_falls_back_to_manual_steps(self):
-        # gh succeeds for a key already on the signed-in account; "already in use" means another account.
+    def test_missing_identity_field_only_asks_for_that_field(self):
+        self.install_existing_personal_key()
+        self.assertEqual(self.run_setup().returncode, 0)
+        identity = self.home / ".config/git/identity-personal.gitconfig"
+        subprocess.run(["git", "config", "-f", str(identity), "--unset", "user.email"], check=True)
+        result = self.run_setup(input_lines=["test@example.com", "Y", ""])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Name for", result.stderr)
+        self.assertIn("Email for personal", result.stderr)
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_explicit_edit_preserves_key_and_never_registers(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh()
+        self.assertEqual(self.run_setup().returncode, 0)
+        key = self.home / ".ssh/id_ed25519_personal"
+        before = key.read_bytes(), key.stat().st_mtime_ns
+        result = self.run_setup(input_lines=["New Name", "new@example.com", "Y", ""], mode="--edit")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Name for personal", result.stderr)
+        self.assertIn("new@example.com", result.stdout)
+        self.assertEqual(before, (key.read_bytes(), key.stat().st_mtime_ns))
+        self.assertFalse(log.exists())
+
+    def test_incomplete_pair_refused_without_prompt_or_overwrite(self):
+        self.install_existing_personal_key()
+        key = self.home / ".ssh/id_ed25519_personal"
+        before = key.read_bytes()
+        key.with_suffix(".pub").unlink()
+        result = self.run_setup(input_lines=[])
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Incomplete", result.stderr)
+        self.assertNotIn("Name for", result.stderr)
+        self.assertEqual(before, key.read_bytes())
+
+    def test_explicit_gh_registration_requires_yes(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh()
+        self.assertEqual(self.run_setup().returncode, 0)
+        self.assertFalse(log.exists())
+        result = self.run_setup(input_lines=["yes", ""], mode="--register")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--type authentication", log.read_text())
+        self.assertIn("--type signing", log.read_text())
+        self.assertIn("GitHub account octo", result.stderr)
+        self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
+
+    def test_registered_key_skips_all_registration_actions(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh(auth=True, signing=True)
+        self.assertEqual(self.run_setup().returncode, 0)
+        result = self.run_setup(input_lines=[], mode="--register")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("already registered", result.stdout)
+        self.assertNotIn("ssh-key add", log.read_text())
+        self.assertNotIn("[y/N]", result.stderr)
+        self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
+
+    def test_only_missing_registration_added(self):
+        self.install_existing_personal_key()
+        log = self.fake_gh(auth=True)
+        self.assertEqual(self.run_setup().returncode, 0)
+        result = self.run_setup(input_lines=["yes", ""], mode="--register")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--type signing", log.read_text())
+        self.assertNotIn("--type authentication", log.read_text())
+
+    def test_registration_unknown_and_default_no_have_no_side_effects(self):
+        self.install_existing_personal_key("work")
+        log = self.fake_gh(list_status=1)
+        self.assertEqual(self.run_setup("work").returncode, 0)
+        result = self.run_setup("work", ["", "", "", ""], mode="--register")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertNotIn("ssh-key add", log.read_text())
+        self.assertIn("status unknown", result.stderr)
+        self.assertIn("settings/keys", result.stdout)
+        self.assertFalse(Path(self.env["SIDE_EFFECT_LOG"]).exists())
+
+    def test_manual_copy_and_browser_have_independent_consent(self):
         self.install_existing_personal_key()
         self.fake_gh(add_status=1, add_output="key is already in use")
-        result = self.run_setup(input_lines=["Mahboob", "mahboob@example.com", "Y", "y", ""])
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        out = result.stdout + result.stderr
-        self.assertIn("another account may have it", out)
-        self.assertIn("settings/ssh/new", out)
-        self.assertNotIn("added to GitHub", out)
+        self.assertEqual(self.run_setup().returncode, 0)
+        result = self.run_setup(input_lines=["yes", "yes", "no", ""], mode="--register")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("another account may have it", result.stderr)
+        log = Path(self.env["SIDE_EFFECT_LOG"])
+        self.assertEqual(log.read_text().splitlines(), ["copy"])
+        result = self.run_setup(input_lines=["no", "no", "yes", ""], mode="--register")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertEqual(log.read_text().splitlines(), ["copy", "open"])
 
     def test_work_identity_with_own_ssh_config_is_not_reported_verified(self):
         # The github.com-work alias exists only through SSH config; keeping the user's file must not pass.
         self.install_existing_personal_key("work")
         (self.home / ".ssh/config").write_text("Host example\n  HostName example.com\n")
-        result = self.run_setup("work", ["Mahboob", "m@work.example", "Y", ""])
+        result = self.run_setup("work", ["Test User", "m@work.example", "Y", ""])
         out = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, out)
         self.assertIn("Host github.com-work", out)
@@ -266,7 +379,7 @@ class GitSetupTests(unittest.TestCase):
                                   text=True, capture_output=True)
         self.assertNotEqual(git("whoami").returncode, 0)
         self.assertEqual(git("remote", "add", "origin", "ssh://git@github.com/owner/project.git").returncode, 0)
-        self.assertIn("mahboob@example.com", git("whoami").stdout)
+        self.assertIn("test@example.com", git("whoami").stdout)
         self.assertEqual(git("remote", "set-url", "origin", "https://github.com/owner/project.git").returncode, 0)
         self.assertNotEqual(git("whoami").returncode, 0)
 

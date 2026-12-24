@@ -5,17 +5,12 @@
 #   ./scripts/git_setup.sh --all              # both
 #   ./scripts/git_setup.sh --check [profile]  # read-only; exit 0 verified, 1 not effective, 3 not set up
 #
-# For each profile this, in order:
-#   1. Asks for your name + email, shows them back, and lets you confirm/redo
-#   2. Generates or reuses an ed25519 SSH key (labelled with the email)
-#   3. Links the managed Git and SSH configuration with GNU Stow (your own ~/.ssh/config is kept)
-#   4. Writes ~/.config/git/identity-<profile>.gitconfig (gitignored)
-#   5. Adds the key to ssh-agent + Keychain, then adds it to GitHub with gh when you agree,
-#      or prints and copies it and opens the GitHub page
+#   ./scripts/git_setup.sh --edit [profile]  # explicitly change saved identity
+#   ./scripts/git_setup.sh --register [profile] # optional GitHub registration
 #
-# Safe to re-run: it detects existing values and lets you keep or change them.
-# Nothing is skipped silently — the old "file exists so I'll jump to the
-# passphrase" behavior is gone.
+# Normal setup is local-only: reuse complete profiles, repair missing settings,
+# and generate a key only if neither key file exists. Registration is separate
+# and requires explicit consent for upload, clipboard and browser operations.
 
 set -uo pipefail   # NOTE: no -e — we handle errors ourselves so a mistyped
                    # answer re-prompts instead of killing the whole script.
@@ -56,20 +51,35 @@ host_block() {
     "$(host_alias "$1")" "$1"
 }
 
-check_one() {
+check_one() (
   local profile="$1" identity="$LIVE_DIR/identity-${1}.gitconfig" key="$HOME/.ssh/id_ed25519_${1}"
-  local scratch expected_email problem="" value
+  local scratch expected_email expected_name problem="" value var
+  # Git hooks and developer shells may export repository-local variables.
+  # Isolate the throwaway repository from the caller's actual repository.
+  while IFS= read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+  if [[ -L "$HOME/.ssh" || -L "$HOME/.config" || -L "$LIVE_DIR" ||
+        -L "$identity" || -L "$LIVE_DIR/allowed_signers" || -L "$key" || -L "$key.pub" ]]; then
+    warn "Review symlinked Git identity or SSH key paths; private files must remain local."
+    return 1
+  fi
   if [[ ! -f "$identity" ]]; then
     warn "$profile identity not set up yet: bash scripts/git_setup.sh $profile"
     return 3
   fi
   scratch="$(mktemp -d)" || return 1
-  git -C "$scratch" init -q 2>/dev/null
-  git -C "$scratch" remote add origin "git@$(host_alias "$profile"):owner/repo.git"
+  trap 'rm -rf "$scratch"' EXIT
+  if ! git -C "$scratch" init -q 2>/dev/null ||
+     ! git -C "$scratch" remote add origin "git@$(host_alias "$profile"):owner/repo.git"; then
+    warn "Could not initialize an isolated Git verification repository."
+    return 1
+  fi
   expected_email="$(git config -f "$identity" user.email 2>/dev/null || true)"
   [[ -n "$expected_email" && "$(git -C "$scratch" config user.email 2>/dev/null)" == "$expected_email" ]] \
     || problem="identity is not active (is the Git config linked? make configure CONFIGS=git)"
-  [[ -n "$(git -C "$scratch" config user.name 2>/dev/null)" ]] || problem="${problem:-no user.name}"
+  expected_name="$(git config -f "$identity" user.name 2>/dev/null || true)"
+  [[ -n "$expected_name" && "$expected_name" != "Your Name" &&
+      "$(git -C "$scratch" config user.name 2>/dev/null)" == "$expected_name" ]] || problem="${problem:-identity name is not active}"
+  [[ "$expected_email" != "you@personal.example" && "$expected_email" != "you@work.example" ]] || problem="${problem:-placeholder email}"
   [[ "$(git -C "$scratch" config commit.gpgsign 2>/dev/null)" == true ]] || problem="${problem:-commit signing is off}"
   [[ "$(git -C "$scratch" config gpg.format 2>/dev/null)" == ssh ]] || problem="${problem:-gpg.format is not ssh}"
   value="$(git -C "$scratch" config user.signingkey 2>/dev/null)"
@@ -79,7 +89,6 @@ check_one() {
     || problem="${problem:-signing key is not in allowed_signers}"
   value="$(git -C "$scratch" config core.sshCommand 2>/dev/null)"
   [[ "$value" == "ssh -i \"$key\" -o IdentitiesOnly=yes" ]] || problem="${problem:-core.sshCommand does not select the expected identity}"
-  rm -rf "$scratch"
   # The work alias exists only through SSH config, so it is always checked. Personal repos select
   # the key through core.sshCommand; their SSH config is checked whenever SSH configuration was requested.
   if [[ -z "$problem" ]] && { [[ $profile != personal ]] || wants ssh; }; then
@@ -99,7 +108,7 @@ check_one() {
     return 1
   fi
   ok "$profile identity verified: $expected_email (signing on, key $(basename "$key"))"
-}
+)
 
 # Read a required, non-empty value. $1 = prompt, $2 = current value (may be
 # empty/placeholder). Pressing Enter keeps the current value if one exists.
@@ -119,27 +128,71 @@ ask() {
   done
 }
 
-# Add the public key with the GitHub CLI when it is signed in and the person agrees.
-# The account is named first: on a work profile gh may be signed in to a personal account.
+# No side effect is allowed on an empty answer, EOF or a decline.
+confirm() {
+  local prompt="$1" reply
+  printf '%s [y/N] ' "$prompt" >&2
+  IFS= read -r reply || return 1
+  [[ "$reply" == [Yy] || "$reply" == [Yy][Ee][Ss] ]]
+}
+
+# Query the signed-in account only during explicit registration. Compare the
+# key algorithm and blob, not its comment. Never assume an unreadable list is empty.
 github_add_keys() {
-  local profile="$1" key="$2" login reply type out hint="[Y/n]"
+  local profile="$1" key="$2" login type endpoint listed material out
+  local -a pending=()
+  local count=0
   command -v gh >/dev/null || return 1
   gh auth status --hostname github.com >/dev/null 2>&1 || return 1
-  login="$(gh api user --jq .login 2>/dev/null)" || return 1
+  login="$(gh api user --hostname github.com --jq .login 2>/dev/null)" || return 1
   [[ -n $login ]] || return 1
-  [[ $profile == personal ]] || hint="[y/N]"   # a work key goes to the work account: ask, default no
-  printf 'Add this %s key to GitHub account %s with gh? %s ' "$profile" "$login" "$hint" >&2
-  IFS= read -r reply || return 1
-  if [[ -z $reply ]]; then [[ $hint == "[Y/n]" ]] || return 1; else [[ $reply == [Yy]* ]] || return 1; fi
+  material="$(awk 'NR==1 && NF>=2 {print $1 " " $2}' "$key.pub")"
+  [[ -n "$material" ]] || return 1
   for type in authentication signing; do
-    if out="$(gh ssh-key add "${key}.pub" --title "$profile $(hostname -s)" --type "$type" 2>&1)"; then
-      continue
+    case "$type" in
+      authentication) endpoint=user/keys ;;
+      signing) endpoint=user/ssh_signing_keys ;;
+    esac
+    if listed="$(gh api "$endpoint" --hostname github.com --paginate --jq '.[].key' 2>/dev/null)"; then
+      if awk '{print $1 " " $2}' <<< "$listed" | grep -Fx "$material" >/dev/null; then
+        ok "$type key already registered on GitHub account $login"
+        continue
+      fi
     else
-      # gh treats a key already on this account as success, so "already in use" means another account has it.
+      warn "Could not verify $type registration on GitHub account $login; status unknown."
+    fi
+    pending+=("$type")
+    count=$((count + 1))
+  done
+  [[ $count -gt 0 ]] || return 0
+  confirm "Add pending $profile key types (${pending[*]}) to GitHub account $login with gh?" || return 1
+  for type in "${pending[@]}"; do
+    if out="$(GH_HOST=github.com gh ssh-key add "${key}.pub" --title "$profile $(hostname -s)" --type "$type" 2>&1)"; then
+      ok "$type key registered on GitHub account $login"
+    else
       warn "gh could not add the $type key to $login: ${out:-unknown error} (another account may have it; permission: gh auth refresh -h github.com -s admin:public_key,admin:ssh_signing_key)"
       return 1
     fi
   done
+}
+
+register_one() {
+  local profile="$1" key="$HOME/.ssh/id_ed25519_${1}"
+  check_one "$profile" || return 1
+  if github_add_keys "$profile" "$key"; then
+    return 0
+  fi
+  info "Remote registration incomplete or unverified. Review existing authentication and signing keys in the intended $profile GitHub account:"
+  info "https://github.com/settings/keys"
+  info "Public key: $key.pub (never upload the private key)"
+  if command -v pbcopy >/dev/null && confirm "Copy the public key to the clipboard?"; then
+    pbcopy < "${key}.pub" && ok "copied public key to clipboard"
+  fi
+  if command -v open >/dev/null && confirm "Open GitHub SSH key settings in the browser?"; then
+    open "https://github.com/settings/keys" || warn "could not open GitHub settings"
+  fi
+  info "Verify GitHub access with: ssh -T git@$(host_alias "$profile")"
+  return 1 # remote registration remains incomplete or unverified
 }
 
 setup_one() {
@@ -151,40 +204,62 @@ setup_one() {
   local key="$HOME/.ssh/id_ed25519_${profile}"
   local identity="$LIVE_DIR/identity-${profile}.gitconfig"
   local template="$TEMPLATES/identity-${profile}.gitconfig.example"
+  local edit="${2:-0}" generated=0
+
+  # Check before touching the home directory or starting any agent.
+  if [[ "$edit" == 0 ]] && check_one "$profile" >/dev/null 2>&1; then
+    ok "$profile Git identity already configured; existing key retained. Remote registration unchanged."
+    return 0
+  fi
+  need git ssh-keygen ssh make || { warn "Run make setup or make install first."; return 1; }
+  if [[ -n "${CONFIGS// /}" ]]; then need stow || { warn "Run make install to get GNU Stow."; return 1; }; fi
 
   info "Profile: $profile"
 
-  # A clean home has no ~/.ssh yet; ssh-keygen will not create it.
-  if [[ -L "$HOME/.ssh" ]]; then
-    warn "Review symlinked ~/.ssh before configuring Git."
+  # Refuse unexpected links/incomplete pairs before asking for identity or
+  # writing any files. The curated SSH config link itself is supported.
+  if [[ -L "$HOME/.ssh" || -L "$HOME/.config" || -L "$LIVE_DIR" ||
+        -L "$identity" || -L "$LIVE_DIR/allowed_signers" ]]; then
+    warn "Review symlinked Git identity or SSH paths; private files must remain local."
     return 1
   fi
-  if ! (umask 077; mkdir -p "$HOME/.ssh") || ! chmod 700 "$HOME/.ssh"; then
-    warn "cannot prepare $HOME/.ssh"
-    return 1
-  fi
-
-  # 1. Name + email (first, so the key can carry the email as its label), with confirmation loop.
-  local cur_name="" cur_email=""
-  if [[ -f "$identity" ]]; then
-    cur_name="$(git config -f "$identity" user.name 2>/dev/null || true)"
-    cur_email="$(git config -f "$identity" user.email 2>/dev/null || true)"
-  fi
-  local name email
-  while true; do
-    name="$(ask "Name for $profile"  "$cur_name")" || return 1
-    email="$(ask "Email for $profile" "$cur_email")" || return 1
-    printf '\n  name:  %s\n  email: %s\n' "$name" "$email" >&2
-    printf 'Correct? [Y/n] ' >&2; local yn; IFS= read -r yn || return 1
-    [[ -z "$yn" || "$yn" == [Yy]* ]] && break
-    cur_name="$name"; cur_email="$email"   # keep as editable defaults, retry
-  done
-
-  # 2. SSH key; the passphrase prompt is its own step.
   if [[ -L "$key" || -L "$key.pub" || ( -e "$key" && ! -f "$key" ) ||
         ( -e "$key.pub" && ! -f "$key.pub" ) || ( -e "$key" && ! -e "$key.pub" ) ||
         ( ! -e "$key" && -e "$key.pub" ) ]]; then
     warn "Incomplete or symlinked SSH key pair; review locally. No key overwritten."
+    return 1
+  fi
+
+  # Use only this profile's saved identity. A global/personal identity is
+  # not evidence of the intended work identity (and vice versa).
+  local name="" email=""
+  if [[ -f "$identity" ]]; then
+    name="$(git config -f "$identity" user.name 2>/dev/null || true)"
+    email="$(git config -f "$identity" user.email 2>/dev/null || true)"
+  fi
+  [[ "$name" != "Your Name" ]] || name=""
+  case "$email" in you@personal.example|you@work.example) email="" ;; esac
+  if [[ "$edit" == 1 || -z "$name" || -z "$email" ]]; then
+    while true; do
+      if [[ "$edit" == 1 || -z "$name" ]]; then
+        name="$(ask "Name for $profile" "$name")" || return 1
+      fi
+      if [[ "$edit" == 1 || -z "$email" ]]; then
+        email="$(ask "Email for $profile" "$email")" || return 1
+      fi
+      printf '\n  name:  %s\n  email: %s\n' "$name" "$email" >&2
+      local yn
+      printf 'Correct? [Y/n] ' >&2
+      IFS= read -r yn || return 1
+      [[ -z "$yn" || "$yn" == [Yy]* ]] && break
+      edit=1
+    done
+  else
+    ok "reusing saved $profile Git name and email"
+  fi
+
+  if ! (umask 077; mkdir -p "$HOME/.ssh") || ! chmod 700 "$HOME/.ssh"; then
+    warn "cannot prepare $HOME/.ssh"
     return 1
   fi
   if [[ -f "$key" ]]; then
@@ -195,6 +270,7 @@ setup_one() {
       warn "key generation failed/cancelled for $profile — skipping this profile"
       return 1
     fi
+    generated=1
     ok "generated $key"
   fi
 
@@ -234,7 +310,7 @@ setup_one() {
   # 3b. allowed_signers: lets `git log --show-signature` verify locally.
   local signers="$LIVE_DIR/allowed_signers"
   touch "$signers" || return 1
-  if ! grep -qF "$(command cat "${key}.pub")" "$signers" 2>/dev/null; then
+  if ! grep -Fxq "$email $(command cat "${key}.pub")" "$signers" 2>/dev/null; then
     printf '%s %s\n' "$email" "$(command cat "${key}.pub")" >> "$signers" || return 1
     ok "registered key in allowed_signers"
   fi
@@ -242,53 +318,56 @@ setup_one() {
   # 3c. Prove it all works before asking you to register anything.
   check_one "$profile" || return 1
 
-  # 4. Agent + Keychain, then show the public key to register on GitHub.
-  ssh-add --apple-use-keychain "$key" 2>/dev/null || warn "couldn't add $key to agent"
-  if github_add_keys "$profile" "$key"; then
-    ok "public key added to GitHub as an Authentication and a Signing key"
-  else
-    info "On GitHub ($profile account) add this public key TWICE at"
-    info "https://github.com/settings/ssh/new — once as an 'Authentication Key'"
-    info "and once as a 'Signing Key' (so commits show Verified):"
-    cat "${key}.pub"
-    command -v pbcopy >/dev/null && { pbcopy < "${key}.pub"; ok "copied to clipboard"; }
-    # Open the page only for a person at the terminal, never in automation.
-    if [[ -t 0 ]] && command -v open >/dev/null; then
-      open "https://github.com/settings/ssh/new" 2>/dev/null || true
-    fi
+  # An existing key may already be loaded; never re-add it or prompt for
+  # its passphrase during repair. Only use the current agent for a new key.
+  if [[ "$generated" == 1 && -n "${SSH_AUTH_SOCK:-}" ]]; then
+    ssh-add --apple-use-keychain "$key" 2>/dev/null || warn "couldn't add $key to agent"
   fi
-  info "Clone $profile repos with:  git clone git@$(host_alias "$profile"):OWNER/REPO.git"
-  info "After registering the public key, verify SSH with: ssh -T git@$(host_alias "$profile")"
+  info "Local identity ready. Existing remote registrations were not changed."
+  info "Optional GitHub registration: bash scripts/git_setup.sh --register $profile"
+  info "Verify GitHub access with: ssh -T git@$(host_alias "$profile")"
 }
 
 main() {
   local -a profiles
-  if [[ "${1:-}" == "--check" ]]; then
-    shift
-    local rc=0 c code
-    for c in "${@:-personal}"; do
-      check_one "$c"; code=$?
+  local mode=setup edit=0 p item
+  case "${1:-}" in
+    --check) mode=check; shift ;;
+    --register) mode=register; shift ;;
+    --edit) edit=1; shift ;;
+  esac
+  if [[ "${1:-}" == "--all" ]]; then
+    [[ $# == 1 ]] || { warn "--all cannot be combined with profile names"; return 2; }
+    profiles=("${ALL_PROFILES[@]}")
+  elif [[ $# -gt 0 ]]; then profiles=("$@")
+  else profiles=(personal); fi
+
+  for p in "${profiles[@]}"; do
+    [[ $p == personal || $p == work ]] || { warn "unsupported Git profile: $p (choose personal or work)"; return 2; }
+  done
+  for item in $CONFIGS; do
+    [[ $item == git || $item == ssh ]] || { warn "unsupported GIT_SETUP_CONFIGS entry: $item"; return 2; }
+  done
+  need git ssh || return 1
+  if [[ "$mode" == check ]]; then
+    local rc=0 code
+    for p in "${profiles[@]}"; do
+      check_one "$p"; code=$?
       if (( code == 1 )); then rc=1; elif (( code == 3 && rc == 0 )); then rc=3; fi
     done
     return "$rc"
   fi
-  if [[ "${1:-}" == "--all" ]]; then profiles=("${ALL_PROFILES[@]}")
-  elif [[ $# -gt 0 ]]; then profiles=("$@")
-  else profiles=(personal); fi
-
-  need git ssh-keygen ssh make || { warn "Run make setup or make install first."; return 1; }
-  if [[ -n "${CONFIGS// /}" ]]; then need stow || { warn "Run make install to get GNU Stow."; return 1; }; fi
-  local item
-  for item in $CONFIGS; do
-    [[ $item == git || $item == ssh ]] || { warn "unsupported GIT_SETUP_CONFIGS entry: $item"; return 2; }
-  done
-  eval "$(ssh-agent -s)" >/dev/null 2>&1 || true
-  local p
   for p in "${profiles[@]}"; do
-    if ! setup_one "$p"; then return 1; fi
+    if [[ "$mode" == register ]]; then
+      register_one "$p" || return 1
+    else
+      setup_one "$p" "$edit" || return 1
+    fi
   done
-  echo
-  ok "Local Git identity configured. Verify the actual repository with git whoami and GitHub access with ssh -T; remote registration is not verified."
+  if [[ "$mode" == setup ]]; then
+    echo
+    ok "Local Git identity configured. Verify the actual repository with git whoami and GitHub access with ssh -T; remote registration is not verified."
+  fi
 }
 
 main "$@"
