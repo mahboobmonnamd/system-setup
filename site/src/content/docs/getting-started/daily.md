@@ -14,7 +14,7 @@ for when something goes wrong.
 2. Start the agent in that folder: `claude` or `codex`.
 3. For a second task in parallel, give it its own worktree so two writers never share
    files: `git worktree add worktrees/my-task -b my-task`, then start the agent there.
-4. Run `make agent-sandbox` once so Claude Code is sandboxed on the Mac. Codex needs the
+4. Run `make agent-sandbox` so Claude Code is sandboxed on the Mac. A saved Personal selection allows GitHub CLI reads; Work remains restricted. Codex needs the
    manual merge described under [sandboxed host agents](../../reference/full/development-modes/).
 
 See what the machine is doing with `btop`.

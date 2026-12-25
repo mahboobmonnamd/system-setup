@@ -2,9 +2,12 @@
 """Merge agents/claude-settings.json into ~/.claude/settings.json (opt-in, reversible).
 
 Objects merge key by key, lists are unioned, and the policy file wins on a conflicting
-scalar. The previous file is kept as settings.json.pre-setup.TIMESTAMP.bak.
+scalar. The known GitHub CLI deny entries are reconciled for the saved Personal
+Mac selection only; other credentials stay denied. The previous file is kept as
+settings.json.pre-setup.TIMESTAMP.bak.
 Codex needs no tool: merge agents/codex-config.toml into ~/.codex/config.toml by hand.
 """
+import copy
 import json
 import os
 import shutil
@@ -12,7 +15,12 @@ import sys
 import time
 from pathlib import Path
 
+from profiles import load_selection, native_mac
+
 ROOT = Path(__file__).resolve().parents[1]
+GH_PATH = "~/.config/gh"
+GH_READ_DENY = f"Read({GH_PATH}/**)"
+GH_FILE_DENY = {"path": GH_PATH, "mode": "deny"}
 
 
 def merge(base, policy):
@@ -26,12 +34,43 @@ def merge(base, policy):
     return policy
 
 
+def personal_github_access():
+    # Only a remembered Personal selection on a native Mac qualifies. An
+    # explicit Work/other profile never relaxes the saved policy.
+    if not native_mac() or os.environ.get("PROFILE", "") not in ("", "personal"):
+        return False
+    return load_selection().get("machine") == "personal"
+
+
+def reconcile_github(settings, enabled):
+    """Change only the exact managed GitHub CLI path entries."""
+    sandbox = settings["sandbox"]
+    if enabled:
+        deny = settings["permissions"]["deny"]
+        settings["permissions"]["deny"] = [entry for entry in deny if entry != GH_READ_DENY]
+        files = sandbox["credentials"]["files"]
+        sandbox["credentials"]["files"] = [entry for entry in files if entry != GH_FILE_DENY]
+        filesystem = sandbox.setdefault("filesystem", {})
+        allowed = filesystem.setdefault("allowRead", [])
+        if GH_PATH not in allowed:
+            allowed.append(GH_PATH)
+    else:
+        # The strict template restores both deny entries. Revoke the exact
+        # exception on a transition from Personal to Work.
+        filesystem = sandbox.get("filesystem", {})
+        if GH_PATH in filesystem.get("allowRead", []):
+            filesystem["allowRead"] = [entry for entry in filesystem["allowRead"] if entry != GH_PATH]
+    return settings
+
+
 def main(argv):
     home = Path(os.environ.get("HOME", "~")).expanduser()
     target = Path(argv[1]) if len(argv) > 1 else home / ".claude" / "settings.json"
     policy = json.loads((ROOT / "agents" / "claude-settings.json").read_text())
     current = json.loads(target.read_text()) if target.exists() else {}
-    merged = merge(current, policy)
+    personal = personal_github_access()
+    merged = reconcile_github(merge(copy.deepcopy(current), policy), personal)
+    print("GitHub CLI access: " + ("Personal Mac exception" if personal else "restricted"))
     if merged == current:
         print(f"{target} already contains the policy.")
         return 0

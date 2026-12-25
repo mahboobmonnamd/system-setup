@@ -53,15 +53,26 @@ if __name__ == "__main__":
 
 
 class AgentSandboxMergeTests(unittest.TestCase):
-    def run_merge(self, current):
+    def run_merge(self, current, machine=None, native=False, profile=""):
         import os, subprocess, tempfile
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "settings.json"
             if current is not None:
                 target.write_text(json.dumps(current))
-            subprocess.run(["python3", str(ROOT / "scripts/agent_sandbox.py"), str(target)],
-                           check=True, capture_output=True, text=True)
-            return json.loads(target.read_text()), sorted(p.name for p in Path(tmp).iterdir())
+            env = {**os.environ, "HOME": tmp, "XDG_CONFIG_HOME": str(Path(tmp) / ".config"),
+                   "PROFILE": profile}
+            if machine is not None:
+                selection = Path(tmp) / ".config/system-setup/selection.json"
+                selection.parent.mkdir(parents=True)
+                selection.write_text(json.dumps({"machine": machine}))
+            # Exercise the real CLI and saved-selection logic on either CI OS.
+            code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+                    "import agent_sandbox; from unittest.mock import patch; "
+                    f"p = patch.object(agent_sandbox, 'native_mac', return_value={native!r}); "
+                    "p.start(); sys.exit(agent_sandbox.main(['agent_sandbox', sys.argv[2]]))")
+            subprocess.run(["python3", "-c", code, str(ROOT / "scripts"), str(target)],
+                           env=env, check=True, capture_output=True, text=True)
+            return json.loads(target.read_text()), sorted(p.name for p in Path(tmp).glob("settings.json*"))
 
     def test_merge_keeps_user_settings_and_applies_the_policy(self):
         merged, files = self.run_merge({"model": "x", "permissions": {"deny": ["Read(~/mine)"]},
@@ -78,6 +89,42 @@ class AgentSandboxMergeTests(unittest.TestCase):
         self.assertEqual(files, ["settings.json"])
         again, _ = self.run_merge(merged)
         self.assertEqual(again, merged)
+
+    def test_personal_migrates_only_github_read_entries(self):
+        strict = json.loads((ROOT / "agents/claude-settings.json").read_text())
+        current = json.loads(json.dumps(strict))
+        current["remoteControlAtStartup"] = True
+        current["permissions"]["deny"].append("Read(~/mine)")
+        current["sandbox"]["filesystem"] = {"allowRead": ["~/project-docs"], "allowWrite": ["~/cache"]}
+        expected = json.loads(json.dumps(current))
+        expected["permissions"]["deny"].remove("Read(~/.config/gh/**)")
+        expected["sandbox"]["credentials"]["files"].remove({"path": "~/.config/gh", "mode": "deny"})
+        expected["sandbox"]["filesystem"]["allowRead"].append("~/.config/gh")
+        merged, files = self.run_merge(current, machine="personal", native=True)
+        self.assertEqual(merged, expected)
+        self.assertEqual(len(files), 2)
+        again, files = self.run_merge(merged, machine="personal", native=True)
+        self.assertEqual(again, merged)
+        self.assertEqual(files, ["settings.json"])
+
+    def test_personal_fresh_and_restrict_again(self):
+        strict = json.loads((ROOT / "agents/claude-settings.json").read_text())
+        merged, files = self.run_merge(None, machine="personal", native=True)
+        self.assertEqual(merged["sandbox"]["filesystem"]["allowRead"], ["~/.config/gh"])
+        self.assertNotIn("Read(~/.config/gh/**)", merged["permissions"]["deny"])
+        for entry in strict["sandbox"]["credentials"]["files"]:
+            if entry["path"] != "~/.config/gh":
+                self.assertIn(entry, merged["sandbox"]["credentials"]["files"])
+        self.assertEqual(merged["sandbox"]["credentials"]["envVars"], strict["sandbox"]["credentials"]["envVars"])
+        merged["sandbox"]["filesystem"]["allowRead"].append("~/project-docs")
+        for machine, native, profile in (("work", True, ""), ("work", True, "personal"),
+                                         ("personal", False, ""), (None, True, ""),
+                                         ("personal", True, "work")):
+            restricted, _ = self.run_merge(merged, machine=machine, native=native, profile=profile)
+            self.assertEqual(restricted["sandbox"]["filesystem"]["allowRead"], ["~/project-docs"])
+            self.assertIn("Read(~/.config/gh/**)", restricted["permissions"]["deny"])
+            self.assertIn({"path": "~/.config/gh", "mode": "deny"},
+                          restricted["sandbox"]["credentials"]["files"])
 
 
 class WorktreeRuleTests(unittest.TestCase):
