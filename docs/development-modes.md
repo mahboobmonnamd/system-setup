@@ -72,7 +72,20 @@ These rows describe the vendors' documented behaviour. On 2026-12-04, one-off ch
 
 Because Codex's sandbox does not restrict reads, treat any network approval in Codex host mode as permission to send your home directory. Prefer the Claude Code template, the guest or a remote environment when credentials are present. No company's policy was consulted; the questions above are what to put to IT.
 
-- Claude Code: run `make agent-sandbox` (or merge `agents/claude-settings.json` into `~/.claude/settings.json` by hand; the target backs up the old file first). It turns on the macOS Seatbelt sandbox and refuses to start without it (`failIfUnavailable`). It removes the unsandboxed retry, disables `--dangerously-skip-permissions`, limits file tools to the working directories, and denies the credential paths and token variables used by the developer tools, plus the VM keys and engine sockets under `~/.colima`, `~/.orbstack`, `~/.lima` and `~/.devbox`. Network access starts empty, so each new domain is a prompt. [Sandboxing](https://code.claude.com/docs/en/sandboxing) · [settings](https://code.claude.com/docs/en/settings-reference)
+- Claude Code: run `make agent-sandbox` (or merge `agents/claude-settings.json` into `~/.claude/settings.json` by hand; the target backs up the old file first). It turns on the macOS Seatbelt sandbox and refuses to start without it (`failIfUnavailable`). It removes the unsandboxed retry, disables `--dangerously-skip-permissions`, limits file tools to the working directories, and denies the credential paths (with the Personal GitHub CLI exception below) and token variables used by the developer tools, plus the VM keys and engine sockets under `~/.colima`, `~/.orbstack`, `~/.lima` and `~/.devbox`. Network access starts empty, so each new domain is a prompt. [Sandboxing](https://code.claude.com/docs/en/sandboxing) · [settings](https://code.claude.com/docs/en/settings-reference)
+- Personal Mac GitHub CLI: when the remembered setup selection is Personal, native
+  `make agent-sandbox` removes the two managed GitHub CLI read denies from
+  existing settings and adds `~/.config/gh` to `sandbox.filesystem.allowRead`.
+  This is the only credential-path exception; commands can read existing GitHub
+  CLI credentials and act with their account permissions. Sign in with `gh auth login`
+  in your own terminal if necessary, then restart Claude and test `gh auth status`
+  and `gh pr list` inside the intended project. Network approvals remain required
+  as before. SSH keys, token environment variables and Keychain files remain
+  denied; SSH Git fetch/push and signing are not enabled by this exception.
+  No tokens are exported, and the guest and Codex policies are unchanged.
+  Work or missing Personal selection keeps the strict template;
+  `make agent-sandbox PROFILE=work` restores the managed GitHub denies and removes
+  the exact read exception. Run only on your own Mac with trusted repositories.
 - Codex: merge `agents/codex-config.toml` into `~/.codex/config.toml`. It sets `workspace-write` with `on-request` approval, no network, and only core environment variables. Seatbelt still lets Codex read most of your home directory, so the network prompt is the control that matters: never approve broad network access in this mode. [Sandboxing](https://developers.openai.com/codex/concepts/sandboxing) · [configuration](https://developers.openai.com/codex/config-reference)
 - Never add `docker`, `kubectl`, `helm`, `tofu`, `gh` or a shell to Claude Code's `excludedCommands`, and never allow the Docker socket. Each one hands the agent your full access.
 - Never use the broad-permission flags from the guest workflow on the host.

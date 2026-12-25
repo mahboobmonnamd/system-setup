@@ -60,7 +60,7 @@ help-guest:
 	@echo "Lima and UTM are installed like any tool: make setup (TOOLS=lima, TOOLS=utm)"
 	@echo "scripts/devctl    up | status | shell | run | exec | archive | stop | qualify"
 	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
-	@echo "make agent-sandbox  merge the Claude Code sandbox policy into ~/.claude/settings.json"
+	@echo "make agent-sandbox  merge Claude sandbox; saved Personal Mac allows GitHub CLI reads"
 
 profiles:
 	@python3 -B scripts/profiles.py profiles
