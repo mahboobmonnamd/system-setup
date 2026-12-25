@@ -435,6 +435,26 @@ Enable device-code login in the provider account if required. Follow the browser
 
 ### Remote control from your phone
 
+On a Personal Mac, confirmed `make setup` seeds missing Remote Control preferences
+for the selected Claude Code and Codex packages. Close active agent sessions and stop any running Codex daemon before
+running setup. The user setting `remoteControlAtStartup` in Claude's `settings.json`
+and daemon setting `remoteControlEnabled` in Codex's `app-server-daemon/settings.json`
+default to true only when absent (honoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME`).
+Explicit opt-outs and all other JSON settings are preserved; linked, invalid or
+extra-protected settings files are left untouched and reported. Work profiles, package-only
+`make install`, configuration-only `make configure` and guest provisioning are
+unchanged. No sandbox, network, account or project policy is changed. Setup
+does not launch or restart agents or daemons, sign in or pair devices.
+
+For an existing Personal Mac, rerun the confirmed `make setup` with your
+remembered selection with agents and the Codex daemon stopped. A running Codex
+daemon does not adopt the seeded preference until restart. Start Claude normally after login;
+use its `/config` Remote Control option to turn auto-connect off or on. For Codex,
+use the commands below when needed, with no active daemon work: starting remote
+control explicitly overrides a saved disabled preference. To opt out, use the
+disable command below. Verify eligibility and actual phone access after login;
+the preferences alone do not prove connectivity.
+
 Guest Claude Code defaults to Remote Control at interactive session startup, subject to account and project policy. Open the Claude mobile app with the same account and select the connected session. Use `/remote-control` inside Claude if it is not connected.
 
 Guest Codex 0.174.0 defaults to remote control enabled in its managed daemon settings (`~/.codex/app-server-daemon/settings.json`). Existing explicit preferences are preserved. Provisioning does not start or restart the daemon or pair a phone. After ChatGPT login and with no active Codex work to interrupt, run:
@@ -444,7 +464,7 @@ codex remote-control start
 codex remote-control pair
 ```
 
-Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. Native Mac agent settings are unchanged. No inbound ports are opened. The VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Monitor VM-wide resources: daemon-owned work is not tied to any one checkout.
+Pair only if needed, using the same account in the ChatGPT mobile app. Subsequent eligible plain Codex sessions use the shared daemon and its saved preference. To turn off Codex remote control, run `codex app-server daemon disable-remote-control` when no work is active; this can restart the server. Claude can be disabled for a project through its local settings. No inbound ports are opened. The host or VM must remain running and online, and remote sessions follow provider availability and account policy. A paired device can steer the guest agent, so keep account and device access secure. Monitor VM-wide resources: daemon-owned work is not tied to any one checkout.
 
 [Codex 0.174.0 daemon lifecycle](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/README.md) · [Claude Remote Control](https://code.claude.com/docs/en/remote-control).
 

@@ -23,7 +23,7 @@ Find the original checkout. Use the provider's native resume picker from that ch
 
 ## Remote control
 
-Claude Remote Control and Codex remote-control pairing let you steer eligible existing sessions from a phone, subject to the provider and project policy. The VM must remain running and online; this differs from cloud execution. Setup does not pair your device for you. A paired device can steer the agent, so protect the account and device.
+Claude Remote Control and Codex remote-control pairing let you steer eligible existing sessions from a phone, subject to the provider and project policy. Confirmed Personal Mac setup seeds missing remote-control preferences for selected agents; existing choices and Work settings stay unchanged. The Mac or VM must remain running and online; this differs from cloud execution. Setup does not pair your device for you. A paired device can steer the agent, so protect the account and device.
 
 Review the [complete sign-in, remote-control and disable instructions](../../reference/full/install/#remote-control-from-your-phone) before pairing. Do not restart a shared daemon while active work is in progress. Remote-started work may be outside workspace leases.
 

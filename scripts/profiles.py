@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -469,6 +470,116 @@ def config_status(name):
     return "will link" if "LINK:" in result.stdout + result.stderr else "linked"
 
 
+def remote_default_agents(plan):
+    """Only selected native Personal agent packages receive defaults."""
+    if plan["machine"] != "personal":
+        return []
+    return [name for name, package in (("Claude Code", "cask:claude-code"), ("Codex", "cask:codex"))
+            if package in plan["packages"]]
+
+
+def unique_json_object(pairs):
+    values = {}
+    for key, value in pairs:
+        if key in values:
+            raise ValueError("duplicate JSON key")
+        values[key] = value
+    return values
+
+
+def has_extra_file_protection(path, info):
+    # Replacing an inode cannot silently discard metadata beyond POSIX mode.
+    if info.st_nlink != 1 or getattr(info, "st_flags", 0) or stat.S_IMODE(info.st_mode) & 0o7000:
+        return True
+    if sys.platform == "darwin":
+        # BSD ls marks extended attributes (@) and ACLs (+) after the mode.
+        result = subprocess.run(["/bin/ls", "-ld", str(path.absolute())],
+                                env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"},
+                                capture_output=True, text=True, check=True)
+        fields = result.stdout.split()
+        return not fields or len(fields[0]) != 10
+    return bool(os.listxattr(path, follow_symlinks=False)) if hasattr(os, "listxattr") else False
+
+
+def seed_remote_default(path, key):
+    """Seed an absent preference without replacing linked or invalid settings."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        info = None
+    if info is not None and (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()):
+        raise ValueError("settings must be a regular user-owned file")
+    original = path.read_bytes() if info is not None else None
+    settings = json.loads(original, object_pairs_hook=unique_json_object) if original is not None else {}
+    if not isinstance(settings, dict):
+        raise ValueError("settings must be a JSON object")
+    if key in settings:
+        return False  # Includes explicit false and any newer preference value.
+    if info is not None and has_extra_file_protection(path, info):
+        raise ValueError("settings have extra file protections or hard links")
+    settings[key] = True
+    content = json.dumps(settings, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=".settings.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(content)
+            if info is not None:
+                if os.fstat(out.fileno()).st_gid != info.st_gid:
+                    os.fchown(out.fileno(), -1, info.st_gid)
+                os.fchmod(out.fileno(), stat.S_IMODE(info.st_mode) & 0o777)
+        if info is None:
+            # Do not overwrite a preference created since the initial read.
+            os.link(temporary, path)
+        else:
+            current = path.lstat()
+            if (current.st_dev, current.st_ino, current.st_mode, current.st_uid,
+                    current.st_gid, current.st_mtime_ns, current.st_size) != (
+                    info.st_dev, info.st_ino, info.st_mode, info.st_uid,
+                    info.st_gid, info.st_mtime_ns, info.st_size) or (
+                    has_extra_file_protection(path, current) or path.read_bytes() != original):
+                raise ValueError("settings changed during setup; retry when agents are idle")
+            os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+    return True
+
+
+def apply_remote_defaults(plan):
+    """No invocation of an agent or daemon; apply after confirmed native setup only."""
+    agents = remote_default_agents(plan)
+    if not agents or not native_mac() or os.geteuid() == 0:
+        return False
+    home = Path.home()
+    targets = {
+        "Claude Code": (Path(os.environ.get("CLAUDE_CONFIG_DIR") or home / ".claude").expanduser()
+                        / "settings.json", "remoteControlAtStartup"),
+        "Codex": (Path(os.environ.get("CODEX_HOME") or home / ".codex").expanduser()
+                  / "app-server-daemon/settings.json", "remoteControlEnabled"),
+    }
+    failed = False
+    for name in agents:
+        path, key = targets[name]
+        try:
+            changed = seed_remote_default(path, key)
+            print(f"{name}: " + ("remote control default enabled for future sessions."
+                                 if changed else "existing remote control preference kept."))
+        except (OSError, UnicodeError, ValueError, subprocess.CalledProcessError):
+            failed = True
+            # JSON parse and filesystem errors can contain private data/paths.
+            print(f"{name}: remote control preference not applied; check the settings file "
+                  "and retry when agents are idle.", file=sys.stderr)
+    return failed
+
+
+def describe_remote_defaults(plan):
+    agents = remote_default_agents(plan)
+    if agents:
+        print("  Remote control defaults (make setup only): " + ", ".join(agents)
+              + "; seed missing preferences only. Close active agents and stop Codex daemon before setup; no launch or pairing.")
+
+
 def config_steps(plan):
     """Configuration actions in dependency order."""
     steps = [f"link Stow packages: {' '.join(plan['configs'])}"] if plan["configs"] else []
@@ -527,6 +638,7 @@ def describe(plan, installed):
         print("  Then:", step)
     print("macOS preferences:", "previewed by make macos-plan; setup applies them the first time only (MACOS_APPLY=0 or 1 overrides)"
           if plan["macos"] else "not selected")
+    describe_remote_defaults(plan)
     print("  No package removal, service/VM startup or login.")
     if installed is not None:
         print("  Inventory uses Homebrew installed-package metadata; Homebrew itself may maintain caches.")
@@ -1031,6 +1143,7 @@ def summary(data, plan, identity, macos, conflicts):
     if plan["setup"]:
         print("Setup steps:", ", ".join(SETUP_LABELS[step] for step in plan["setup"]))
     print("Settings: configuration for", ", ".join(plan["configs"]) or "(none)")
+    describe_remote_defaults(plan)
     print("  Git identity and SSH:", "set up after installation" if identity else "not now (bash scripts/git_setup.sh)")
     print("  macOS preferences:", "applied after installation" if macos else "not changed")
     for conflict in conflicts:
@@ -1081,13 +1194,14 @@ def setup(data, environ):
     after = brew_inventory()
     plan = plan_from(data, sel, approved, after)
     failed = run_configuration(plan, after)
+    remote_failed = apply_remote_defaults(plan)
     if "git" in failed:
         print("Skipping Git identity setup: the Git configuration was not applied.")
         identity_failed = False
     else:
         identity_failed = identity_step(plan, identity)
     macos_step(plan, sel, macos)
-    if failed or identity_failed or media_problem:
+    if failed or identity_failed or media_problem or remote_failed:
         if media_problem:
             print(media_problem, file=sys.stderr)
         if failed:
