@@ -333,6 +333,7 @@ class SetupFlowTests(Home):
             patcher.start()
             self.addCleanup(patcher.stop)
         for name, value in (("brew_inventory", None), ("describe", ([], [])), ("identity_consent", False),
+                            ("apply_remote_defaults", False),
                             ("macos_consent", False)):
             patcher = patch.object(profiles, name, return_value=value)
             patcher.start()
@@ -351,6 +352,14 @@ class SetupFlowTests(Home):
         saved = profiles.load_selection()
         self.assertEqual((saved["machine"], saved["profiles"], saved["tools"]),
                          ("personal", ["mobile", "web"], ["aws"]))
+
+    def test_confirmed_setup_applies_native_remote_defaults(self):
+        env = {"YES": "1", "PROFILE": "personal", "PROFILES": "developer"}
+        with patch.dict(os.environ, env):
+            self.assertEqual(profiles.setup(self.data, os.environ), 0)
+        profiles.apply_remote_defaults.assert_called_once()
+        self.assertEqual(profiles.remote_default_agents(profiles.apply_remote_defaults.call_args.args[0]),
+                         ["Claude Code", "Codex"])
 
     def test_setup_requires_a_terminal_unless_explicitly_noninteractive(self):
         with patch.object(profiles.sys.stdin, "isatty", return_value=False), \
