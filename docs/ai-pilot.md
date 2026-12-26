@@ -27,9 +27,15 @@ only after closing relevant sessions, using the exact pinned packages:
 
 These commands install packages, not their native auto-registration installers.
 No CBM hooks, global MCP settings or new services are installed. CBM's pilot
-cache is private and shared across pilot worktrees. If an existing CBM daemon
-uses another cache or version, do not stop it automatically: leave the pilot
-blocked until the owner closes it. Watchers and automatic indexing are disabled
+cache is private and shared across pilot worktrees. CBM daemon coordination is account-wide, not cache-scoped. The tagged binary
+can automatically retire strictly older permanent daemons on bootstrap. The
+pilot performs an observation-only daemon status preflight and refuses
+permanent, older, stopping or unresponsive instances. Same-release
+session-managed instances still have upstream build/cache admission checks.
+Because status and startup are not atomic across unrelated processes, qualify
+CBM in a dedicated local test account if other CBM users/processes could race;
+do not stop or change another daemon. This is a live safety gate, not a
+claim of complete process isolation. Watchers and automatic indexing are disabled
 for the private pilot cache. Use only approved code and model accounts.
 
 ## Fixture and adapters
@@ -90,7 +96,9 @@ The index name is derived from the canonical path. A source fingerprint
 includes HEAD, tracked and unignored files; missing, stale and wrong-scope
 manifests fail closed. Changes while indexing invalidate the candidate; freshness is also rechecked after each query. Do not
 rely on snapshot freshness in a concurrently edited checkout; run while idle.
-Indexing and queries use a per-worktree lock. CBM remains an approximate
+Indexing and queries use a per-worktree lock. Only one active CBM MCP session
+per worktree is permitted during the pilot; close it before CLI queries or
+starting another client on the same root. Distinct worktrees may run concurrently. CBM remains an approximate
 static analysis tool. The pilot's MCP toolset is deliberately narrower than
 upstream; unsupported tool/parameter combinations are refused.
 
@@ -103,7 +111,7 @@ both (explicit graph first). The pilot generates project-local configs only.
 
     make ai-benchmark ARGS=plan
 
-Run the 40 screening pairs (two clients, five profiles, four tasks) only
+Run the 40 screening sessions (two clients, five profiles, four tasks; 32 baseline comparisons) only
 within the approved usage budget. Begin with a single task and profile pair.
 Capture the structured result from the installed client, for example Claude's
 print JSON output, Codex exec JSON/NDJSON, Cursor print JSON, Bob Shell
@@ -124,7 +132,8 @@ Capture the source fingerprint before and after running each profile using the
 pilot inspect command; keep the same fixture snapshot, task, pair ID and model
 for paired runs. Compare saved evidence with ai-benchmark summarize --input
 PRIVATE_EVIDENCE.jsonl. Only matched quality-pass pairs with compatible
-documented token fields contribute to the median. No inferred missing values.
+documented token fields contribute to the median, stratified by client version,
+model, fixture and revision. No inferred missing values.
 
 Use manual numeric JSON for Bob IDE and Copilot (fields shown in
 scripts/ai_benchmark.py). Record elapsed seconds, peak RSS MiB, accuracy,

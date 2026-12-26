@@ -146,6 +146,12 @@ for line in sys.stdin:
         binary.write_text("#!" + sys.executable + "\n" + """import json, sys, pathlib, os
 if sys.argv[1] == '--version':
     print('codebase-memory-mcp v0.13.0')
+elif sys.argv[1] == 'daemon':
+    if os.getenv('FAKE_DAEMON') == 'older':
+        print('daemon: active (permanent)\\n  build: 0.12.0 (abcd...)')
+    else:
+        print('daemon: not running')
+        sys.exit(1)
 elif sys.argv[1] == 'config':
     pass
 else:
@@ -168,6 +174,7 @@ else:
         env = {**self.env, "PATH": str(self.home) + os.pathsep + self.env["PATH"]}
         def cbm(op, *args, root=self.alpha, environment=env):
             return self.run_pilot("cbm", op, "--root", root, "--pilot", *args, cwd=root, env=environment)
+        self.assertNotEqual(cbm("index", environment={**env, "FAKE_DAEMON": "older"}).returncode, 0)
         self.assertNotEqual(cbm("index", environment={**env, "FAKE_STATUS": "degraded"}).returncode, 0)
         self.assertEqual(cbm("index").returncode, 0)
         self.assertEqual(cbm("index", root=self.beta).returncode, 0)

@@ -133,16 +133,33 @@ def cbm_environment(root):
     return env
 
 
+def cbm_daemon_preflight(root, binary):
+    """Tagged daemon status is observation-only; never ask CBM to retire an older daemon."""
+    result = subprocess.run([binary, "daemon", "status"], cwd=root, env=cbm_environment(root),
+                            capture_output=True, text=True, timeout=10)
+    lines = result.stdout.splitlines()
+    if result.returncode == 1 and lines and lines[0] == "daemon: not running":
+        return
+    # Same-release session-managed daemons cannot be auto-drained by the tagged
+    # binary. Upstream admission still checks exact build and canonical cache.
+    if result.returncode == 0 and lines and lines[0] == "daemon: active (session-managed)" and any(
+            line.startswith(f"  build: {CBM_VERSION} (") for line in lines) and "  state: stopping" not in lines:
+        return
+    raise ValueError("CBM daemon status is active, incompatible, or unverifiable; pilot refuses to start/retire it")
+
+
 def configure_cbm_policy(root):
     binary = versioned_binary("codebase-memory-mcp", CBM_VERSION)
+    cbm_daemon_preflight(root, binary)
     for key_, value in (("auto_index", "false"), ("auto_watch", "false"),
-                        ("watcher_enabled", "false"), ("ignore_worktrees", "true")):
+                        ("watcher_enabled", "false"), ("ignore_worktrees", "true"), ("ui_enabled", "false")):
         subprocess.run([binary, "config", "set", key_, value], cwd=root,
                        env=cbm_environment(root), check=True, stdout=subprocess.DEVNULL)
 
 
 def cbm_call(root, tool, args):
     binary = versioned_binary("codebase-memory-mcp", CBM_VERSION)
+    cbm_daemon_preflight(root, binary)
     if tool in CBM_TOOLS:
         args = {**args, "format": "json"}
     out = subprocess.check_output([binary, "cli", tool, json.dumps(args)],
@@ -417,8 +434,9 @@ def serve(root, server):
         require_fresh(root)
         configure_cbm_policy(root)
         check_index(root)
-        return proxy(root, server, [versioned_binary("codebase-memory-mcp", CBM_VERSION), "--ui=false"],
-                     cbm_environment(root))
+        binary = versioned_binary("codebase-memory-mcp", CBM_VERSION)
+        cbm_daemon_preflight(root, binary)
+        return proxy(root, server, [binary, "--ui=false"], cbm_environment(root))
 
 
 def create_fixture(directory, source=None, revision=None):

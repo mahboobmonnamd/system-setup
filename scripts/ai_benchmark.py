@@ -134,7 +134,8 @@ def summarize(path):
         for profile, row in pair.items():
             if profile == "native":
                 continue
-            entry = comparisons.setdefault((row["client"], profile), {"matched": 0,
+            stratum = (row["client"], row["client_version"], row["model"], row["fixture"], row["revision"], profile)
+            entry = comparisons.setdefault(stratum, {"matched": 0,
                 "quality_fail_or_unverified": 0, "missing_usage": 0, "savings_percent": []})
             entry["matched"] += 1
             if row["quality"] != "pass" or row.get("tool_evidence") != evidence_for[profile]:
@@ -146,9 +147,10 @@ def summarize(path):
                 continue
             entry["savings_percent"].append(100 * (base - current) / base)
     output = []
-    for (client, profile), entry in sorted(comparisons.items()):
+    for (client, version, model, fixture, revision, profile), entry in sorted(comparisons.items()):
         values = entry.pop("savings_percent")
-        output.append({"client": client, "profile": profile, **entry, "measured_pairs": len(values),
+        output.append({"client": client, "client_version": version, "model": model, "fixture": fixture,
+                       "revision": revision, "profile": profile, **entry, "measured_pairs": len(values),
                        "median_savings_percent": statistics.median(values) if values else None})
     return {"comparisons": output, "rollout": "not qualified; requires independent quality and live review"}
 
