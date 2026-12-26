@@ -215,6 +215,11 @@ class ToolkitTests(unittest.TestCase):
         self.assertEqual(invoke("AI_TOOLKIT_LIMA=1").stdout.strip(),
                          "guest:exec -- /usr/local/bin/ai-toolkit status")
         self.assertNotEqual(invoke("AI_TOOLKIT_LIMA=1", "AI_TOOLKIT_NATIVE=1").returncode, 0)
+        self.assertNotEqual(invoke("AI_TOOLKIT_LIMA=true").returncode, 0)
+        self.assertNotEqual(invoke("AI_TOOLKIT_NATIVE=2").returncode, 0)
+        uname.write_text("#!/bin/sh\necho Linux\n")
+        self.assertNotEqual(invoke("AI_TOOLKIT_LIMA=1").returncode, 0)
+        self.assertEqual(invoke().stdout.strip(), "native:status")
 
     def test_optional_install_failure_is_only_a_warning(self):
         # Execute only the scoped install step with a fake unprivileged launcher.

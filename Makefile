@@ -108,6 +108,8 @@ cheatsheet:
 # Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit
 ai-toolkit:
+	@case "$(AI_TOOLKIT_LIMA)" in ""|0|1) ;; *) echo "AI_TOOLKIT_LIMA must be 0 or 1" >&2; exit 2;; esac
+	@case "$(AI_TOOLKIT_NATIVE)" in ""|0|1) ;; *) echo "AI_TOOLKIT_NATIVE must be 0 or 1" >&2; exit 2;; esac
 	@if [ "$(AI_TOOLKIT_LIMA)" = 1 ]; then \
 		if [ "$$(uname -s)" != Darwin ] || [ "$(AI_TOOLKIT_NATIVE)" = 1 ]; then echo "AI_TOOLKIT_LIMA=1 requires a Mac host and no AI_TOOLKIT_NATIVE=1" >&2; exit 2; fi; \
 		scripts/devctl exec -- /usr/local/bin/ai-toolkit $(or $(ARGS),status); \
