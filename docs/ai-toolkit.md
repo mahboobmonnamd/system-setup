@@ -178,3 +178,9 @@ the file before reusing or backing it up. Remove it with
 
 - [OpenAI Docs MCP](https://developers.openai.com/learn/docs-mcp)
 - [Serena](https://github.com/oraios/serena)
+
+## Native qualification pilot
+
+See [the native code-intelligence pilot](ai-pilot.md) for six-interface opt-in
+configuration, checkout isolation, Codebase Memory and benchmark evidence.
+It is separate from normal setup; no rollout is enabled.
