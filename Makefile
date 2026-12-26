@@ -59,7 +59,7 @@ help-guest:
 	@echo "Isolated agent guest (docs/isolated-development.md, docs/development-modes.md)"
 	@echo "Lima and UTM are installed like any tool: make setup (TOOLS=lima, TOOLS=utm)"
 	@echo "scripts/devctl    up | status | shell | run | exec | archive | stop | qualify"
-	@echo "make ai-toolkit   inspect guest AI tools (ARGS=status; AI_TOOLKIT_NATIVE=1 for Mac)"
+	@echo "make ai-toolkit   inspect native AI tools (ARGS=status; AI_TOOLKIT_LIMA=1 for guest)"
 	@echo "make agent-sandbox  merge Claude sandbox; saved Personal Mac allows GitHub CLI reads"
 
 profiles:
@@ -108,6 +108,7 @@ cheatsheet:
 # Guest tools are installed during provisioning; activation remains explicit.
 .PHONY: ai-toolkit
 ai-toolkit:
-	@if [ "$$(uname -s)" = Darwin ] && [ "$(AI_TOOLKIT_NATIVE)" != 1 ]; then \
+	@if [ "$(AI_TOOLKIT_LIMA)" = 1 ]; then \
+		if [ "$$(uname -s)" != Darwin ] || [ "$(AI_TOOLKIT_NATIVE)" = 1 ]; then echo "AI_TOOLKIT_LIMA=1 requires a Mac host and no AI_TOOLKIT_NATIVE=1" >&2; exit 2; fi; \
 		scripts/devctl exec -- /usr/local/bin/ai-toolkit $(or $(ARGS),status); \
 	else bash scripts/ai_toolkit.sh $(or $(ARGS),status); fi

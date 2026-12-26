@@ -191,6 +191,31 @@ class ToolkitTests(unittest.TestCase):
         self.assertNotIn('openaiDeveloperDocs', provision)
         self.assertIn('scripts/devctl exec -- /usr/local/bin/ai-toolkit', make)
 
+    def test_native_default_and_explicit_guest_dispatch(self):
+        sandbox = self.home / "dispatch"
+        (sandbox / "scripts").mkdir(parents=True)
+        (sandbox / "Makefile").write_text((ROOT / "Makefile").read_text())
+        (sandbox / "scripts/ai_toolkit.sh").write_text("echo native:$*")
+        guest = sandbox / "scripts/devctl"
+        guest.write_text("#!/bin/sh\necho guest:$*\n")
+        guest.chmod(0o700)
+        uname = self.bin / "uname"
+        uname.write_text("#!/bin/sh\necho Darwin\n")
+        uname.chmod(0o700)
+        env = {**os.environ, "PATH": str(self.bin) + ":/usr/bin:/bin"}
+        for key in ("AI_TOOLKIT_NATIVE", "AI_TOOLKIT_LIMA", "ARGS", "MAKEFLAGS"):
+            env.pop(key, None)
+
+        def invoke(*args):
+            return subprocess.run(["make", "ai-toolkit", *args], cwd=sandbox,
+                                  env=env, capture_output=True, text=True)
+
+        self.assertEqual(invoke().stdout.strip(), "native:status")
+        self.assertEqual(invoke("AI_TOOLKIT_NATIVE=1").stdout.strip(), "native:status")
+        self.assertEqual(invoke("AI_TOOLKIT_LIMA=1").stdout.strip(),
+                         "guest:exec -- /usr/local/bin/ai-toolkit status")
+        self.assertNotEqual(invoke("AI_TOOLKIT_LIMA=1", "AI_TOOLKIT_NATIVE=1").returncode, 0)
+
     def test_optional_install_failure_is_only_a_warning(self):
         # Execute only the scoped install step with a fake unprivileged launcher.
         provision = (ROOT / "vm/provision.sh").read_text()
