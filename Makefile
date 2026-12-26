@@ -60,6 +60,8 @@ help-guest:
 	@echo "Lima and UTM are installed like any tool: make setup (TOOLS=lima, TOOLS=utm)"
 	@echo "scripts/devctl    up | status | shell | run | exec | archive | stop | qualify"
 	@echo "make ai-toolkit   inspect native AI tools (ARGS=status; AI_TOOLKIT_LIMA=1 for guest)"
+	@echo "make ai-pilot     native pilot inventory (ARGS=plan); no rollout"
+	@echo "make ai-benchmark benchmark plan (ARGS=plan); no model calls"
 	@echo "make agent-sandbox  merge Claude sandbox; saved Personal Mac allows GitHub CLI reads"
 
 profiles:
@@ -114,3 +116,10 @@ ai-toolkit:
 		if [ "$$(uname -s)" != Darwin ] || [ "$(AI_TOOLKIT_NATIVE)" = 1 ]; then echo "AI_TOOLKIT_LIMA=1 requires a Mac host and no AI_TOOLKIT_NATIVE=1" >&2; exit 2; fi; \
 		scripts/devctl exec -- /usr/local/bin/ai-toolkit $(or $(ARGS),status); \
 	else bash scripts/ai_toolkit.sh $(or $(ARGS),status); fi
+
+# Explicit native-only qualification; never provision Lima or activate clients globally.
+.PHONY: ai-pilot ai-benchmark
+ai-pilot:
+	python3 -I scripts/ai_pilot.py $(or $(ARGS),plan)
+ai-benchmark:
+	python3 -I scripts/ai_benchmark.py $(or $(ARGS),plan)
