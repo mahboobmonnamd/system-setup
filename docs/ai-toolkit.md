@@ -24,9 +24,9 @@ force-stop or reset the VM to install these tools.
 
 | Where | Command |
 |---|---|
-| Mac (inspect running Linux guest) | `make ai-toolkit` |
+| Mac (inspect running Linux guest) | `make ai-toolkit AI_TOOLKIT_LIMA=1` |
 | Linux | `ai-toolkit status` |
-| Mac (native agents, if installed) | `make ai-toolkit AI_TOOLKIT_NATIVE=1` |
+| Mac (native agents, if installed) | `make ai-toolkit` (default) |
 
 Optional package installation failures are reported as warnings in the
 provisioning log, without making the development VM unusable. Retry the
@@ -37,12 +37,13 @@ individual installation while agents are idle, using the exact version:
 ai-toolkit install serena 2.1.0
 ```
 
-Mac-native installations remain explicit and optional, using
-`make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install serena 2.1.0'`, for example.
+Mac-native operation is the default; Lima is explicitly selected with `AI_TOOLKIT_LIMA=1`.
+The previous `AI_TOOLKIT_NATIVE=1` remains a compatible native alias. Installations remain explicit and optional, using
+`make ai-toolkit ARGS='install serena 2.1.0'`, for example.
 
 ## Documentation (optional global user configuration)
 
-Run the following inside Linux (or on the Mac with `make ai-toolkit ARGS=...` to target the running guest). Only enable external documentation services when permitted by your employer.
+Run the following inside Linux (or on the Mac with `make ai-toolkit AI_TOOLKIT_LIMA=1 ARGS=...` to target the running guest). Only enable external documentation services when permitted by your employer.
 Queries are sent to the respective external service. Do not include secrets or
 private source in queries. These commands use the native client configuration
 commands and preserve existing named entries. They do not change sandbox or network
@@ -86,7 +87,7 @@ ai-toolkit serena cursor   # run inside each checkout that Cursor opens
 ```
 
 On a native Mac, install `uv` first (select Python and uv in `make setup`), then use the same commands
-through `make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install serena 2.1.0'` and
+through `make ai-toolkit ARGS='install serena 2.1.0'` and
 `ARGS='serena claude'` or `ARGS='serena codex'`. For Cursor, `make` would target
 this repository, so run `bash PATH_TO_SYSTEM_SETUP/scripts/ai_toolkit.sh serena cursor`
 inside your project. In the guest the command is `ai-toolkit`; it reaches an
@@ -159,7 +160,7 @@ ai-toolkit memory claude          # register once for each client (user level)
 ai-toolkit memory codex
 ```
 
-On the Mac, use `make ai-toolkit AI_TOOLKIT_NATIVE=1 ARGS='install memory 2.2.3'`
+On the Mac, use `make ai-toolkit ARGS='install memory 2.2.3'`
 and `ARGS='memory claude'`. Restart the client afterwards.
 
 The registered command is `ai-toolkit memory-server` (in the guest,

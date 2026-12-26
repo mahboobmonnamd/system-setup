@@ -10,8 +10,10 @@ Serena (semantic code navigation) is an optional local tool installed at the nex
 Check the installed toolkit:
 
 ```sh
-# Mac: inspect the running guest
+# Mac: native (default)
 make ai-toolkit
+# Mac: explicitly inspect the running guest
+make ai-toolkit AI_TOOLKIT_LIMA=1
 ```
 
 ```sh
@@ -19,7 +21,7 @@ make ai-toolkit
 ai-toolkit status
 ```
 
-Native Mac use is separate and explicit. Use the [full toolkit instructions](../../reference/full/ai-toolkit/) for pinned versions, installation, activation, project-local indexes and native use.
+Native Mac use is the default. Lima use remains explicit. Use the [full toolkit instructions](../../reference/full/ai-toolkit/) for pinned versions, installation, activation, project-local indexes and native use.
 
 Only approve external documentation or MCP services permitted by project and employer policy. Queries can leave your machine; do not include secrets or private source. Review each integration, use the right project checkout and keep indexes separate from other projects.
 
