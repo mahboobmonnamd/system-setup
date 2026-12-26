@@ -123,6 +123,65 @@ for line in sys.stdin:
             with self.assertRaisesRegex(ValueError, "stale"):
                 pilot.require_fresh(self.alpha)
 
+    def test_unregistered_linked_worktree_is_not_a_pilot(self):
+        registry = self.home / ".local/share/ai-toolkit/pilot/fixtures"
+        for path in registry.iterdir():
+            path.unlink()
+        result = self.run_pilot("configure", "--root", self.alpha, "--pilot")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("toolkit-created disposable fixture", result.stderr)
+
+    def test_clone_fixture_at_exact_revision(self):
+        revision = subprocess.check_output(["git", "-C", str(self.repo), "rev-parse", "HEAD"],
+                                           env=self.env, text=True).strip()
+        dest = self.home / "clone"
+        result = self.run_pilot("fixture", "--directory", dest, "--source", self.repo, "--revision", revision)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_pilot("configure", "--root", dest / "worktrees/alpha", "--pilot").returncode, 0)
+        self.assertEqual(subprocess.check_output(["git", "-C", str(dest), "remote"],
+                                                env=self.env, text=True), "")
+
+    def test_tagged_cbm_cli_response_and_stale_graph(self):
+        binary = self.home / "codebase-memory-mcp"
+        binary.write_text("#!" + sys.executable + "\n" + """import json, sys, pathlib, os
+if sys.argv[1] == '--version':
+    print('codebase-memory-mcp v0.13.0')
+elif sys.argv[1] == 'config':
+    pass
+else:
+    assert sys.argv[1] == 'cli'
+    tool, args = sys.argv[2], json.loads(sys.argv[3])
+    if tool == 'index_repository':
+        assert args['repo_path'] == str(pathlib.Path.cwd())
+        result = {'project': args['name'], 'status': os.getenv('FAKE_STATUS', 'indexed')}
+    elif tool == 'index_status':
+        assert args['format'] == 'json'
+        result = {'project': args['project'], 'status': 'ready', 'root_path': str(pathlib.Path.cwd())}
+    elif tool == 'search_graph':
+        assert args['format'] == 'json'
+        result = {'project': args['project'], 'source': pathlib.Path('example.py').read_text()}
+    else:
+        result = {'project': args['project'], 'status': 'deleted'}
+    print(json.dumps(result))
+""")
+        binary.chmod(0o700)
+        env = {**self.env, "PATH": str(self.home) + os.pathsep + self.env["PATH"]}
+        def cbm(op, *args, root=self.alpha, environment=env):
+            return self.run_pilot("cbm", op, "--root", root, "--pilot", *args, cwd=root, env=environment)
+        self.assertNotEqual(cbm("index", environment={**env, "FAKE_STATUS": "degraded"}).returncode, 0)
+        self.assertEqual(cbm("index").returncode, 0)
+        self.assertEqual(cbm("index", root=self.beta).returncode, 0)
+        a = cbm("query", "--tool", "search_graph")
+        b = cbm("query", "--tool", "search_graph", root=self.beta)
+        self.assertEqual(a.returncode, 0, a.stderr)
+        self.assertEqual(b.returncode, 0, b.stderr)
+        self.assertIn("alpha", json.loads(a.stdout)["source"])
+        self.assertIn("beta", json.loads(b.stdout)["source"])
+        self.assertNotEqual(json.loads(a.stdout)["project"], json.loads(b.stdout)["project"])
+        (self.alpha / "example.py").write_text("changed")
+        self.assertNotEqual(cbm("query", "--tool", "search_graph").returncode, 0)
+        self.assertEqual(cbm("delete").returncode, 0)
+
     def test_path_traversal_and_symlink_escape_refused(self):
         (self.alpha / "outside").symlink_to(self.beta)
         for path in ("../beta/example.py", str(self.beta), "outside/example.py"):
@@ -142,6 +201,24 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIsNone(benchmark.usage("bob-shell", '{"type":"result","status":"error","stats":{"input_tokens":10}}'))
         self.assertEqual(benchmark.usage("bob-ide", '{"context_tokens":1000,"mcp_context_tokens":200}'),
                          {"context_tokens": 1000, "mcp_context_tokens": 200})
+
+
+    def test_paired_summary_requires_same_snapshot_quality_and_tool_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "metrics.jsonl"
+            base = {"client": "codex", "client_version": "fixture", "model": "fixture",
+                    "revision": "commit", "fixture": "fixture", "snapshot": "same",
+                    "task": "trace", "pair_id": "1", "profile": "native", "quality": "pass",
+                    "tool_evidence": "native", "usage": {"input_tokens": 90, "output_tokens": 10}}
+            candidate = {**base, "profile": "serena", "tool_evidence": "serena",
+                         "usage": {"input_tokens": 60, "output_tokens": 10}}
+            wrong = {**candidate, "profile": "both", "tool_evidence": "unverified"}
+            other = {**candidate, "profile": "cbm", "snapshot": "different"}
+            path.write_text("".join(json.dumps(row) + "\n" for row in (base, candidate, wrong, other)))
+            comparisons = {item["profile"]: item for item in benchmark.summarize(path)["comparisons"]}
+            self.assertAlmostEqual(comparisons["serena"]["median_savings_percent"], 30)
+            self.assertIsNone(comparisons["both"]["median_savings_percent"])
+            self.assertNotIn("cbm", comparisons)
 
 
 if __name__ == "__main__":

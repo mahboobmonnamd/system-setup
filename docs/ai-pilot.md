@@ -41,8 +41,15 @@ ordinary checkout and two linked worktrees with deliberately different source.
     make ai-pilot ARGS='configure --root /private/tmp/ai-pilot-demo/worktrees/alpha --pilot --clients all --profile serena'
     make ai-pilot ARGS='configure --root /private/tmp/ai-pilot-demo/worktrees/beta --pilot --clients all --profile serena'
 
+For real repository benchmarks, create an independent local clone fixture at an exact
+committed revision (never read uncommitted work from the active checkout):
+
+    make ai-pilot ARGS='fixture --directory /private/tmp/pilot-real --source /path/to/project --revision FULL_COMMIT_SHA'
+
+The fixture removes its clone origin and creates separate linked worktrees.
 Use a separate disposable checkout for each benchmark configuration. The
-pilot refuses the primary checkout and preserves differing existing configs.
+pilot refuses primary checkouts and linked worktrees outside registered
+fixtures, and preserves differing existing configs.
 The generated configs contain only local command paths; they are excluded via
 Git's local info/exclude (shared by linked worktrees), never committed. This is
 why an approved disposable repository is preferred over an active repository.
@@ -81,7 +88,7 @@ From a pilot worktree, use the absolute path to the setup script:
 
 The index name is derived from the canonical path. A source fingerprint
 includes HEAD, tracked and unignored files; missing, stale and wrong-scope
-manifests fail closed. Changes while indexing invalidate the candidate. Do not
+manifests fail closed. Changes while indexing invalidate the candidate; freshness is also rechecked after each query. Do not
 rely on snapshot freshness in a concurrently edited checkout; run while idle.
 Indexing and queries use a per-worktree lock. CBM remains an approximate
 static analysis tool. The pilot's MCP toolset is deliberately narrower than
@@ -111,7 +118,13 @@ Capture JSON in a private file; it may include source, prompts and responses.
 The evidence collector extracts numeric usage fields only and preserves
 vendor-specific meanings (do not double-count cached input):
 
-    python3 -I scripts/ai_benchmark.py record --client bob-shell --client-version VERSION --model MODEL --profile serena --task trace --revision COMMIT --fixture FIXTURE_ID --run-id TEST_ID --quality unverified --input PRIVATE_RESULT.json --output PRIVATE_EVIDENCE.jsonl
+    python3 -I scripts/ai_benchmark.py record --client bob-shell --client-version VERSION --model MODEL --profile serena --task trace --revision COMMIT --fixture FIXTURE_ID --snapshot SOURCE_FINGERPRINT --pair-id PAIR_ID --run-id TEST_ID --tool-evidence unverified --quality unverified --input PRIVATE_RESULT.json --output PRIVATE_EVIDENCE.jsonl
+
+Capture the source fingerprint before and after running each profile using the
+pilot inspect command; keep the same fixture snapshot, task, pair ID and model
+for paired runs. Compare saved evidence with ai-benchmark summarize --input
+PRIVATE_EVIDENCE.jsonl. Only matched quality-pass pairs with compatible
+documented token fields contribute to the median. No inferred missing values.
 
 Use manual numeric JSON for Bob IDE and Copilot (fields shown in
 scripts/ai_benchmark.py). Record elapsed seconds, peak RSS MiB, accuracy,

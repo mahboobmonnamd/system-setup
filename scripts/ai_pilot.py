@@ -31,14 +31,20 @@ CBM_PARAMETERS = {
     "search_graph": {"name_pattern", "qn_pattern", "file_pattern", "label", "limit", "offset"},
     "trace_path": {"function_name", "direction", "depth", "mode"},
     "get_architecture": set(), "get_graph_schema": set(),
-    "get_file_outline": {"file_path", "label", "limit", "offset"},
+    "get_file_outline": {"file_path", "labels", "limit", "offset"},
     "index_status": set(), "check_index_coverage": {"paths"},
 }
 
 
 
+def git_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+
+
 def git(root, *args):
-    return subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.DEVNULL)
+    return subprocess.check_output(["git", "-C", str(root), *args], stderr=subprocess.DEVNULL,
+                                   env=git_env())
+
 
 
 def checkout(path):
@@ -47,8 +53,15 @@ def checkout(path):
 
 def linked_root(path):
     root = checkout(path)
-    if not (root / ".git").is_file():
+    common = Path(os.fsdecode(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip())).resolve()
+    git_dir = Path(os.fsdecode(git(root, "rev-parse", "--absolute-git-dir").strip())).resolve()
+    listed = git(root, "worktree", "list", "--porcelain", "-z").split(b"\0")
+    if common == git_dir or not (root / ".git").is_file() or (
+            b"worktree " + os.fsencode(root)) not in listed:
         raise ValueError("pilot requires a linked, disposable Git worktree (not the primary checkout)")
+    registry = state_dir() / "fixtures" / key(common)
+    if registry.is_symlink() or not registry.is_file() or registry.read_text() != str(common):
+        raise ValueError("worktree not in a toolkit-created disposable fixture; use fixture first")
     return root
 
 
@@ -130,6 +143,8 @@ def configure_cbm_policy(root):
 
 def cbm_call(root, tool, args):
     binary = versioned_binary("codebase-memory-mcp", CBM_VERSION)
+    if tool in CBM_TOOLS:
+        args = {**args, "format": "json"}
     out = subprocess.check_output([binary, "cli", tool, json.dumps(args)],
                                   cwd=root, env=cbm_environment(root), text=True)
     result = json.loads(out)
@@ -149,6 +164,14 @@ def graph_lock(root):
 
 def project_name(root):
     return "pilot-" + key(root)
+
+
+def check_index(root):
+    result = cbm_call(root, "index_status", {"project": project_name(root)})
+    if (result.get("project") != project_name(root) or result.get("status") != "ready"
+            or result.get("root_path") != str(root)):
+        raise ValueError("CBM did not confirm the expected ready worktree index")
+    return result
 
 
 def require_fresh(root):
@@ -189,7 +212,7 @@ def local_ignore(root, relative):
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a") as stream:
             stream.write("\n" + line + "\n")
-    subprocess.run(["git", "-C", str(root), "check-ignore", "-q", relative], check=True)
+    subprocess.run(["git", "-C", str(root), "check-ignore", "-q", relative], check=True, env=git_env())
 
 
 def client_config(root, relative, servers):
@@ -245,9 +268,12 @@ def scoped_cbm_args(root, tool, arguments):
     if tool == "trace_path" and arguments.get("mode", "calls") != "calls":
         raise ValueError("cross-service and deployment traces are disabled in pilot")
     checked_args(root, arguments)
-    for path in arguments.get("paths", []):
+    paths = arguments.get("paths", [])
+    if not isinstance(paths, list) or any(not isinstance(path, str) for path in paths):
+        raise ValueError("paths must be a list of checkout-relative paths")
+    for path in paths:
         checked_args(root, {"path": path})
-    return {**arguments, "project": expected}
+    return {**arguments, "project": expected, "format": "json"}
 
 
 def checked_args(root, arguments):
@@ -261,13 +287,33 @@ def checked_args(root, arguments):
                 raise ValueError("path outside bound checkout")
 
 
+def visible_tools(tools, server):
+    allowed = SERENA_TOOLS if server == "serena" else CBM_TOOLS
+    result = []
+    for tool in tools:
+        name = tool.get("name")
+        if name not in allowed:
+            continue
+        if server == "cbm" and isinstance(tool.get("inputSchema"), dict):
+            schema = dict(tool["inputSchema"])
+            properties = schema.get("properties", {})
+            permitted = CBM_PARAMETERS[name]
+            properties = {k: v for k, v in properties.items() if k in permitted}
+            schema["properties"] = properties
+            schema["required"] = [k for k in schema.get("required", []) if k in permitted]
+            schema["additionalProperties"] = False
+            tool = {**tool, "inputSchema": schema}
+        result.append(tool)
+    return result
+
+
 def proxy(root, server, argv, env):
     """Minimal stdio MCP tool allowlist, not an OS sandbox; deny unknown calls."""
     allowed = SERENA_TOOLS if server == "serena" else CBM_TOOLS
     child = subprocess.Popen(argv, cwd=root, env=env, stdin=subprocess.PIPE,
                              stdout=subprocess.PIPE, text=True, bufsize=1)
     lock = threading.Lock()
-    pending = set()
+    pending = {}
     output_lock = threading.Lock()
 
     def emit(message):
@@ -289,11 +335,17 @@ def proxy(root, server, argv, env):
                             child.stdin.flush()
                     continue
                 with lock:
-                    if message.get("id") in pending:
-                        pending.discard(message["id"])
+                    kind = pending.pop(message.get("id"), None)
+                    if kind == "tools/list":
                         result = message.get("result", {})
                         if isinstance(result.get("tools"), list):
-                            result["tools"] = [tool for tool in result["tools"] if tool.get("name") in allowed]
+                            result["tools"] = visible_tools(result["tools"], server)
+                    if kind == "cbm-query":
+                        try:
+                            require_fresh(root)
+                        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+                            message = {"jsonrpc": "2.0", "id": message["id"], "error":
+                                       {"code": -32602, "message": str(exc)}}
                 emit(message)
             except (ValueError, BrokenPipeError, TypeError, AttributeError):
                 continue
@@ -324,7 +376,9 @@ def proxy(root, server, argv, env):
                     if method == "tools/list":
                         if "id" not in request:
                             raise ValueError("tools/list needs an id")
-                        pending.add(request["id"])
+                        pending[request["id"]] = "tools/list"
+                    if method == "tools/call" and server == "cbm" and "id" in request:
+                        pending[request["id"]] = "cbm-query"
                     child.stdin.write(json.dumps(request) + "\n")
                     child.stdin.flush()
             except ValueError as exc:
@@ -362,26 +416,58 @@ def serve(root, server):
     with graph_lock(root):
         require_fresh(root)
         configure_cbm_policy(root)
+        check_index(root)
         return proxy(root, server, [versioned_binary("codebase-memory-mcp", CBM_VERSION), "--ui=false"],
                      cbm_environment(root))
 
 
-def create_fixture(directory):
+def create_fixture(directory, source=None, revision=None):
     directory = directory.absolute()
-    directory.mkdir(mode=0o700, parents=False, exist_ok=False)
-    subprocess.run(["git", "init", "-q", str(directory)], check=True)
-    (directory / "example.py").write_text("def checkout_identity():\n    return 'main'\n")
-    subprocess.run(["git", "-C", str(directory), "add", "example.py"], check=True)
-    subprocess.run(["git", "-C", str(directory), "-c", "user.name=AI pilot",
-                    "-c", "user.email=pilot@example.invalid", "commit", "-qm", "Fixture"], check=True)
+    if directory.exists() or directory.is_symlink():
+        raise ValueError("fixture directory must not exist")
+    if source is not None:
+        import re
+        if revision is None or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", revision):
+            raise ValueError("source fixture needs an exact commit SHA")
+        source = checkout(source)
+        actual = git(source, "rev-parse", "--verify", revision + "^{commit}").decode().strip()
+        if actual != revision:
+            raise ValueError("revision did not resolve to the requested commit")
+        subprocess.run(["git", "clone", "--no-local", "--no-checkout", str(source),
+                        str(directory)], check=True, env=git_env())
+        subprocess.run(["git", "-C", str(directory), "checkout", "--detach", revision],
+                       check=True, env=git_env())
+        subprocess.run(["git", "-C", str(directory), "remote", "remove", "origin"],
+                       check=True, env=git_env())
+    else:
+        if revision is not None:
+            raise ValueError("--revision requires --source")
+        directory.mkdir(mode=0o700, parents=False, exist_ok=False)
+        subprocess.run(["git", "init", "-q", str(directory)], check=True, env=git_env())
+        (directory / "example.py").write_text("def checkout_identity():\n    return 'main'\n")
+        (directory / "consumer.py").write_text("from example import checkout_identity\n\ndef report():\n    return checkout_identity()\n")
+        subprocess.run(["git", "-C", str(directory), "add", "example.py", "consumer.py"], check=True, env=git_env())
+        subprocess.run(["git", "-C", str(directory), "-c", "user.name=AI pilot",
+                        "-c", "user.email=pilot@example.invalid", "commit", "-qm", "Fixture"],
+                       check=True, env=git_env())
+    directory = directory.resolve()
+    if (directory / "worktrees").exists() or (directory / "worktrees").is_symlink():
+        raise ValueError("fixture source already has a worktrees directory")
     local_ignore(directory, "worktrees/")
     for name in ("alpha", "beta"):
         target = directory / "worktrees" / name
         subprocess.run(["git", "-C", str(directory), "worktree", "add", "-q", "-b",
-                        "pilot-" + name, str(target)], check=True)
-        (target / "example.py").write_text(f"def checkout_identity():\n    return '{name}'\n")
+                        "pilot-" + name, str(target)], check=True, env=git_env())
+        if source is None:
+            (target / "example.py").write_text(f"def checkout_identity():\n    return '{name}'\n")
+    common = Path(os.fsdecode(git(directory, "rev-parse", "--path-format=absolute",
+                                  "--git-common-dir").strip())).resolve()
+    private_dir(state_dir())
+    private_dir(state_dir() / "fixtures")
+    atomic_new(state_dir() / "fixtures" / key(common), str(common))
     print(json.dumps({"fixture": str(directory), "worktrees": ["alpha", "beta"],
-                      "expected": {"alpha": "alpha", "beta": "beta"}}, indent=2))
+                      "revision": git(directory, "rev-parse", "HEAD").decode().strip(),
+                      "expected": {"alpha": "alpha", "beta": "beta"} if source is None else None}, indent=2))
 
 
 def rollback_configs(root, clients, profile):
@@ -402,8 +488,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
     subs.add_parser("plan")
+    inspect = subs.add_parser("inspect")
+    inspect.add_argument("--root", required=True)
     fixture = subs.add_parser("fixture")
     fixture.add_argument("--directory", required=True, type=Path)
+    fixture.add_argument("--source", type=Path)
+    fixture.add_argument("--revision")
     rollback = subs.add_parser("rollback")
     rollback.add_argument("--root", required=True)
     rollback.add_argument("--clients", default="all")
@@ -433,14 +523,24 @@ def main():
             "config": path} for name, (path, exe) in CLIENTS.items()}}, indent=2))
         return 0
     if args.command == "fixture":
-        create_fixture(args.directory)
+        create_fixture(args.directory, args.source, args.revision)
         return 0
     if args.command == "install":
         package, version = ("serena-agent", SERENA_VERSION) if args.tool == "serena" else (
             "codebase-memory-mcp", CBM_VERSION)
-        # No native CBM install command: it would register clients and hooks.
+        # Avoid replacing an installed version. No native CBM install command:
+        # that would register clients and hooks.
+        binary_name = "serena" if args.tool == "serena" else args.tool
+        if shutil.which(binary_name):
+            versioned_binary(binary_name, version)
+            print(f"{binary_name} {version} already available; unchanged")
+            return 0
         return subprocess.call(["uv", "tool", "install", f"{package}=={version}"])
     root = linked_root(args.root)
+    if args.command == "inspect":
+        print(json.dumps({"root": str(root), "revision": git(root, "rev-parse", "HEAD").decode().strip(),
+                          "snapshot": fingerprint(root)}, indent=2))
+        return 0
     if args.command in ("configure", "rollback"):
         clients = list(CLIENTS) if args.clients == "all" else args.clients.split(",")
         if not clients or any(client not in CLIENTS for client in clients):
@@ -465,6 +565,9 @@ def main():
                 manifest.unlink(missing_ok=True)
                 result = cbm_call(root, "index_repository", {"repo_path": str(root),
                     "name": project_name(root), "index_worktree": True, "persistence": False})
+                if result.get("status") != "indexed" or result.get("project") != project_name(root):
+                    raise ValueError("CBM did not confirm a successful index")
+                check_index(root)
                 if before != fingerprint(root):
                     raise ValueError("checkout changed during indexing; retry when idle")
                 atomic_new(manifest, json.dumps({"root": str(root), "project": project_name(root),
@@ -475,10 +578,15 @@ def main():
                 arguments = json.loads(args.arguments)
                 if not isinstance(arguments, dict):
                     raise ValueError("arguments must be an object")
-                result = cbm_call(root, args.tool, scoped_cbm_args(root, args.tool, arguments))
+                scoped = scoped_cbm_args(root, args.tool, arguments)
+                check_index(root)
+                result = cbm_call(root, args.tool, scoped)
+                require_fresh(root)
             else:
                 # Explicit deletion of this worktree's derived graph only.
                 result = cbm_call(root, "delete_project", {"project": project_name(root)})
+                if result.get("status") != "deleted" or result.get("project") != project_name(root):
+                    raise ValueError("CBM did not confirm deletion of the selected index")
                 (state(root) / "graph.json").unlink(missing_ok=True)
         print(json.dumps(result, indent=2))
     return 0
